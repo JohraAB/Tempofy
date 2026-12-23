@@ -107,7 +107,11 @@ export const Stepper = ({
                 )}
                 <StepButton variant={variant} label={`${label} ${amount(step)} less`} icon="minus" move={() => move(-step)} disabled={!canLess} />
                 <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.value}>
-                    <AppText variant={valueVariant} color={valueColor} align="center">{formatted}</AppText>
+                    {/* Always as wide as the highest value, so that the buttons stay while it changes. */}
+                    <AppText variant={valueVariant} align="center" style={styles.widest}>{format(max)}</AppText>
+                    <View style={styles.over}>
+                        <AppText variant={valueVariant} color={valueColor} align="center">{formatted}</AppText>
+                    </View>
                 </View>
                 <StepButton variant={variant} label={`${label} ${amount(step)} more`} icon="plus" move={() => move(step)} disabled={!canMore} />
                 {bigStep !== undefined && (
@@ -155,6 +159,9 @@ const styles = StyleSheet.create({
     controls: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, marginLeft: 'auto' },
     apart: { gap: spacing.sm },
     value: { minWidth: 52 },
+    widest: { opacity: 0 },
+    // Wider than the room, should a stored value be above the highest.
+    over: { bottom: 0, justifyContent: 'center', left: -spacing.xs, position: 'absolute', right: -spacing.xs, top: 0 },
     button: {
         alignItems: 'center',
         justifyContent: 'center',

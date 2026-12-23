@@ -81,7 +81,15 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
                 onCard
                 style={styles.modes}
             />
-            <AppText variant="body" style={[styles.sentence, timerMode === 'off' && styles.alone]}>{timerSentence(timerMode, afterRest, autoSkipTime, restPattern)}</AppText>
+            <View style={[styles.sentence, timerMode === 'off' && styles.alone]}>
+                {/* Always as high as with the longest times, so that the buttons under it stay while those change. */}
+                <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.longest}>
+                    <AppText variant="body">{timerSentence(timerMode, afterRest, PLAY_SECONDS.max * 1000, single ? [REST_PATTERN_LIMITS.maxLength] : restPattern)}</AppText>
+                </View>
+                <View style={StyleSheet.absoluteFill}>
+                    <AppText variant="body">{timerSentence(timerMode, afterRest, autoSkipTime, restPattern)}</AppText>
+                </View>
+            </View>
             {children}
             {timerMode !== 'off' && (
                 <>
@@ -187,6 +195,7 @@ const styles = StyleSheet.create({
     afterChoice: { flexGrow: 1, maxWidth: 320, minWidth: 196 },
     heading: { columnGap: spacing.md, flexDirection: 'row' },
     modes: { marginTop: spacing.xs },
+    longest: { opacity: 0 },
     alone: { marginBottom: spacing.sm },
     sentence: { marginTop: spacing.sm },
     row: { marginTop: spacing.sm },

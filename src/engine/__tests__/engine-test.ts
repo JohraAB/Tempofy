@@ -3776,6 +3776,78 @@ describe('Auto-skip: the next track, without a rest', () => {
         expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
     });
 
+    describe.each([['timer', false], ['report', true]] as const)('after an absence in which Spotify played what was left in its queue (the %s comes first)', (_name, reportFirst) => {
+        const short = ['a1', 'b1', 'c1', 'd1'].map(id => track(id, 120, 100000));
+
+        /** On the track at `at`, that plays to its outro; then Spotify goes on with the second one, which it still had. */
+        const leftover = async (at: number) => {
+            const ctx = setup({ config: { timerMode: 'skip', autoSkipTime: 300000 } });
+            ctx.player.state.duration = 100000;
+            ctx.engine.selectTrack(short[0], sourceOf(short), short.slice(1));
+            await ctx.flush();
+            for (let step = 0; step < at; step++) {
+                await ctx.advance(step === 0 ? 95000 : 80000);
+                await ctx.settleCue();
+                ctx.report();
+            }
+            expect(ctx.snapshot().currentTrack).toBe(short[at]);
+            jest.setSystemTime(Date.now() + 130000);
+            const change = { uri: short[1].uri, isPaused: false, position: 45000 };
+            if (reportFirst) ctx.report(change);
+            else Object.assign(ctx.player.state, change);
+            ctx.engine.sync();
+            await ctx.settleCue();
+            await ctx.settleCue();
+            return ctx;
+        };
+
+        it('goes to our own next track, not back', async () => {
+            const { snapshot } = await leftover(2);
+            expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[3], queue: [] });
+        });
+
+        it('stops after the last one', async () => {
+            const { player, snapshot } = await leftover(3);
+            expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: short[3] });
+            expect(player.state.isPaused).toBe(true);
+        });
+    });
+
+    it('goes on when the track played out and stopped just before its time', async () => {
+        const ctx = setup({ config: { timerMode: 'skip', outroSkipTime: 0, autoSkipTime: 300000 } });
+        ctx.engine.selectTrack(a, all, [b, c]);
+        await ctx.flush();
+        ctx.report({ uri: a.uri, isPaused: false, position: 0 });
+        await ctx.advance(198500);
+        ctx.report({ isPaused: true, position: 0 });
+        await ctx.settleCue();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+    });
+
+    it('is not left when the timer is switched off while Spotify is asked after an absence', async () => {
+        const { engine, player, report, settleCue, snapshot } = await playing(skip);
+        report({ uri: a.uri, isPaused: false, position: 0 });
+        jest.setSystemTime(Date.now() + 60000);
+        engine.sync();
+        const read = player.controls.getPlayerState;
+        player.controls.getPlayerState = async () => {
+            engine.configure({ ...baseConfig, timerMode: 'off' });
+            return read();
+        };
+        await settleCue();
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: a });
+    });
+
+    it('gives a whole part when it is switched on from off', async () => {
+        const { engine, advance, player, report, snapshot } = await playing({ config: { timerMode: 'off' } });
+        report({ uri: a.uri, isPaused: false, position: 0 });
+        await advance(29000);
+        engine.configure({ ...baseConfig, timerMode: 'skip' });
+        expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 30000, total: 30000 });
+        await advance(29000);
+        expect(player.callsOf('play')).toEqual(['play a']);
+    });
+
     it('takes one step of a tempo pattern per track', async () => {
         const tracks = [track('f1', 150), track('s1', 110), track('f2', 151), track('s2', 111)];
         const { engine, advance, flush, settleCue, snapshot } = setup({ config: { timerMode: 'skip', tempoMode: 'pattern', tempoPattern: [150, 110] } });

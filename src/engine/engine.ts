@@ -467,6 +467,10 @@ export class PlaybackEngine {
                 // The queue had run out and the track played on without a countdown.
                 this.resumeCountdown();
             }
+        } else if (previous === 'off' && this.config.timerMode === 'skip') {
+            // What was left of the hidden round could be a second: a tap on
+            // Auto-skip would then change the track. It gets a whole part.
+            this.setCountdown(this.estimatePosition(), this.currentDuration(), playing);
         } else if (previous === 'off') {
             // With the timer off the countdown does not look at the outro.
             const position = this.estimatePosition();
@@ -1461,7 +1465,6 @@ export class PlaybackEngine {
             // went on with its queue.
             this.doubtSeeds();
         }
-        const end = this.countdownEnd();
         if (this.isCountdownLate()) {
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (!state || state.isPaused) {
@@ -1477,13 +1480,17 @@ export class PlaybackEngine {
                 this.publish();
                 return;
             }
-            if (end === 'nextTrack' && state.track.uri !== this.current?.track.uri) {
-                // Spotify went on by itself while the app was away. It is on
-                // the right track already, or ours follows it.
-                this.followOutsideChange(state.track.uri, false);
+            const uri = state.track.uri;
+            if (this.countdownEnd() === 'nextTrack' && uri !== this.current?.track.uri && uri === this.upcoming[0]?.track.uri) {
+                // Spotify went on by itself while the app was away, and is on
+                // our next track already. Anything else it may have come to,
+                // such as one left in its queue, is not what follows here.
+                this.followOutsideChange(uri, false);
                 return;
             }
         }
+        // As the timer is set now: it may have been changed during that question.
+        const end = this.countdownEnd();
         if (end === 'repeat') {
             // No timer: the track plays to its end, and the counter goes round
             // again as a plain interval. Never capped: nothing is skipped.

@@ -1,6 +1,7 @@
 import React, { useContext } from 'react';
 import { AppState, StyleSheet } from 'react-native';
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { colors } from '../../theme';
+import { act, screen, userEvent, within } from '@testing-library/react-native';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
@@ -181,6 +182,64 @@ describe('the player', () => {
         const resting = row(false);
         expect({ ...resting.inside, opacity: undefined }).toEqual({ ...playing.inside, opacity: undefined });
         expect(resting.around).toEqual(playing.around);
+    });
+
+    it.each([[390, 1, true], [360, 1, false], [390, 1.2, false]])('decides by the window whether the time and the buttons share a line (%s wide, text %s)', async (width, fontScale, oneLine) => {
+        await player();
+        setWindow({ width, fontScale });
+        await play();
+        const time = screen.getByRole('timer');
+        expect(StyleSheet.flatten(time.parent!.props.style)?.flexDirection).toBe(oneLine ? 'row' : undefined);
+    });
+
+    it('shows the time of the music in pink and the time of a rest in blue', async () => {
+        const { advance, settle } = await player();
+        await play();
+        const digits = () => StyleSheet.flatten(within(screen.getByRole('timer')).getByText(/^\d:\d\d$/).props.style).color;
+        expect(digits()).toBe(colors.link);
+        await advance(60000);
+        await settle();
+        expect(digits()).toBe(colors.info);
+    });
+
+    it('takes Pause at once after a Next that ended a rest', async () => {
+        const { advance, settle } = await player({ settings: { afterRest: 'sameTrack' } });
+        await play();
+        await advance(60000);
+        await settle();
+        await advance(1000);
+        await press('Next track');
+        await advance(100);
+        await press('Pause');
+        await advance(100);
+        expect(now.phase).toBe('paused');
+
+    });
+
+    it('takes Next at once after the user started the track that waited', async () => {
+        const c = track('c', 131);
+        const { advance, settle } = await player();
+        await act(async () => {
+            now.selectTrack(a, source, [b, c], 128, [a, b, c]);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await advance(60000);
+        await settle();
+        await advance(1000);
+        await press('Start the next track now');
+        await advance(0);
+        await press('Next track');
+        await advance(100);
+        expect(screen.getByText('Track c')).toBeTruthy();
+    });
+
+    it('says that a kind of timer chosen during a rest is for the next round', async () => {
+        const { advance, settle } = await player();
+        await play();
+        await advance(60000);
+        await settle();
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name: 'Auto-skip' }));
+        expect(screen.getByText('From the next round')).toBeTruthy();
     });
 
     it('takes Next at once in a rest after which the same track goes on', async () => {
