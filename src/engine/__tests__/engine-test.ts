@@ -2960,6 +2960,36 @@ describe('opening the app again after a long time', () => {
         expect(player.callsOf('play')).toEqual(['play a']);
     });
 
+    it.each([AutoSkipMode.Skip, AutoSkipMode.Pause])('Play after Spotify went to sleep goes on with the same track and a new part (mode %s)', async (autoSkipMode) => {
+        const { engine, advance, flush, player, snapshot } = await away({ config: { autoSkipMode } });
+        const read = player.controls.getPlayerState;
+        player.state.isPaused = true;
+        player.state.position = 15000;
+        // Asleep until a resume wakes it.
+        player.controls.getPlayerState = async () => (player.state.isPaused ? undefined : read());
+        engine.sync();
+        await advance(1000);
+        expect(snapshot().phase).toBe('paused');
+
+        engine.togglePlayPause();
+        await flush();
+        expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 30000, total: 30000 });
+        await advance(29000);
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(a);
+    });
+
+    it('a pause that is reported before the countdown is looked at gives a new part on Play too', async () => {
+        const { engine, advance, flush, report, snapshot } = await away();
+        report({ isPaused: true, position: 15000 });
+        expect(snapshot().phase).toBe('paused');
+        engine.togglePlayPause();
+        await flush();
+        await advance(29000);
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(a);
+    });
+
     it('music that still plays gets its rest and the next track', async () => {
         const { engine, advance, settleCue, snapshot } = await away();
         engine.sync();

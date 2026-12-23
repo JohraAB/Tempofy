@@ -905,7 +905,12 @@ export class PlaybackEngine {
         }
         if (state.isPaused && this.phase === 'playing') {
             this.stopCountdownTimer();
-            this.freezeCountdown();
+            if (this.isCountdownLate()) {
+                // Paused at some time while the app was away. Play starts a new part.
+                this.countdown = NO_COUNTDOWN;
+            } else {
+                this.freezeCountdown();
+            }
             this.phase = 'paused';
             this.publish();
         } else if (!state.isPaused && this.phase === 'paused') {
@@ -1309,7 +1314,7 @@ export class PlaybackEngine {
             this.stabilise();
             return;
         }
-        const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+        let state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
         if (state && state.track.uri !== current.track.uri) {
             // Spotify was used for something else meanwhile: resuming would play that.
             await this.cue(flow, current, 'start', true);
@@ -1317,6 +1322,13 @@ export class PlaybackEngine {
         }
         if (!await this.ensurePlaying(flow, current.track, state)) {
             return;
+        }
+        if (!state && this.countdown.remaining === null) {
+            // Spotify was asleep and is awake now: it can tell where the track is.
+            state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+            if (state && state.track.uri !== current.track.uri) {
+                state = undefined;
+            }
         }
         this.clearError();
         this.rest = null;
@@ -1350,13 +1362,16 @@ export class PlaybackEngine {
             this.publish();
             return;
         }
-        const { endsAt } = this.countdown;
-        if (endsAt !== null && this.clock.now() - endsAt >= LATE_COUNTDOWN_MS) {
+        if (this.isCountdownLate()) {
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (!state || state.isPaused) {
                 // Paused from elsewhere while the app was away, or Spotify has
                 // gone to sleep, which it does when nothing plays. Nothing
                 // starts by itself when the app is opened again.
+                if (this.observed) {
+                    // The time away does not count as time played.
+                    this.observed = { ...this.observed, isPaused: true };
+                }
                 this.countdown = NO_COUNTDOWN;
                 this.phase = 'paused';
                 this.publish();
@@ -1825,6 +1840,12 @@ export class PlaybackEngine {
 
     private outro(): number {
         return Math.max(this.config.outroSkipTime, MIN_OUTRO_MS);
+    }
+
+    /** The countdown should have ended a while ago: the app was away. */
+    private isCountdownLate(): boolean {
+        const { endsAt } = this.countdown;
+        return endsAt !== null && this.clock.now() - endsAt >= LATE_COUNTDOWN_MS;
     }
 
     private freezeCountdown(): void {
