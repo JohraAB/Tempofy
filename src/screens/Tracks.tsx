@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useContext } from "react";
-import { FlatList, Alert, View, StyleSheet } from "react-native";
+import { FlatList, View, StyleSheet } from "react-native";
 import { Text } from '@rneui/themed';
 import { TrackListItem } from "../components/TrackListItem";
 import { AppContext} from '../context/SpotifyContext';
 import { TempoContext} from '../context/TempoContext';
-import { Divider } from '@rneui/themed';
 import { LoadingScreen } from "../components/Loading";
 import { ErrorScreen } from "../components/Error";
 import { getPlaylistTracks, shuffle} from "../helpers/data";

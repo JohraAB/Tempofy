@@ -60,7 +60,6 @@
           }
         }
       ],
-      "@react-native-vector-icons/ionicons",
       "@react-native-vector-icons/material-icons",
       "@react-native-vector-icons/material-design-icons",
       "@react-native-vector-icons/fontawesome",
@@ -77,7 +76,16 @@
           }
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "note": "Use SENTRY_AUTH_TOKEN env to authenticate with Sentry.",
+          "organization": "vote4dance",
+          "project": "tempofy"
+        }
+      ]
     ],
     "runtimeVersion": {
       "policy": "appVersion"

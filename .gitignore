@@ -128,3 +128,10 @@ dist/
 package-lock.json
 # Firebase
 .firebase/
+
+# Local env files (SENTRY_AUTH_TOKEN lives in .env.local)
+.env.local
+.env*.local
+
+# Jest coverage
+coverage/

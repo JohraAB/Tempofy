@@ -1,0 +1,213 @@
+import { act, renderHook } from '@testing-library/react-native';
+import { useInterval, useTempoCounter } from '../hooks';
+
+const START = new Date('2026-01-01T12:00:00.000Z').getTime();
+
+beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(START);
+});
+
+afterEach(() => {
+    jest.useRealTimers();
+});
+
+describe('useTempoCounter', () => {
+    const setup = async () => {
+        const { result } = await renderHook(() => useTempoCounter());
+
+        // Each tap reads the state of the render before it, so every tap gets
+        // its own act().
+        const tapAt = async (msAfterStart: number) => {
+            jest.setSystemTime(START + msAfterStart);
+            await act(async () => {
+                result.current.tap();
+            });
+        };
+
+        return { result, tapAt };
+    };
+
+    it('starts at 0 bpm', async () => {
+        const { result } = await setup();
+
+        expect(result.current.bpm).toBe(0);
+    });
+
+    it('has no bpm after a single tap', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+
+        expect(result.current.bpm).toBe(0);
+    });
+
+    it('gives 120 bpm for taps half a second apart', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+        await tapAt(500);
+
+        expect(result.current.bpm).toBe(120);
+    });
+
+    it('averages over every tap since the first', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+        await tapAt(400);
+        await tapAt(1000);
+        // 2 intervals in 1000 ms
+        expect(result.current.bpm).toBe(120);
+
+        await tapAt(2000);
+        // 3 intervals in 2000 ms
+        expect(result.current.bpm).toBe(90);
+    });
+
+    it('rounds to two decimals', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+        await tapAt(700);
+
+        // 60000 / 700 = 85.714...
+        expect(result.current.bpm).toBe(85.71);
+    });
+
+    it('starts a new count after a pause of more than 3 seconds, keeping the old bpm until then', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+        await tapAt(500);
+        expect(result.current.bpm).toBe(120);
+
+        // More than 3 s after the previous tap: this tap only resets.
+        await tapAt(4000);
+        expect(result.current.bpm).toBe(120);
+
+        // The next tap is the first of the new count...
+        await tapAt(5000);
+        expect(result.current.bpm).toBe(120);
+
+        // ...and the one after it gives the new tempo: 1 interval of 1000 ms.
+        await tapAt(6000);
+        expect(result.current.bpm).toBe(60);
+    });
+
+    it('does not reset when exactly 3 seconds have passed', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+        await tapAt(1000);
+        await tapAt(4000);
+
+        // 2 intervals in 4000 ms
+        expect(result.current.bpm).toBe(30);
+    });
+
+    // Current behaviour, pinned so a change to it is deliberate: the 3 second
+    // reset is measured from the previous tap, and the first tap is not
+    // recorded as one. A slow second tap therefore counts instead of resetting.
+    it('counts a second tap that comes more than 3 seconds after the first', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+        await tapAt(5000);
+
+        expect(result.current.bpm).toBe(12);
+    });
+
+    it('lets the caller set the bpm', async () => {
+        const { result } = await setup();
+
+        await act(async () => {
+            result.current.setBpm(128);
+        });
+
+        expect(result.current.bpm).toBe(128);
+    });
+});
+
+describe('useInterval', () => {
+    it('calls the callback once per delay', async () => {
+        const callback = jest.fn();
+        await renderHook(() => useInterval(callback, 1000));
+
+        expect(callback).not.toHaveBeenCalled();
+
+        await act(async () => {
+            jest.advanceTimersByTime(3500);
+        });
+
+        expect(callback).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not run while the delay is null', async () => {
+        const callback = jest.fn();
+        await renderHook(() => useInterval(callback, null));
+
+        await act(async () => {
+            jest.advanceTimersByTime(10000);
+        });
+
+        expect(callback).not.toHaveBeenCalled();
+    });
+
+    it('stops when the delay becomes null and starts again when it is set', async () => {
+        const callback = jest.fn();
+        const { rerender } = await renderHook(
+            ({ delay }: { delay: number | null }) => useInterval(callback, delay),
+            { initialProps: { delay: 1000 as number | null } }
+        );
+
+        await act(async () => {
+            jest.advanceTimersByTime(2000);
+        });
+        expect(callback).toHaveBeenCalledTimes(2);
+
+        await rerender({ delay: null });
+        await act(async () => {
+            jest.advanceTimersByTime(5000);
+        });
+        expect(callback).toHaveBeenCalledTimes(2);
+
+        await rerender({ delay: 500 });
+        await act(async () => {
+            jest.advanceTimersByTime(1000);
+        });
+        expect(callback).toHaveBeenCalledTimes(4);
+    });
+
+    it('calls the latest callback without restarting the interval', async () => {
+        const first = jest.fn();
+        const second = jest.fn();
+        const { rerender } = await renderHook(
+            ({ callback }: { callback: () => void }) => useInterval(callback, 1000),
+            { initialProps: { callback: first } }
+        );
+
+        await act(async () => {
+            jest.advanceTimersByTime(600);
+        });
+        await rerender({ callback: second });
+        await act(async () => {
+            jest.advanceTimersByTime(400);
+        });
+
+        expect(first).not.toHaveBeenCalled();
+        expect(second).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops when the component unmounts', async () => {
+        const callback = jest.fn();
+        const { unmount } = await renderHook(() => useInterval(callback, 1000));
+
+        await unmount();
+        await act(async () => {
+            jest.advanceTimersByTime(5000);
+        });
+
+        expect(callback).not.toHaveBeenCalled();
+    });
+});

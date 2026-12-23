@@ -13,10 +13,22 @@ import { TempoScreen } from './src/screens/Tempo';
 import { SettingsContextProvider } from './src/context/SettingsContext';
 import { TempoContextProvider } from './src/context/TempoContext';
 import { NowPlayingContextProvider } from './src/context/NowPlayingContext';
-import { Button, Icon, ThemeProvider } from '@rneui/themed';
+import { Icon, ThemeProvider } from '@rneui/themed';
 import { theme } from './src/helpers/theme';
 import { useKeepAwake } from 'expo-keep-awake';
 import { SettingScreen } from "./src/screens/Settings";
+import * as Sentry from '@sentry/react-native';
+import Constants from 'expo-constants';
+
+// Crash reporting. The DSN comes from the Expo config (extra.sentryDsn, see
+// app.config.js). Sentry is off in development and when no DSN is configured.
+const configuredDsn: unknown = Constants.expoConfig?.extra?.sentryDsn;
+const sentryDsn = typeof configuredDsn === 'string' && configuredDsn !== '' ? configuredDsn : undefined;
+
+Sentry.init({
+    dsn: sentryDsn,
+    enabled: !__DEV__ && !!sentryDsn,
+});
 
 const Stack = createNativeStackNavigator();
 
@@ -31,7 +43,7 @@ const NavigationTheme = {
     },
 };
 
-export default function App() {
+function App() {
     useKeepAwake();
     
     return (
@@ -47,6 +59,8 @@ export default function App() {
         </SafeAreaView>
     )
 }
+
+export default Sentry.wrap(App);
 
 const styles = StyleSheet.create({
     container: {
