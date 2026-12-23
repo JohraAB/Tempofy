@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, screen, userEvent } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
-import { ScreenOptions, navigation, renderScreen } from '../testing/harness';
+import { ScreenOptions, blur, navigation, renderScreen } from '../testing/harness';
 import { RestPatternScreen } from '../RestPattern';
 import { SettingScreen } from '../Settings';
 import { TempoPatternScreen } from '../TempoPattern';
@@ -31,7 +31,7 @@ describe('Settings', () => {
         expect(changed).toHaveBeenLastCalledWith('introSkipTime', 20000);
         await press('Skip outro 5 seconds less');
         expect(changed).toHaveBeenLastCalledWith('outroSkipTime', 0);
-        expect(screen.getByText('Plays each track to its end.')).toBeTruthy();
+        expect(screen.getByText('The end of a track is not skipped.')).toBeTruthy();
         await press('Tempo range 1 BPM more');
         expect(changed).toHaveBeenLastCalledWith('bpmRange', 6);
     });
@@ -120,6 +120,28 @@ describe('the tempo pattern', () => {
         await open([150, 110], { tracks: [track('a', 150), track('b', 152)] });
         expect(screen.getByText('150 to 155 · 2 tracks')).toBeTruthy();
         expect(screen.getByText('No tracks, skipped')).toBeTruthy();
+    });
+});
+
+describe('a pattern that is changed elsewhere while its editor is open', () => {
+    const open = () => renderScreen(<RestPatternScreen navigation={navigation} />, { settings: { restPattern: [20000] } });
+
+    it('is followed, and not put back', async () => {
+        const { changed, setSetting, unmount } = await open();
+        await blur();
+        await setSetting('restPattern', [25000]);
+        expect(screen.getByText('Every rest is 25 s.')).toBeTruthy();
+        await unmount();
+        expect(changed).not.toHaveBeenCalled();
+    });
+
+    it('is kept first when another screen opens on top', async () => {
+        const { changed, unmount } = await open();
+        await press('Rest 1 5 seconds more');
+        await blur();
+        expect(changed.mock.calls).toEqual([['restPattern', [25000]]]);
+        await unmount();
+        expect(changed).toHaveBeenCalledTimes(1);
     });
 });
 

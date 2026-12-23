@@ -1,6 +1,6 @@
 import React, { useContext } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
-import { NowPlayingContext, NowPlayingContextProvider } from '../NowPlayingContext';
+import { NowPlayingContext, NowPlayingContextProvider, TimeLeftContext } from '../NowPlayingContext';
 import { QueueContext } from '../QueueContext';
 import { SettingsContext } from '../SettingsContext';
 import { AppContext } from '../SpotifyContext';
@@ -47,7 +47,7 @@ const setup = async (override: Partial<typeof defaultSettings> = {}) => {
         </AppContext.Provider>
     );
     const { result, rerender } = await renderHook(
-        () => ({ now: useContext(NowPlayingContext), queue: useContext(QueueContext) }),
+        () => ({ now: useContext(NowPlayingContext), time: useContext(TimeLeftContext), queue: useContext(QueueContext) }),
         { wrapper },
     );
     /** Spotify reports a state, or the session changes: the Spotify context re-renders. */
@@ -86,7 +86,7 @@ describe('NowPlayingContext', () => {
         const { result } = await mounted();
 
         expect(result.current.now.phase).toBe('idle');
-        expect(result.current.now.timeLeft).toBeNull();
+        expect(result.current.time.timeLeft).toBeNull();
         expect(result.current.now.isAutoPausing).toBe(false);
         expect(result.current.queue).toEqual({ queue: [], canSkipNext: false, canSkipPrevious: false, currentTrack: undefined });
     });
@@ -101,7 +101,7 @@ describe('NowPlayingContext', () => {
         expect(result.current.queue.queue).toEqual([b]);
         expect(result.current.queue.canSkipNext).toBe(true);
         expect(result.current.now.nextTrack).toBe(b);
-        expect(result.current.now.timeLeft).toBe(30000);
+        expect(result.current.time.timeLeft).toBe(30000);
         expect(result.current.now.countdownTotal).toBe(30000);
         expect(result.current.now.countdownEndsWith).toBe('nextTrack');
     });
@@ -135,7 +135,6 @@ describe('NowPlayingContext', () => {
             result.current.now.setSelectedTempo(150);
         });
 
-        expect(result.current.now.selectedTempo).toBe(150);
         expect(result.current.queue.queue).toEqual([fast]);
         expect(result.current.now.selection).toMatchObject({ sourceId: 'playlist-1', tempo: 150, listed: [fast] });
     });
@@ -162,13 +161,13 @@ describe('NowPlayingContext', () => {
 
         expect(result.current.now.trackAfterRest).toBe(b);
         expect(result.current.now.pauseTotal).toBe(5000);
-        expect(result.current.now.restTimeLeft).toBe(5000);
+        expect(result.current.time.restTimeLeft).toBe(5000);
 
         await act(async () => {
             result.current.now.extendRest(15000);
         });
         await waitFor(() => expect(result.current.now.pauseTotal).toBe(20000));
-        expect(result.current.now.restTimeLeft).toBe(20000);
+        expect(result.current.time.restTimeLeft).toBe(20000);
         expect(result.current.now.restPattern.lengths).toEqual([5000]);
 
         await act(async () => {
@@ -200,7 +199,7 @@ describe('NowPlayingContext', () => {
         expect(result.current.now.phase).toBe('idle');
         expect(result.current.queue.currentTrack).toBeUndefined();
         expect(result.current.queue.queue).toEqual([]);
-        expect(result.current.now.timeLeft).toBeNull();
+        expect(result.current.time.timeLeft).toBeNull();
     });
 
     it("says so when a track could not be played, and tries again when asked", async () => {

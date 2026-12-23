@@ -36,7 +36,9 @@ export const usePlaylistTracks = (playlistId: string) => {
         setLoad({ status: 'loading' });
         let result: Load;
         try {
-            result = { status: 'loaded', tracks: sortByTempo(await getPlaylistTracks(api, temposRef.current, playlistId)) };
+            const loadedTracks = await getPlaylistTracks(api, temposRef.current, playlistId);
+            // The saved tempos can have come while the tracks were on their way.
+            result = { status: 'loaded', tracks: sortByTempo(withSavedTempos(loadedTracks, temposRef.current)) };
         } catch (err) {
             result = { status: 'failed', message: describeLoadFailure(err) };
         }

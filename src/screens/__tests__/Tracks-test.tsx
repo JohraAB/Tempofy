@@ -108,6 +108,44 @@ it('plays from the top, at the tempo that was just pressed', async () => {
     expect(player.calls).toEqual(['play mid', 'queue mid2']);
 });
 
+it('marks the current track while it is paused as paused', async () => {
+    const { player, advance, report } = await open();
+    await press(/^Track slow/);
+    await advance(0);
+    await report({ ...player.playerState()!, isPaused: true });
+    expect(button(/^Paused, Track slow/)).toBeTruthy();
+});
+
+it('shows what changed in Spotify when the playing playlist is opened again', async () => {
+    const { player, advance, setApp } = await open();
+    await press('2 BPM slower');
+    await advance(500);
+    await press(/^Track mid,/);
+    await advance(0);
+    expect(player.callsOf('play')).toEqual(['play mid']);
+    const added = track('added', 132);
+    mockedGet.mockResolvedValue([fast, mid, slow, added]);
+    // A new api: the list is loaded again.
+    await setApp({ api: {} });
+    expect(rows()).toEqual(['mid', 'added']);
+});
+
+it('sorts by the saved tempos when they come while the tracks are loading', async () => {
+    let finish: (tracks: unknown) => void = () => {};
+    mockedGet.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const { setTempos } = await open({ temposLoading: true });
+    await setTempos({ fast: { tempo: 75 } } as never);
+    await act(async () => finish([slow, fast, mid]));
+    expect(rows()).toEqual(['fast', 'slow', 'mid']);
+});
+
+it('sorts again when the saved tempos come after the tracks', async () => {
+    const { setTempos } = await open({ temposLoading: true });
+    expect(rows()[4]).toBe('fast');
+    await setTempos({ fast: { tempo: 75 } } as never);
+    expect(rows()[1]).toBe('fast');
+});
+
 it('shuffles', async () => {
     const { player, advance } = await open();
     await press('Shuffle');
@@ -138,7 +176,7 @@ describe('with a tempo pattern', () => {
         await open({ settings: { ...settings, tempoPattern: [150, 110] } });
         expect(rows()).toEqual(['fast', 'slow']);
         expect(button(/^Track slow, Tempo 2 · Artist/)).toBeTruthy();
-        expect(screen.getByText('2 of 5 tracks, in play order')).toBeTruthy();
+        expect(screen.getByText('2 of 5 tracks, in pattern order')).toBeTruthy();
         await press('Edit the tempo pattern');
         expect(navigation.navigate).toHaveBeenCalledWith('TempoPattern', { tracks: expect.any(Array) });
     });
@@ -184,11 +222,14 @@ describe('the timer', () => {
 });
 
 it('offers to reconnect in place of the controls when Spotify is lost', async () => {
-    const { player, advance } = await open();
+    const { player, advance, setApp } = await open();
     player.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
     await press(/^Track mid,/);
     await advance(0);
+    await setApp({ remoteConnected: false });
     expect(screen.getByText('Lost the connection to Spotify')).toBeTruthy();
+    // It is not playing, so no row says so.
+    expect(screen.queryByRole('button', { name: /^Playing/ })).toBeNull();
     expect(screen.queryByText('Timer')).toBeNull();
     player.succeed('playUri');
     await press('Reconnect');

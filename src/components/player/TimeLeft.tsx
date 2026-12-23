@@ -1,6 +1,6 @@
 import React, { useContext } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { NowPlayingContext } from '../../context/NowPlayingContext';
+import { NowPlayingContext, TimeLeftContext } from '../../context/NowPlayingContext';
 import { SettingsContext } from '../../context/SettingsContext';
 import { REST_PATTERN_LIMITS } from '../../engine/patterns';
 import { formatClock, formatSeconds } from '../../helpers/format';
@@ -16,8 +16,9 @@ const MORE_REST = 15000;
 /** The time left of this part or of this rest: the number a teacher looks for from across the room. */
 export const TimeLeft = ({ status }: { status: NowPlayingStatus }) => {
     const {
-        timeLeft, countdownEndsWith, restTimeLeft, restStartsTrack, extendRest, cancelAutoResume, nextTrack, restPattern,
+        countdownEndsWith, restStartsTrack, extendRest, cancelAutoResume, nextTrack, restPattern,
     } = useContext(NowPlayingContext);
+    const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { autoSkipMode, autoSkipTime } = useContext(SettingsContext);
 
     if (status === 'resting') {
@@ -50,7 +51,8 @@ export const TimeLeft = ({ status }: { status: NowPlayingStatus }) => {
         );
     }
 
-    if (autoSkipMode === AutoSkipMode.Off) {
+    // A track that could not be played has no time to run out.
+    if (autoSkipMode === AutoSkipMode.Off || status === 'failed') {
         return null;
     }
 
@@ -80,6 +82,8 @@ export const TimeLeft = ({ status }: { status: NowPlayingStatus }) => {
             </AppText>
         );
     }
+    // Paused after the last track, or with music of Spotify's own.
+    if (!running && status === 'paused') return null;
     const standing = status !== 'playing';
     return (
         <View style={styles.container}>

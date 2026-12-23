@@ -7,6 +7,7 @@ import { TempoPanel } from '../components/player/TempoPanel';
 import { TimeLeft } from '../components/player/TimeLeft';
 import { TrackPosition } from '../components/player/TrackPosition';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
+import { useRetry } from '../components/player/useRetry';
 import { AppText, Artwork, Banner, Card, Icon, IconButton, Message, ScreenContainer, useLargeText } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
@@ -20,11 +21,12 @@ import { ColorName, MAX_CONTENT_WIDTH, colors, radii, spacing } from '../theme';
 /** What is playing, how long it goes on, and everything a teacher changes in the middle of a class. */
 export const PlayerScreen = ({ navigation }: any) => {
     const {
-        skipToNext, skipToPrevious, skipRest, retry, restStartsTrack, selection, nextTrack, restPattern, tempo,
+        skipToNext, skipToPrevious, skipRest, restStartsTrack, selection, nextTrack, restPattern, tempo,
     } = useContext(NowPlayingContext);
     const { canSkipNext, canSkipPrevious } = useContext(QueueContext);
     const { autoSkipMode, autoSkipTime, bpmRange } = useContext(SettingsContext);
     const { allTempos } = useContext(TempoContext);
+    const { retry, retrying } = useRetry();
     const view = useNowPlayingView();
     const largeText = useLargeText();
     const { status, title, artist, track, duration } = view;
@@ -32,14 +34,18 @@ export const PlayerScreen = ({ navigation }: any) => {
     const resting = status === 'resting';
     const disconnected = status === 'disconnected';
 
+    // A tempo can be chosen in another playlist while this track plays on.
+    const fromHere = track !== undefined && selection.tracks.some(({ uri }) => uri === track.uri);
+    // The screens this opens can be under it already: each gets a new one on
+    // top, and Back leads here again.
     const header = (
         <View style={styles.header}>
             <IconButton icon="chevron-down" iconSize={30} label="Close the player" onPress={() => navigation.goBack()} />
             <View accessible style={styles.from}>
-                <AppText variant="secondary" color="textMuted" align="center">Playing from</AppText>
+                <AppText variant="secondary" color="textMuted" align="center">{track && !fromHere ? 'Next tracks from' : 'Playing from'}</AppText>
                 <AppText variant="label" align="center" numberOfLines={1}>{(track && selection.sourceName) || 'Spotify'}</AppText>
             </View>
-            <IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />
+            <IconButton icon="tune-variant" label="Settings" onPress={() => navigation.push('Settings')} />
         </View>
     );
 
@@ -66,7 +72,7 @@ export const PlayerScreen = ({ navigation }: any) => {
         disconnected: { label: 'Stopped', color: 'warning' as const },
     }[status];
 
-    const editRests = () => navigation.navigate('RestPattern');
+    const editRests = () => navigation.push('RestPattern');
     const footer = disconnected ? undefined : (
         <View style={styles.transport}>
             <IconButton icon="skip-previous" label="Previous track" size={56} iconSize={36} onPress={skipToPrevious} disabled={!canSkipPrevious} />
@@ -102,6 +108,7 @@ export const PlayerScreen = ({ navigation }: any) => {
                     message="Playback has stopped. Reconnect to carry on where you were."
                     actionLabel="Reconnect"
                     onAction={retry}
+                    actionLoading={retrying}
                     style={styles.problem}
                 />
             )}
@@ -109,9 +116,10 @@ export const PlayerScreen = ({ navigation }: any) => {
                 <Banner
                     stacked
                     title={`Couldn't play ${title}`}
-                    message="Spotify did not start it. Try again, or go on to the next track."
+                    message={canSkipNext ? 'Spotify did not start it. Try again, or go on to the next track.' : 'Spotify did not start it.'}
                     actionLabel="Try again"
                     onAction={retry}
+                    actionLoading={retrying}
                     style={styles.problem}
                 />
             )}
@@ -139,8 +147,8 @@ export const PlayerScreen = ({ navigation }: any) => {
             <View style={styles.section}>
                 <TempoPanel
                     view={view}
-                    onEditPattern={() => navigation.navigate('TempoPattern', { tracks: selection.tracks })}
-                    onFixTempo={() => navigation.navigate('Tempo', { parent: track })}
+                    onEditPattern={() => navigation.push('TempoPattern', { tracks: selection.tracks })}
+                    onFixTempo={() => navigation.push('Tempo', { parent: track })}
                 />
             </View>
 

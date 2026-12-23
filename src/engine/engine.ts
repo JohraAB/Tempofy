@@ -402,6 +402,11 @@ export class PlaybackEngine {
      * time, so it is asked for and not part of the snapshot.
      */
     getPosition(): number | null {
+        if (this.phase === 'error' && this.error) {
+            // The track that could not be played does not move, whatever
+            // Spotify is still doing with the one before it.
+            return this.observed?.uri === this.error.track.uri ? this.observed.position : null;
+        }
         const track = this.target?.track ?? this.current?.track;
         if (!this.observed || (track && this.observed.uri !== track.uri)) {
             return null;
@@ -2059,6 +2064,13 @@ export class PlaybackEngine {
         const lengths = config.restPattern.length > 0 ? [...config.restPattern] : [...DEFAULT_REST_PATTERN];
         const nextIndex = this.restIndex % lengths.length;
         const next = this.upcoming[0];
+        // The entry on screen: on its way, or not playable, or the current one.
+        // It is still the first of the queue until it has started.
+        const failed = this.phase === 'error' ? this.failedEntry : null;
+        const shown = this.target ?? failed ?? this.current;
+        const following = shown && next && next.track.uri === shown.track.uri && next !== this.current
+            ? this.upcoming[1]
+            : next;
         const stepTempo = (step: number | null | undefined) => (
             step === null || step === undefined ? null : config.tempoPattern[step] ?? null
         );
@@ -2067,9 +2079,12 @@ export class PlaybackEngine {
             currentTrack: this.current?.track,
             targetTrack: this.target?.track,
             queue: this.upcoming.map(entry => entry.track),
-            nextTrack: next?.track,
+            nextTrack: following?.track,
             // Next starts the track that waits for the rest to end, also the last one.
-            canSkipNext: this.upcoming.length > 0 || (this.rest?.cued ?? false),
+            // After a track that could not be played it goes to the one after that.
+            canSkipNext: failed && following === undefined
+                ? this.plan !== null
+                : this.upcoming.length > 0 || (this.rest?.cued ?? false),
             canSkipPrevious: this.history.length > 0,
             countdown: {
                 endsAt: this.countdown.endsAt,
@@ -2090,10 +2105,10 @@ export class PlaybackEngine {
                 mode: config.tempoMode,
                 selected: this.selectedTempo,
                 stepCount: pattern ? config.tempoPattern.length : 0,
-                step: pattern ? this.current?.step ?? null : null,
-                current: pattern ? stepTempo(this.current?.step) : this.selectionTempo,
-                nextStep: pattern ? next?.step ?? null : null,
-                next: pattern ? stepTempo(next?.step) : this.selectionTempo,
+                step: pattern ? shown?.step ?? null : null,
+                current: pattern ? stepTempo(shown?.step) : this.selectionTempo,
+                nextStep: pattern ? following?.step ?? null : null,
+                next: pattern ? stepTempo(following?.step) : this.selectionTempo,
             },
             selection: {
                 sourceId: this.source?.id ?? null,

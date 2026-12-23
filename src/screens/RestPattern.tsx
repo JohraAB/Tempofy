@@ -18,7 +18,7 @@ const PRESETS = [
 /** The rests of the timer, edited in seconds and stored in ms. */
 export const RestPatternScreen = ({ navigation }: any) => {
     const { restPattern, setRestPattern } = useContext(SettingsContext);
-    const [stored, setStored] = useKeptDraft(restPattern, setRestPattern);
+    const [stored, setStored] = useKeptDraft(restPattern, setRestPattern, navigation);
     const rests = stored.map(length => length / 1000);
 
     return (

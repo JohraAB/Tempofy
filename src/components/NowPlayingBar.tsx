@@ -1,7 +1,8 @@
 import React, { useContext } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
-import { NowPlayingContext } from '../context/NowPlayingContext';
+import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { AppContext } from '../context/SpotifyContext';
 import { formatClock } from '../helpers/format';
@@ -15,10 +16,13 @@ import { AppText, Artwork, IconButton, Toast } from './ui';
 /** The mini-player, under every screen but the player itself. */
 export const NowPlayingBar = () => {
     const { isConnected } = useContext(AppContext);
-    const { nextTrack, timeLeft, countdownEndsWith, restTimeLeft, restStartsTrack, skipToNext, skipRest, retry } = useContext(NowPlayingContext);
+    const { nextTrack, countdownEndsWith, restStartsTrack, skipToNext, skipRest, retry } = useContext(NowPlayingContext);
+    const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
     const view = useNowPlayingView();
     const route = useCurrentRoute();
+    // Android, on its side: App only clears the bottom there.
+    const { left, right } = useSafeAreaInsets();
 
     if (!isConnected || view.status === 'none' || route === 'Player') {
         return null;
@@ -51,7 +55,7 @@ export const NowPlayingBar = () => {
     }[status];
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, { marginLeft: left, marginRight: right }]}>
             {status === 'failed' && (
                 <Toast message={`Couldn't play ${title}`} actionLabel="Try again" onAction={retry} style={styles.toast} />
             )}

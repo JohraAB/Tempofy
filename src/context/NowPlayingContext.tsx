@@ -41,8 +41,6 @@ interface NowPlayingContextValue {
     playShuffled: (source: TrackSource, tempo: number | null) => void;
     /** A tempo was chosen on a playlist: its matching tracks become the queue. */
     chooseTempo: (tempo: number | null, source: TrackSource) => void;
-    /** The one tempo last chosen, or null. */
-    selectedTempo: number | null;
     /** Changes the one tempo from anywhere; the queue is rebuilt from the playlist it came from. */
     setSelectedTempo: (tempo: number | null) => void;
     /** The playlist the queue comes from and its matching tracks. */
@@ -56,13 +54,7 @@ interface NowPlayingContextValue {
     spotifyState: PlayerState | undefined;
     /** How far the current track has come, in ms; null when that is not known. */
     getPosition: () => number | null;
-    /** Time left of the countdown as whole seconds, in ms; null when there is none. */
-    timeLeft: number | null;
-    /** Time left of the rest as whole seconds, in ms; null outside a rest. */
-    restTimeLeft: number | null;
-    // True during the rest, while playback is paused but about to go on by
-    // itself. The now-playing button shows as playing then, so that a tap
-    // keeps it paused for real.
+    /** True during the rest, while playback is paused but about to go on by itself. */
     isAutoPausing: boolean;
     /** When the rest ends, and how long it is in all (ms); null outside a rest. */
     pauseEndsAt: number | null;
@@ -104,14 +96,11 @@ const defaultValue: NowPlayingContextValue = {
     selectTrack: noop,
     playShuffled: noop,
     chooseTempo: noop,
-    selectedTempo: null,
     setSelectedTempo: noop,
     selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], shuffled: false, revision: 0 },
     targetTrack: undefined,
     spotifyState: undefined,
     getPosition: () => null,
-    timeLeft: null,
-    restTimeLeft: null,
     isAutoPausing: false,
     pauseEndsAt: null,
     pauseTotal: null,
@@ -132,6 +121,16 @@ const defaultValue: NowPlayingContextValue = {
 };
 
 export const NowPlayingContext = createContext(defaultValue);
+
+interface TimeLeftValue {
+    /** Time left of the countdown as whole seconds, in ms; null when there is none. */
+    timeLeft: number | null;
+    /** Time left of the rest as whole seconds, in ms; null outside a rest. */
+    restTimeLeft: number | null;
+}
+
+/** On its own because it changes every second: a long list of tracks has nothing to do with it. */
+export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, restTimeLeft: null });
 
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
@@ -228,12 +227,9 @@ export const NowPlayingContextProvider = (props: Props) => {
     const value = useMemo<NowPlayingContextValue>(() => ({
         ...commands,
         phase: snapshot.phase,
-        selectedTempo: snapshot.tempo.selected,
         selection: snapshot.selection,
         targetTrack: snapshot.targetTrack,
         spotifyState: latestState,
-        timeLeft,
-        restTimeLeft,
         isAutoPausing: snapshot.phase === 'resting',
         pauseEndsAt: snapshot.rest?.endsAt ?? null,
         pauseTotal: snapshot.rest?.total ?? null,
@@ -247,7 +243,9 @@ export const NowPlayingContextProvider = (props: Props) => {
         connectionLost: snapshot.error?.connection ?? false,
         trackAfterRest: snapshot.rest?.trackAfter,
         restStartsTrack: snapshot.rest?.startsTrack ?? false,
-    }), [commands, snapshot, latestState, timeLeft, restTimeLeft]);
+    }), [commands, snapshot, latestState]);
+
+    const timeValue = useMemo(() => ({ timeLeft, restTimeLeft }), [timeLeft, restTimeLeft]);
 
     const queueValue = useMemo(() => ({
         queue: snapshot.queue,
@@ -259,7 +257,9 @@ export const NowPlayingContextProvider = (props: Props) => {
     return (
         <NowPlayingContext.Provider value={value}>
             <QueueContext.Provider value={queueValue}>
-                {props.children}
+                <TimeLeftContext.Provider value={timeValue}>
+                    {props.children}
+                </TimeLeftContext.Provider>
             </QueueContext.Provider>
         </NowPlayingContext.Provider>
     );

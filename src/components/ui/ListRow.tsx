@@ -21,6 +21,8 @@ export interface ListRowProps {
     actions?: { name: string; label: string; onPress: () => void }[];
     /** Marks the track that is playing: an icon, the colour, and in words. */
     playing?: boolean;
+    /** Marks the current track while it stands still. */
+    paused?: boolean;
     /** Default: the title and the subtitle. */
     accessibilityLabel?: string;
     accessibilityHint?: string;
@@ -38,13 +40,15 @@ export const ListRow = ({
     onLongPress,
     actions,
     playing = false,
+    paused = false,
     accessibilityLabel,
     accessibilityHint,
     style,
 }: ListRowProps) => {
     // Large text gets a second line instead of losing most of the name.
     const lines = useLargeText() ? 2 : 1;
-    const spoken = accessibilityLabel ?? [playing && 'Playing', title, subtitle].filter(Boolean).join(', ');
+    const spoken = accessibilityLabel ?? [playing && 'Playing', paused && 'Paused', title, subtitle].filter(Boolean).join(', ');
+    const current = playing || paused;
     const pressable = onPress !== undefined || onLongPress !== undefined;
     return (
         <View style={[styles.row, trailing ? styles.withTrailing : styles.withoutTrailing, style]}>
@@ -60,14 +64,14 @@ export const ListRow = ({
                 onAccessibilityAction={actions && (({ nativeEvent }) => {
                     actions.find(({ name }) => name === nativeEvent.actionName)?.onPress();
                 })}
-                accessibilityState={playing ? { selected: true } : undefined}
+                accessibilityState={current ? { selected: true } : undefined}
                 style={({ pressed }) => [styles.main, pressed && styles.pressed]}
             >
                 {leading}
                 <View style={styles.text}>
                     <View style={styles.titleLine}>
-                        {playing && <Icon name="equalizer" size={16} color="link" />}
-                        <AppText variant="rowTitle" color={playing ? 'link' : 'text'} numberOfLines={lines} style={styles.title}>
+                        {current && <Icon name={playing ? 'equalizer' : 'pause'} size={16} color="link" />}
+                        <AppText variant="rowTitle" color={current ? 'link' : 'text'} numberOfLines={lines} style={styles.title}>
                             {title}
                         </AppText>
                     </View>

@@ -20,31 +20,53 @@ export interface ScreenOptions {
     /** What the Spotify context holds besides a signed-in user. */
     app?: object;
     tempos?: TempoMap;
+    /** The saved tempos are still on their way. */
+    temposLoading?: boolean;
     fontScale?: number;
 }
 
-export const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+const listeners = new Map<string, () => void>();
+export const navigation = {
+    navigate: jest.fn(),
+    push: jest.fn(),
+    goBack: jest.fn(),
+    addListener: (event: string, listener: () => void) => {
+        listeners.set(event, listener);
+        return () => { listeners.delete(event); };
+    },
+};
+
+/** Another screen opens on top of this one. */
+export const blur = () => act(async () => listeners.get('blur')?.());
 
 /** Jest's own window has text twice the normal size. */
 export const setWindow = (window: object = {}) => {
     (useWindowDimensions as jest.Mock).mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1, ...window });
 };
 
-export const renderScreen = async (element: React.ReactNode, { settings, app, tempos = {}, fontScale = 1 }: ScreenOptions = {}) => {
+export const renderScreen = async (element: React.ReactNode, { settings, app, tempos = {}, temposLoading = false, fontScale = 1 }: ScreenOptions = {}) => {
     setWindow({ fontScale });
     const player = makePlayer();
     /** Every setting that was changed, with its new value. */
     const changed = jest.fn();
     const latest: { settings: Settings } = { settings: { ...defaultSettings, restPattern: [20000], autoSkipTime: 60000, ...settings } };
     let report: (state: PlayerState | undefined) => void = () => {};
+    let change: (key: keyof Settings, value: unknown) => void = () => {};
+    let setTempos: (saved: TempoMap) => void = () => {};
     let setApp: (change: object) => void = () => {};
 
     const Harness = () => {
         const [values, setValues] = useState(latest.settings);
         const [playerState, setPlayerState] = useState<PlayerState | undefined>(undefined);
         const [context, setContext] = useState<object>({ isConnected: true, remoteConnected: true, isPremium: true, user: { display_name: 'Alex' }, api: {}, ...app });
+        const [tempoValue, setTempoValue] = useState({ allTempos: tempos, loading: temposLoading });
+        setTempos = saved => setTempoValue({ allTempos: saved, loading: false });
         report = setPlayerState;
         setApp = change => setContext(old => ({ ...old, ...change }));
+        change = (key, value) => {
+            latest.settings = { ...latest.settings, [key]: value };
+            setValues(latest.settings);
+        };
         const settingsValue = useMemo(() => {
             const setter = (key: keyof Settings) => (value: unknown) => {
                 changed(key, value);
@@ -66,7 +88,7 @@ export const renderScreen = async (element: React.ReactNode, { settings, app, te
         return (
             <AppContext.Provider value={{ remote: player.controls, playerState, ...context } as never}>
                 <SettingsContext.Provider value={settingsValue}>
-                    <TempoContext.Provider value={{ allTempos: tempos, loading: false }}>
+                    <TempoContext.Provider value={tempoValue}>
                         <NowPlayingContextProvider>{element}</NowPlayingContextProvider>
                     </TempoContext.Provider>
                 </SettingsContext.Provider>
@@ -86,8 +108,10 @@ export const renderScreen = async (element: React.ReactNode, { settings, app, te
         advance,
         /** Lets a track that is being cued get to its intro and into the rest. */
         settle: () => advance(SEEK_SETTLE_MS + 100),
+        setSetting: (key: keyof Settings, value: unknown) => act(async () => change(key, value)),
         /** Spotify tells the app what it is doing. */
         report: (state: PlayerState | undefined) => act(async () => report(state)),
+        setTempos: (saved: TempoMap) => act(async () => setTempos(saved)),
         setApp: (change: object) => act(async () => setApp(change)),
     };
 };

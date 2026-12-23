@@ -21,7 +21,7 @@ type SaveState = 'idle' | 'saving' | 'waiting' | 'failed';
 export const TempoScreen = ({ route, navigation }: any) => {
     const track: TrackObject | undefined = route.params?.parent;
     const goBack = () => navigation.goBack();
-    return track ? <TrackTempo track={track} goBack={goBack} /> : <BpmCounter onBack={goBack} />;
+    return track ? <TrackTempo key={track.id} track={track} goBack={goBack} /> : <BpmCounter onBack={goBack} />;
 };
 
 const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void }) => {

@@ -44,7 +44,7 @@ export const SettingScreen = ({ navigation }: any) => {
                     label="Skip outro"
                     description={outroSkipTime > 0
                         ? `Moves on ${formatSeconds(outroSkipTime)} before a track ends, when the timer is on.`
-                        : 'Plays each track to its end.'}
+                        : 'The end of a track is not skipped.'}
                     value={outroSkipTime / 1000}
                     {...SKIP}
                     unit="seconds"
@@ -110,7 +110,7 @@ const SpotifyAccount = () => {
     const onDisconnect = () => {
         Alert.alert(
             'Disconnect Spotify?',
-            'The music stops, and you will need to connect again to keep using Tempofy.',
+            'You will need to connect again to keep using Tempofy. Music that is playing goes on in the Spotify app.',
             [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Disconnect', style: 'destructive', onPress: () => { disconnect(); } },

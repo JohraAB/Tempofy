@@ -52,6 +52,22 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
+it('starts over when it is opened for another track', async () => {
+    const screenFor = (item: object) => (
+        <AppContext.Provider value={{ user: { id: 'anna' } } as any}>
+            <TempoContext.Provider value={{ allTempos: {} } as any}>
+                <TempoScreen navigation={navigation} route={{ params: { parent: item } }} />
+            </TempoContext.Provider>
+        </AppContext.Provider>
+    );
+    const { rerender } = await render(screenFor(track()));
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(button('Double tempo'));
+    expect(button('Save 130 BPM')).toBeTruthy();
+    await rerender(screenFor({ ...track(90), id: 't2', name: 'Other' }));
+    expect(shown()).toBe('90 BPM');
+    expect(button('Save 90 BPM').props.accessibilityState.disabled).toBe(true);
+});
+
 describe('correcting a track', () => {
     it("starts at Spotify's tempo with nothing to save", async () => {
         await open(track());

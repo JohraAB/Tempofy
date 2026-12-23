@@ -22,7 +22,7 @@ const PRESETS = [
 /** The tempos of the tempo pattern. With a playlist it says how many of its tracks each tempo has. */
 export const TempoPatternScreen = ({ route, navigation }: any) => {
     const { tempoPattern, setTempoPattern, bpmRange } = useContext(SettingsContext);
-    const [tempos, setTempos] = useKeptDraft(tempoPattern, setTempoPattern);
+    const [tempos, setTempos] = useKeptDraft(tempoPattern, setTempoPattern, navigation);
     const tracks: readonly TrackObject[] | undefined = route.params?.tracks;
 
     const describe = (tempo: number) => {

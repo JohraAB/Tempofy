@@ -4,6 +4,7 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { TrackFilterHeader } from '../components/TrackFilterHeader';
 import { TrackListItem } from '../components/TrackListItem';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
+import { useRetry } from '../components/player/useRetry';
 import {
     AppText,
     Banner,
@@ -23,6 +24,7 @@ import { countOf } from '../helpers/format';
 import { closestTempo, tempoLimits } from '../helpers/tempo';
 import { filterByTempo, queueAfter } from '../helpers/trackSelection';
 import { TrackObject } from '../helpers/types';
+import { useCurrentRoute } from '../navigation';
 import { usePlaylistTracks } from '../helpers/usePlaylistTracks';
 import { useTempoStepper } from '../helpers/useTempoStepper';
 import { colors, spacing } from '../theme';
@@ -41,9 +43,12 @@ const ACTIONS = 'actions';
 export const TrackScreen = ({ route, navigation }: any) => {
     const { id: playlistId, name }: { id: string; name: string } = route.params.parent;
     const { status, message, tracks, reload } = usePlaylistTracks(playlistId);
-    const { selectTrack, playShuffled, chooseTempo, selection, connectionLost, retry } = useContext(NowPlayingContext);
+    const { selectTrack, playShuffled, chooseTempo, selection } = useContext(NowPlayingContext);
     const { bpmRange, tempoMode, setTempoMode, tempoPattern } = useContext(SettingsContext);
     const nowPlaying = useNowPlayingView();
+    const { retry, retrying } = useRetry();
+    const connectionLost = nowPlaying.status === 'disconnected';
+    const playerInFront = useCurrentRoute() === 'Player';
 
     // This playlist as the engine takes it: the queue is built from these
     // tracks, and built again from them when the tempo changes, whether or
@@ -75,10 +80,21 @@ export const TrackScreen = ({ route, navigation }: any) => {
         if (!own || pending) {
             return filterByTempo(tracks, tempo, bpmRange).map(track => ({ track, step: null }));
         }
-        // The engine may hold these tracks from an earlier visit.
+        // The engine's order, for as far as it knows the playlist: it can hold
+        // it from an earlier visit, and tracks come and go in Spotify.
+        const missing = new Map(filterByTempo(tracks, tempo, bpmRange).map(track => [track.id, track]));
         const byId = new Map(tracks.map(track => [track.id, track]));
-        return selection.listed.map(track => ({ track: byId.get(track.id) ?? track, step: null }));
-    }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
+        const listed = selection.listed.flatMap((track) => {
+            const loaded = byId.get(track.id);
+            missing.delete(track.id);
+            return loaded ? [{ track: loaded, step: null }] : [];
+        });
+        const known = new Set(selection.tracks.map(track => track.id));
+        const added = [...missing.values()].filter(track => !known.has(track.id));
+        return [...listed, ...added.map(track => ({ track, step: null }))];
+    }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed, selection.tracks]);
+
+    const data = useMemo<(Row | typeof ACTIONS)[]>(() => [ACTIONS, ...rows], [rows]);
 
     const playFrom = useCallback((index: number) => {
         const picked = rows[index];
@@ -179,11 +195,13 @@ export const TrackScreen = ({ route, navigation }: any) => {
     // dragged is still under the finger: nothing around it may move.
     const settledNone = none && !pending;
     const active = nowPlaying.status !== 'none';
+    const moving = nowPlaying.status === 'playing' || nowPlaying.status === 'starting';
+    const standing = nowPlaying.status === 'paused' || nowPlaying.status === 'resting';
 
     const countText = () => {
         if (pattern) {
             const shuffled = own && selection.shuffled && nowPlaying.track !== undefined;
-            return `${rows.length} of ${total}, ${shuffled ? 'shuffled' : 'in play order'}`;
+            return `${rows.length} of ${total}, ${shuffled ? 'shuffled' : 'in pattern order'}`;
         }
         if (tempo === null) return total;
         const range = connectionLost ? ` · ${tempo} to ${tempo + bpmRange} BPM` : '';
@@ -213,7 +231,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
         <ScreenContainer scroll={false} padded={false} header={header}>
             <FlatList<Row | typeof ACTIONS>
                 testID="tracks"
-                data={[ACTIONS, ...rows]}
+                data={data}
                 keyExtractor={item => (item === ACTIONS ? ACTIONS : item.track.id)}
                 // The header above the list is 0.
                 stickyHeaderIndices={[1]}
@@ -224,6 +242,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
                         message="Playback has stopped. Reconnect to carry on where you were."
                         actionLabel="Reconnect"
                         onAction={retry}
+                        actionLoading={retrying}
+                        // The player says it too.
+                        silent={playerInFront}
                         style={styles.banner}
                     />
                 ) : (
@@ -242,7 +263,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
                         item={item.track}
                         index={index - 1}
                         step={item.step}
-                        playing={nowPlaying.uri === item.track.uri}
+                        playing={nowPlaying.uri === item.track.uri && moving}
+                        paused={nowPlaying.uri === item.track.uri && standing}
                         onPress={onPressTrack}
                         onFixTempo={onFixTempo}
                     />

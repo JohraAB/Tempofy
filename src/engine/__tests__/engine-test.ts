@@ -3457,3 +3457,50 @@ describe('what the screens show', () => {
         expect(second.snapshot().nextTrack).toBe(low);
     });
 });
+
+describe('a queued track that could not be played', () => {
+    const failing = async (config: object, picked = a, upcoming = [b, c]) => {
+        const ctx = setup({ config });
+        ctx.engine.selectTrack(picked, all, upcoming);
+        await ctx.flush();
+        ctx.report({ position: 4000 });
+        ctx.player.fail('playUri', new Error('No'));
+        ctx.engine.next();
+        await ctx.flush();
+        expect(ctx.snapshot().phase).toBe('error');
+        return ctx;
+    };
+
+    it('is passed over in what comes next, as Next does', async () => {
+        const { engine, snapshot, flush, player } = await failing({});
+        expect(snapshot().error?.track).toBe(b);
+        expect(snapshot().nextTrack).toBe(c);
+        expect(snapshot().canSkipNext).toBe(true);
+        engine.next();
+        await flush();
+        expect(player.callsOf('play').pop()).toBe('play c');
+        expect(snapshot().nextTrack).toBeUndefined();
+        expect(snapshot().canSkipNext).toBe(false);
+    });
+
+    it('has not come anywhere, also while the track before it plays on', async () => {
+        const { engine, advance } = await failing({});
+        expect(engine.getPosition()).toBeNull();
+        await advance(5000);
+        expect(engine.getPosition()).toBeNull();
+    });
+
+    it('shows its own step of the tempo pattern', async () => {
+        const quick = track('quick', 150);
+        const slow = track('slow', 110);
+        const { engine, player, flush, snapshot } = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+        engine.selectTrack(quick, sourceOf([quick, slow]), []);
+        await flush();
+        expect(snapshot().tempo).toMatchObject({ step: 0, current: 150, next: 110 });
+        player.fail('playUri', new Error('No'));
+        engine.next();
+        await flush();
+        expect(snapshot().tempo).toMatchObject({ step: 1, current: 110 });
+        expect(snapshot().canSkipNext).toBe(true);
+    });
+});

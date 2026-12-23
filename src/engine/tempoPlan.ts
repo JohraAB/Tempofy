@@ -23,8 +23,8 @@ export interface TempoPlanOptions {
 
 /**
  * Every track that some step matches, once each, in the order a pattern played
- * from its first step comes to them. For a list on screen: it gives what
- * `TempoPlan` gives without a shuffle, in one pass.
+ * from its first step comes to them. For a list on screen. While playing, a
+ * step that has run out starts over, so its tracks come back sooner than here.
  */
 export function planOrder(tracks: readonly TrackObject[], tempos: readonly number[], range: number): PlanEntry[] {
     const pools = new Map<number, { tracks: TrackObject[]; next: number }>();

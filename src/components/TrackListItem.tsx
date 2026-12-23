@@ -10,13 +10,15 @@ export interface TrackListItemProps {
     /** The step of the tempo pattern it is played for, from 0. */
     step?: number | null;
     playing: boolean;
+    /** It is the current track, and it stands still. */
+    paused: boolean;
     onPress: (item: TrackObject, index: number) => void;
     /** Corrects the track's tempo. */
     onFixTempo: (item: TrackObject) => void;
 }
 
 /** A track in a playlist: press to play it, hold to correct its tempo. */
-export const TrackListItem = memo(({ item, index, step, playing, onPress, onFixTempo }: TrackListItemProps) => {
+export const TrackListItem = memo(({ item, index, step, playing, paused, onPress, onFixTempo }: TrackListItemProps) => {
     const artists = artistsOf(item);
     const subtitle = typeof step === 'number' ? [`Tempo ${step + 1}`, artists].filter(Boolean).join(' · ') : artists;
     return (
@@ -26,10 +28,11 @@ export const TrackListItem = memo(({ item, index, step, playing, onPress, onFixT
             leading={<Artwork title={item.name} size={44} />}
             end={<BpmPill tempo={item.tempo} />}
             playing={playing}
+            paused={paused}
             onPress={() => onPress(item, index)}
             onLongPress={() => onFixTempo(item)}
             actions={[{ name: 'fixTempo', label: 'Fix tempo', onPress: () => onFixTempo(item) }]}
-            accessibilityLabel={[playing && 'Playing', item.name, subtitle, item.tempo ? `${item.tempo} BPM` : 'no BPM'].filter(Boolean).join(', ')}
+            accessibilityLabel={[playing && 'Playing', paused && 'Paused', item.name, subtitle, item.tempo ? `${item.tempo} BPM` : 'no BPM'].filter(Boolean).join(', ')}
             accessibilityHint="Plays this track. Hold to fix its tempo."
         />
     );

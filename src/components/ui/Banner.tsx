@@ -18,16 +18,18 @@ export interface BannerProps {
     actionLoading?: boolean;
     /** A large button under the text, for a screen where this is the one thing to do. */
     stacked?: boolean;
+    /** Leave it to another copy of it to be read out. */
+    silent?: boolean;
     style?: StyleProp<ViewStyle>;
 }
 
 /** Something that stays true until it is dealt with, with at most one way out. */
-export const Banner = ({ title, message, tone = 'warning', actionLabel, onAction, actionLoading, stacked: big = false, style }: BannerProps) => {
+export const Banner = ({ title, message, tone = 'warning', actionLabel, onAction, actionLoading, stacked: big = false, silent = false, style }: BannerProps) => {
     // With large text the button goes under it instead of squeezing it.
     const largeText = useLargeText();
     const stacked = big || largeText;
     const spoken = [title, message].filter(Boolean).join('. ');
-    useAnnouncement(spoken);
+    useAnnouncement(silent ? '' : spoken);
     return (
         <View style={[styles.banner, stacked && styles.stacked, { borderColor: colors[tone] }, style]}>
             <View accessible accessibilityRole="alert" accessibilityLiveRegion="polite" accessibilityLabel={spoken} style={stacked ? undefined : styles.text}>

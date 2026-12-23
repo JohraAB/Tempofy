@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Animated, Easing, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { NowPlayingContext } from '../context/NowPlayingContext';
+import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
 import { colors } from '../theme';
 
 export interface PauseProgressBarProps {
@@ -15,8 +15,9 @@ export interface PauseProgressBarProps {
  */
 export const PauseProgressBar = ({ height = 6, style }: PauseProgressBarProps) => {
     const {
-        isAutoPausing, pauseEndsAt, pauseTotal, countdownEndsAt, countdownTotal, countdownEndsWith, timeLeft,
+        isAutoPausing, pauseEndsAt, pauseTotal, countdownEndsAt, countdownTotal, countdownEndsWith,
     } = useContext(NowPlayingContext);
+    const { timeLeft } = useContext(TimeLeftContext);
     const [progress] = useState(() => new Animated.Value(0));
 
     const endsAt = isAutoPausing ? pauseEndsAt : countdownEndsAt;

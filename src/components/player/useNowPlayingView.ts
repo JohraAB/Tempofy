@@ -1,6 +1,7 @@
 import { useContext } from 'react';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { QueueContext } from '../../context/QueueContext';
+import { AppContext } from '../../context/SpotifyContext';
 import { TempoContext } from '../../context/TempoContext';
 import { artistsOf } from '../../helpers/format';
 import { tempoOf } from '../../helpers/tempo';
@@ -35,6 +36,7 @@ export interface NowPlayingView {
  */
 export const useNowPlayingView = (): NowPlayingView => {
     const { phase, error, connectionLost, targetTrack, trackAfterRest, spotifyState } = useContext(NowPlayingContext);
+    const { remoteConnected } = useContext(AppContext);
     const { currentTrack } = useContext(QueueContext);
     const { allTempos } = useContext(TempoContext);
 
@@ -50,7 +52,8 @@ export const useNowPlayingView = (): NowPlayingView => {
 
     switch (phase) {
         case 'error':
-            return of(connectionLost ? 'disconnected' : 'failed', error?.track);
+            // Once Spotify is there again it is only this track that did not play.
+            return of(connectionLost && !remoteConnected ? 'disconnected' : 'failed', error?.track);
         case 'starting':
         case 'introSkip':
             return of('starting', targetTrack ?? currentTrack);

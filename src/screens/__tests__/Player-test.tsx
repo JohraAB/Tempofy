@@ -10,6 +10,7 @@ import { PlayerScreen } from '../Player';
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), logEvent: jest.fn() }));
 jest.mock('@react-native-firebase/database', () => ({}));
 
@@ -150,7 +151,7 @@ describe('the player', () => {
         await play();
         expect(screen.getByLabelText('This track: 126 BPM')).toBeTruthy();
         await press('Fix tempo: correct the BPM of Track a');
-        expect(navigation.navigate).toHaveBeenCalledWith('Tempo', { parent: a });
+        expect(navigation.push).toHaveBeenCalledWith('Tempo', { parent: a });
     });
 
     it('shows the step of a tempo pattern, and the tempo of the next track', async () => {
@@ -162,7 +163,7 @@ describe('the player', () => {
         expect(screen.getByLabelText('Tempo pattern, 1 of 2: 150 then 110')).toBeTruthy();
         expect(screen.getByLabelText('Next up, tempo 2: 110 to 115: Track slow')).toBeTruthy();
         await press('Edit the tempo pattern');
-        expect(navigation.navigate).toHaveBeenCalledWith('TempoPattern', { tracks: source.tracks });
+        expect(navigation.push).toHaveBeenCalledWith('TempoPattern', { tracks: source.tracks });
     });
 
     it('waits while a track starts', async () => {
@@ -188,20 +189,99 @@ describe('the player', () => {
     });
 
     it('offers one thing when Spotify cannot be reached: to reconnect', async () => {
-        const { player: spotify, advance, settle } = await player();
+        const { player: spotify, advance, settle, setApp, report } = await player();
         await play();
+        await report({ ...spotify.playerState()!, playbackPosition: 20000 });
         spotify.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
         await press('Next track');
-        await advance(0);
+        await setApp({ remoteConnected: false });
+        await advance(10000);
+        // It is about track b, which has not started: not about where a was.
+        expect(screen.getByLabelText('0:00 of 3:20')).toBeTruthy();
         expect(screen.getByText('Lost the connection to Spotify')).toBeTruthy();
         expect(screen.getByText(/It starts again when you reconnect/)).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Next track' })).toBeNull();
         expect(screen.queryByRole('button', { name: /slower/ })).toBeNull();
+        // Spotify is back, and the track still has not been played.
+        await setApp({ remoteConnected: true });
+        expect(screen.queryByText('Lost the connection to Spotify')).toBeNull();
+        expect(screen.getByText("Couldn't play Track b")).toBeTruthy();
+        await setApp({ remoteConnected: false });
         spotify.succeed('playUri');
         await press('Reconnect');
         await settle();
         expect(screen.getByText('Now playing')).toBeTruthy();
         expect(screen.getByText('Track b')).toBeTruthy();
+    });
+
+    it('names what comes after a queued track that could not be played', async () => {
+        const c = track('c', 131);
+        const { player: spotify, advance } = await player();
+        await act(async () => {
+            now.selectTrack(a, source, [b, c], 128, [a, b, c]);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        spotify.fail('playUri', new Error('Track is not available'));
+        await press('Next track');
+        await advance(0);
+        expect(screen.getByText("Couldn't play Track b")).toBeTruthy();
+        expect(screen.getByLabelText('Next up: Track c')).toBeTruthy();
+        expect(screen.queryByRole('timer')).toBeNull();
+        await press('Next track');
+        await advance(0);
+        expect(screen.getByText("Couldn't play Track c")).toBeTruthy();
+        // That was the last one.
+        expect(screen.getByText('Spotify did not start it.')).toBeTruthy();
+        expect(button('Next track')).toBeDisabled();
+    });
+
+    it('does not name a track that is starting as the next one too', async () => {
+        const { player: spotify } = await player();
+        await play();
+        spotify.hold('playUri');
+        await press('Next track');
+        expect(screen.getAllByText('Track b')).toHaveLength(1);
+        expect(screen.queryByLabelText(/^Next up/)).toBeNull();
+    });
+
+    it('waits while it tries again', async () => {
+        const { player: spotify, advance, report } = await player();
+        await play();
+        spotify.state.isPaused = true;
+        await report(spotify.playerState());
+        spotify.fail('resume', new Error('No'));
+        await press('Play');
+        await advance(0);
+        const busy = () => screen.getAllByRole('button', { name: 'Try again' }).some(item => item.props.accessibilityState.busy);
+        expect(busy()).toBe(false);
+        const release = spotify.hold('resume');
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Try again'));
+        expect(busy()).toBe(true);
+        await act(async () => { release(); });
+        await advance(0);
+        expect(screen.getByText("Couldn't play Track a")).toBeTruthy();
+        expect(busy()).toBe(false);
+    });
+
+    it('does not say that this track is from a playlist where only the next ones are', async () => {
+        await player();
+        await play();
+        await act(async () => now.chooseTempo(150, { id: 'q', name: 'Other list', tracks: [fast] }));
+        expect(screen.getByText('Next tracks from')).toBeTruthy();
+        expect(screen.getByText('Other list')).toBeTruthy();
+    });
+
+    it('shows no timer when the last track is over', async () => {
+        const { advance, settle } = await player();
+        await act(async () => {
+            now.selectTrack(a, source, [], 128, [a]);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        expect(screen.getByText('Last track. Stops in')).toBeTruthy();
+        await advance(60000);
+        await settle();
+        expect(screen.getByText('Paused')).toBeTruthy();
+        expect(screen.queryByRole('timer')).toBeNull();
     });
 
     it('shows a track that Spotify plays by itself, without what only a playlist has', async () => {
