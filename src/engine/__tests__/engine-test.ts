@@ -1,5 +1,5 @@
 import { AutoSkipMode } from '../../helpers/types';
-import { CALL_ABANDON_MS, OWN_PLAY_ECHO_MS, TRACK_CHANGE_GUARD_MS } from '../engine';
+import { CALL_ABANDON_MS, TRACK_CHANGE_GUARD_MS } from '../engine';
 import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 
 const a = track('a');
@@ -432,7 +432,7 @@ describe("the report of the engine's own play", () => {
         // 36 s long with 5 s of outro: after the first rest there is 1 s left
         // to play, so the next rest begins 1 s after the engine's own resume.
         const brief = track('brief', 120, 36000);
-        const { engine, advance, flush, player, report, settleCue, snapshot } = setup({ config: { autoSkipMode: AutoSkipMode.Pause } });
+        const { engine, advance, flush, player, report, reportLate, settleCue, snapshot } = setup({ config: { autoSkipMode: AutoSkipMode.Pause } });
         engine.selectTrack(brief, sourceOf([brief, b]), [b]);
         await flush();
         player.state.duration = 36000;
@@ -444,7 +444,7 @@ describe("the report of the engine's own play", () => {
         expect(snapshot().phase).toBe('resting');
 
         // Only now does Spotify tell of the resume the engine sent a second ago.
-        report({ isPaused: false });
+        reportLate({ isPaused: false });
         await flush();
         expect(snapshot().phase).toBe('resting');
 
@@ -454,14 +454,13 @@ describe("the report of the engine's own play", () => {
         expect(snapshot().currentTrack).toBe(b);
     });
 
-    it('later than that, a play during a rest is the instructor again', async () => {
+    it('a play during a rest that Spotify confirms is the instructor', async () => {
         const { advance, flush, report, snapshot } = await playing({ config: { autoSkipMode: AutoSkipMode.Pause } });
         await advance(30000);
         report({ uri: a.uri, isPaused: true, position: 30000 });
         await advance(5000);
         await advance(30000);
         report({ isPaused: true });
-        expect(OWN_PLAY_ECHO_MS).toBeLessThan(30000);
 
         report({ isPaused: false });
         await flush();
@@ -799,7 +798,7 @@ describe('commands never interleave, and a new one cancels the one in flight', (
 
         await advance(1);
         // Given up on: the next command goes ahead.
-        expect(player.callsOf('play')).toEqual(['play a', 'play b', 'play b']);
+        expect(player.callsOf('play')).toEqual(['play a', 'play b', 'play c']);
         expect(snapshot().phase).toBe('introSkip');
     });
 
@@ -2152,5 +2151,231 @@ describe('awkward orders found in review', () => {
 
         expect(snapshot().queue).toEqual(queue);
         expect(snapshot().tempo).toMatchObject({ step: null, current: null, nextStep: null, next: null });
+    });
+});
+
+describe('reports that come at an awkward moment', () => {
+    const queued = async (options: Parameters<typeof setup>[0] = {}) => {
+        const ctx = setup(options);
+        ctx.engine.selectTrack(a, all, [b, c, d]);
+        await ctx.flush();
+        return ctx;
+    };
+
+    it('back from the background, a late "playing" does not turn the rest into a pause for good', async () => {
+        const { engine, advance, flush, report, reportLate, settleCue, snapshot } = await queued();
+        report({ uri: a.uri, isPaused: false, position: 10000 });
+        jest.setSystemTime(Date.now() + 300000);
+        engine.sync();
+        await flush();
+        expect(snapshot().phase).toBe('resting');
+
+        // From just before the pause: Spotify had gone on to b by itself.
+        reportLate({ uri: b.uri, isPaused: false, position: 100000 });
+        await flush();
+        report({ uri: b.uri, isPaused: true, position: 100000 });
+        await flush();
+        expect(snapshot().phase).toBe('resting');
+
+        await advance(5000);
+        await settleCue();
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(b);
+    });
+
+    it('a late "playing" of the same track does not end the rest either', async () => {
+        const { advance, flush, report, reportLate, settleCue, snapshot } = await queued();
+        await advance(30000);
+        report({ uri: a.uri, isPaused: true, position: 30000 });
+        reportLate({ isPaused: false });
+        await flush();
+        expect(snapshot().phase).toBe('resting');
+
+        await advance(5000);
+        await settleCue();
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(b);
+    });
+
+    it('next on a remote early in a track is followed, when Spotify confirmed the track while it was being started', async () => {
+        const { engine, advance, flush, player, report, snapshot } = setup();
+        const release = player.hold('playUri');
+        engine.selectTrack(a, all, [b, c, d]);
+        await flush();
+        report({ uri: a.uri, isPaused: false, position: 0 });
+        release();
+        await flush();
+        await advance(3000);
+
+        report({ uri: b.uri, isPaused: false, position: 0 });
+        await flush();
+
+        expect(snapshot().currentTrack).toBe(b);
+        expect(player.callsOf('play')).toEqual(['play a']);
+    });
+
+    for (const [name, autoSkipMode] of [['skip', AutoSkipMode.Skip], ['rest', AutoSkipMode.Pause]] as const) {
+        it(`${name} mode: next on a remote during a rest, landing on the same track from Spotify's queue, goes on`, async () => {
+            const { engine, advance, player, report, settleCue, snapshot } = await queued({ config: { autoSkipMode } });
+            engine.next();
+            await settleCue();
+            report({ uri: b.uri, isPaused: false, position: 15000 });
+            await advance(30000);
+            report({ isPaused: true, position: 45000 });
+
+            report({ isPaused: false, position: 0 });
+            await settleCue();
+            await advance(1000);
+
+            expect(snapshot().phase).toBe('playing');
+            expect(snapshot().currentTrack).toBe(c);
+            // Spotify's queue is empty again, so the next of ours went in.
+            expect(player.callsOf('queue')).toEqual(['queue b', 'queue d']);
+        });
+    }
+
+    it("'atRestStart': the same press starts the track that was waiting, past its intro", async () => {
+        const { advance, player, report, settleCue, snapshot } = await queued({ options: { cueNextTrack: 'atRestStart' } });
+        await advance(30000);
+        await settleCue();
+        report({ uri: b.uri, isPaused: true, position: 15000 });
+
+        report({ isPaused: false, position: 0 });
+        await settleCue();
+
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(b);
+        expect(player.state.position).toBe(15000);
+        expect(snapshot().queue).toEqual([c, d]);
+    });
+
+    it('a play that is reported while the engine takes over a track counts', async () => {
+        const { advance, flush, player, report, snapshot } = await queued();
+        report({ uri: a.uri });
+        const release = player.hold('seek');
+        report({ uri: b.uri, isPaused: true, position: 0 });
+        await flush();
+        report({ isPaused: false });
+        release();
+        await advance(1000);
+
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().countdown.endsAt).not.toBeNull();
+    });
+
+    it('a skip on a remote while the engine resumes is followed afterwards', async () => {
+        const { advance, player, report, settleCue, snapshot } = await queued({ config: { autoSkipMode: AutoSkipMode.Pause } });
+        report({ uri: a.uri });
+        const release = player.hold('resume');
+        await advance(30000);
+        report({ isPaused: true, position: 30000 });
+        await advance(5000);
+        player.state.uri = b.uri;
+        report({ uri: b.uri, isPaused: false, position: 0 });
+        release();
+        await settleCue();
+
+        expect(snapshot().currentTrack).toBe(b);
+        expect(snapshot().phase).toBe('playing');
+    });
+
+    it('a track that stops at its end does not start the one before it', async () => {
+        const { engine, advance, player, report, settleCue, snapshot } = await queued({ config: { autoSkipMode: AutoSkipMode.Off } });
+        engine.next();
+        await settleCue();
+        report({ uri: b.uri, isPaused: false, position: 190000 });
+        const calls = player.calls.length;
+
+        report({ isPaused: true, position: 0 });
+        await advance(1000);
+
+        expect(player.calls.length).toBe(calls);
+        expect(snapshot().phase).toBe('paused');
+        expect(snapshot().currentTrack).toBe(b);
+    });
+});
+
+describe('buttons pressed while something is still under way', () => {
+    const queued = async (options: Parameters<typeof setup>[0] = {}) => {
+        const ctx = setup(options);
+        ctx.engine.selectTrack(a, all, [b, c, d]);
+        await ctx.flush();
+        return ctx;
+    };
+
+    it('Next twice before the track has started goes two tracks on, and Previous twice goes back again', async () => {
+        const { engine, player, settleCue, snapshot } = await queued();
+        const release = player.hold('playUri');
+        engine.next();
+        engine.next();
+        release();
+        await settleCue();
+        expect(snapshot().currentTrack).toBe(c);
+        expect(snapshot().queue).toEqual([d]);
+
+        engine.previous();
+        engine.previous();
+        await settleCue();
+        expect(snapshot().currentTrack).toBe(a);
+        expect(snapshot().queue).toEqual([b, c, d]);
+        expect(snapshot().canSkipPrevious).toBe(false);
+    });
+
+    it('Next more often than there are tracks ends on the last one', async () => {
+        const { engine, settleCue, snapshot } = await queued();
+        for (let press = 0; press < 6; press++) {
+            engine.next();
+        }
+        await settleCue();
+        expect(snapshot().currentTrack).toBe(d);
+        expect(snapshot().phase).toBe('playing');
+    });
+
+    it('play and pause pressed right after a pick does not undo the pick', async () => {
+        const { engine, flush, player, snapshot } = await queued();
+        const release = player.hold('pause');
+        engine.pause();
+        await flush();
+        engine.selectTrack(d, all, []);
+        engine.togglePlayPause();
+        expect(snapshot().phase).toBe('starting');
+        release();
+        await flush();
+
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(d);
+    });
+
+    it("turning the timer on puts the next track in Spotify's queue, and the countdown goes on", async () => {
+        const { engine, advance, flush, player, snapshot } = await queued({ config: { autoSkipMode: AutoSkipMode.Off } });
+        await advance(10000);
+        engine.configure({ ...baseConfig, autoSkipMode: AutoSkipMode.Skip });
+        await flush();
+        expect(player.callsOf('queue')).toEqual(['queue b']);
+
+        await advance(20000);
+        expect(snapshot().phase).toBe('resting');
+    });
+
+    it('a tempo set while the pattern is on is the one used when going back to one tempo', async () => {
+        const f1 = track('f1', 150);
+        const s1 = track('s1', 110);
+        const s2 = track('s2', 111);
+        const { engine, flush, snapshot } = setup({ config: { tempoMode: 'pattern' } });
+        engine.playShuffled(sourceOf([f1, s1, s2]), null);
+        await flush();
+        engine.setTempo(110);
+        engine.configure({ ...baseConfig, tempoMode: 'single' });
+
+        expect(snapshot().tempo).toMatchObject({ selected: 110, current: 110 });
+        expect(snapshot().queue).toEqual([s1, s2]);
+    });
+
+    it('being offline counts as Spotify not being reachable', async () => {
+        const { engine, flush, player, snapshot } = setup();
+        player.fail('playUri', Object.assign(new Error('offline'), { code: 'NETWORK_ERROR' }));
+        engine.selectTrack(a, all, [b]);
+        await flush();
+        expect(snapshot().error?.connection).toBe(true);
     });
 });

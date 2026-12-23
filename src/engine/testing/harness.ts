@@ -122,6 +122,12 @@ export const makePlayer = () => {
     };
 };
 
+interface ReportedChange {
+    uri?: string;
+    isPaused?: boolean;
+    position?: number;
+}
+
 export interface SetupOptions {
     config?: Partial<EngineConfig>;
     options?: Partial<EngineOptions>;
@@ -145,7 +151,7 @@ export const setup = ({ config, options, random = () => 0.999 }: SetupOptions = 
     /** Lets a cue get past the moment it waits before seeking. */
     const settleCue = () => jest.advanceTimersByTimeAsync(SEEK_SETTLE_MS);
     /** Spotify reports its state, as it does after any change. */
-    const report = (change: { uri?: string; isPaused?: boolean; position?: number } = {}) => {
+    const report = (change: ReportedChange = {}) => {
         if (change.uri !== undefined) player.state.uri = change.uri;
         if (change.isPaused !== undefined) player.state.isPaused = change.isPaused;
         if (change.position !== undefined) player.state.position = change.position;
@@ -154,8 +160,14 @@ export const setup = ({ config, options, random = () => 0.999 }: SetupOptions = 
             engine.handlePlayerState(state);
         }
     };
+    /** A report of how it was a moment ago, that comes late: Spotify itself is not in that state any more. */
+    const reportLate = (change: ReportedChange) => {
+        const now = { ...player.state };
+        report(change);
+        Object.assign(player.state, now);
+    };
     const snapshot = () => engine.getSnapshot();
-    return { engine, player, advance, flush, settleCue, report, snapshot };
+    return { engine, player, advance, flush, settleCue, report, reportLate, snapshot };
 };
 
 export const sourceOf = (tracks: TrackObject[], id = 'playlist-1'): TrackSource => ({ id, tracks });
