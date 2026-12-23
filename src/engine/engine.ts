@@ -70,8 +70,8 @@ export interface EngineConfig {
 
 export interface EngineOptions {
     /**
-     * OPEN DECISION (the owner's to make). Where the next track is cued around
-     * a rest. Spotify can only start a track playing from its beginning, so
+     * Where the next track is cued around a rest. The owner decided on the start
+     * of the rest (2026-12-23). Spotify can only start a track playing from its beginning, so
      * cueing it past its intro always lets a moment of it be heard:
      *
      *   'afterRest'    pause the current track, rest, then cue the next one.
@@ -100,7 +100,7 @@ export interface EngineOptions {
 }
 
 export const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
-    cueNextTrack: 'afterRest',
+    cueNextTrack: 'atRestStart',
     shuffleWithinTempoStep: true,
     restartExhaustedTempoStep: true,
 };
@@ -342,6 +342,12 @@ export class PlaybackEngine {
     private awaited: { uri: string; arrived: boolean } | null = null;
     /** A report came while a command was driving the player, and has not been looked at. */
     private missed = false;
+    /**
+     * Set while the next track is cued ahead of a rest: what comes after the
+     * cue. A button pressed in that moment changes it, so that the track does
+     * not have to be started twice.
+     */
+    private cueBeforeRest: { then: 'rest' | 'start' | 'hold' } | null = null;
     /** The track that Next or Previous was pressed for, while it is being cued. */
     private steppedTo: PlanEntry | null = null;
 
@@ -565,6 +571,22 @@ export class PlaybackEngine {
             this.skipRest();
             return;
         }
+        if (this.cueBeforeRest && this.phase === 'introSkip') {
+            // The countdown has just ended and the next track is on its way.
+            if (this.cueBeforeRest.then !== 'start') {
+                // Next means that one, without the rest.
+                this.cueBeforeRest.then = 'start';
+                return;
+            }
+            // Pressed again: one track further.
+            const waiting = this.upcoming[0];
+            if (waiting && waiting === this.target) {
+                if (this.upcoming.length < 2) {
+                    return;
+                }
+                this.commit(waiting, 'forward');
+            }
+        }
         const failed = this.phase === 'error' ? this.failedEntry : null;
         if (failed && this.upcoming[0]?.track.uri === failed.track.uri) {
             // Next after a track that could not be played passes over it.
@@ -662,7 +684,11 @@ export class PlaybackEngine {
                 return;
             default:
                 // A track is being started or cued: that takes a moment and is
-                // not interrupted halfway.
+                // not interrupted halfway. Ahead of a rest the music is about
+                // to stop anyway: it stays paused, as during the rest itself.
+                if (this.cueBeforeRest) {
+                    this.cueBeforeRest.then = this.cueBeforeRest.then === 'hold' ? 'rest' : 'hold';
+                }
                 return;
         }
     }
@@ -714,6 +740,10 @@ export class PlaybackEngine {
             const next = rest.then === 'nextTrack' ? this.upcoming[0] : undefined;
             if (next) {
                 await this.cue(flow, next, 'forward', false);
+                return;
+            }
+            if (rest.cued) {
+                this.holdCued();
                 return;
             }
             if (this.countdown.remaining === null) {
@@ -1020,14 +1050,24 @@ export class PlaybackEngine {
             }
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             const uri = state?.track.uri ?? this.observed?.uri ?? current.track.uri;
+            // A track that waits at an intro of a few seconds does not jump far
+            // when it starts over, but play would have gone on from the intro.
+            const restarted = jumpedBack || (rest.cued && state !== undefined
+                && state.playbackPosition < this.config.introSkipTime - EARLY_RESTART_MS);
             if (state?.isPaused ?? this.observed?.isPaused ?? true) {
                 if (uri !== current.track.uri || jumpedBack) {
                     this.wentOnBeforeRest(uri);
                 }
                 await this.finishRest(flow);
+            } else if (uri !== current.track.uri && rest.cued
+                && (this.mayBeQueued(uri) || this.history[this.history.length - 1]?.track.uri !== uri)) {
+                // "Next", which led to an older track in Spotify's queue or to
+                // something that is not ours. Ours is the one that waits.
+                this.takeSeed(uri);
+                await this.resumeAfterRest(flow);
             } else if (uri !== current.track.uri) {
                 this.followOutsideChange(uri, false);
-            } else if (jumpedBack && this.mayBeQueued(uri) && (rest.cued || this.upcoming.length > 0)) {
+            } else if (restarted && this.mayBeQueued(uri) && (rest.cued || this.upcoming.length > 0)) {
                 // "Next": Spotify took this very track from its queue.
                 this.takeSeed(uri);
                 if (rest.cued) {
@@ -1036,7 +1076,7 @@ export class PlaybackEngine {
                 } else {
                     this.next();
                 }
-            } else if (jumpedBack && !this.takeSeed(uri) && this.history.length > 0) {
+            } else if (restarted && !this.takeSeed(uri) && this.history.length > 0) {
                 this.previous();
             } else {
                 // Play: the instructor takes over. The music is paused again
@@ -1050,6 +1090,7 @@ export class PlaybackEngine {
 
     private run(body: FlowBody): void {
         const generation = ++this.generation;
+        this.cueBeforeRest = null;
         this.deaf = true;
         this.stopCountdownTimer();
         this.interruptWait();
@@ -1289,10 +1330,11 @@ export class PlaybackEngine {
             await this.keepQuiet(flow);
         }
         this.target = undefined;
-        this.setCountdown(this.config.introSkipTime, entry.track.duration_ms, resume);
         if (intoRest) {
+            // The countdown is set when the music goes on.
             return true;
         }
+        this.setCountdown(this.config.introSkipTime, entry.track.duration_ms, resume);
         this.phase = resume ? 'playing' : 'paused';
         this.publish();
         if (resume) {
@@ -1388,11 +1430,25 @@ export class PlaybackEngine {
             return;
         }
         if (this.options.cueNextTrack === 'atRestStart') {
-            if (!await this.cue(flow, next, 'forward', false, true)) {
-                return;
+            const after: NonNullable<typeof this.cueBeforeRest> = { then: 'rest' };
+            this.cueBeforeRest = after;
+            try {
+                if (!await this.cue(flow, next, 'forward', false, true)) {
+                    return;
+                }
+            } finally {
+                if (this.cueBeforeRest === after) {
+                    this.cueBeforeRest = null;
+                }
             }
-            this.beginRest('resume', true);
-            await this.finishRest(flow);
+            if (after.then === 'start') {
+                await this.resumeAfterRest(flow, true);
+            } else if (after.then === 'hold') {
+                this.holdCued();
+            } else {
+                this.beginRest('resume', true);
+                await this.finishRest(flow);
+            }
             return;
         }
         this.beginRest('nextTrack');
@@ -1441,8 +1497,15 @@ export class PlaybackEngine {
         await this.cue(flow, next, 'forward', true);
     }
 
+    /** The next track is cued and stays paused until play is pressed. */
+    private holdCued(): void {
+        this.setCountdown(this.config.introSkipTime, this.current?.track.duration_ms, false);
+        this.phase = 'paused';
+        this.publish();
+    }
+
     /** The rest is over and the paused track goes on. */
-    private async resumeAfterRest(flow: Flow): Promise<void> {
+    private async resumeAfterRest(flow: Flow, cued = this.rest?.cued ?? false): Promise<void> {
         // The rest is kept until the music is on: a button pressed until then
         // still acts on the rest.
         const current = this.current;
@@ -1453,8 +1516,8 @@ export class PlaybackEngine {
         const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
         if (state && state.track.uri !== current.track.uri) {
             // Spotify is on something else: resuming would play that.
-            if (this.countdown.remaining !== null) {
-                // The current track was cued and has not been heard: cue it again.
+            if (cued) {
+                // The current track has not been heard: cue it again.
                 await this.cue(flow, current, 'start', true);
             } else {
                 // The track ended and Spotify went on before the rest paused
@@ -1463,13 +1526,27 @@ export class PlaybackEngine {
             }
             return;
         }
+        if (cued && !state) {
+            // Spotify went to sleep during the rest. Should it start the track
+            // over when it wakes up, nobody pressed anything.
+            this.expectJumpTo(current.track.uri, 0);
+        }
         if (!await this.ensurePlaying(flow, current.track, state)) {
             return;
         }
+        if (cued && !state) {
+            const awake = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+            if (awake?.track.uri === current.track.uri && awake.playbackPosition < this.config.introSkipTime - EARLY_RESTART_MS) {
+                await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
+            } else if (awake) {
+                // It went on from the intro: a jump back after this is a press.
+                this.ownJump = null;
+            }
+        }
         this.rest = null;
-        if (this.countdown.remaining !== null) {
-            // The track was cued before the rest and its countdown is waiting.
-            this.unfreezeCountdown();
+        if (cued) {
+            // The track was waiting at its intro.
+            this.setCountdown(this.config.introSkipTime, current.track.duration_ms, true);
         } else {
             // The same track goes on. Counting from where it is means the
             // countdown gets shorter towards the outro, and the last one ends
@@ -1965,7 +2042,8 @@ export class PlaybackEngine {
             targetTrack: this.target?.track,
             queue: this.upcoming.map(entry => entry.track),
             nextTrack: next?.track,
-            canSkipNext: this.upcoming.length > 0,
+            // Next starts the track that waits for the rest to end, also the last one.
+            canSkipNext: this.upcoming.length > 0 || (this.rest?.cued ?? false),
             canSkipPrevious: this.history.length > 0,
             countdown: {
                 endsAt: this.countdown.endsAt,
