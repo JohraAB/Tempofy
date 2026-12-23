@@ -9,8 +9,8 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { PlayerState } from "../helpers/types";
 
 export const NowPlayingBar = () => {
-    const { isConnected, playerState, remote } = useContext(AppContext);
-    const { timeLeft, isAutoPausing, cancelAutoResume } = useContext(NowPlayingContext);
+    const { isConnected, playerState } = useContext(AppContext);
+    const { timeLeft, isAutoPausing, togglePlayPause } = useContext(NowPlayingContext);
     const styles = useStyles();
 
     const [modalVisible, setModalVisible] = useState(false);
@@ -36,16 +36,10 @@ export const NowPlayingBar = () => {
         return null;
     }
 
-    const togglePlayPause = () => {
-        if(isAutoPausing) {
-            // The button shows as playing during the rest gap; a tap keeps it
-            // paused (blocks the auto-resume) so the instructor stays in control.
-            cancelAutoResume();
-        } else if(playerState?.isPaused) {
-            remote.resume();
-        } else {
-            remote.pause();
-        }
+    // During the rest the button shows as playing; a tap then keeps the music
+    // paused, so the instructor stays in control (the engine decides).
+    const onTogglePlayPause = () => {
+        togglePlayPause();
         logEvent(getAnalytics(),'toggle_play_pause');
     }
 
@@ -69,7 +63,7 @@ export const NowPlayingBar = () => {
                     <Text>{displayState.track.artist.name} - {displayState.track.name}</Text>
                     <Text>{getValidTimeLeft(secondsLeft)}</Text>
                 </View>
-                <TouchableOpacity style={styles.controlIcon} onPress={() => togglePlayPause()}>
+                <TouchableOpacity style={styles.controlIcon} onPress={() => onTogglePlayPause()}>
                     <Icon raised name={(isAutoPausing || !displayState.isPaused) ? 'pause' : 'play-arrow'}/>
                 </TouchableOpacity>
                 <PauseProgressBar

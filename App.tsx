@@ -1,7 +1,6 @@
 import { Platform, StyleSheet } from "react-native";
 import { Edge, SafeAreaProvider, SafeAreaView, initialWindowMetrics } from "react-native-safe-area-context";
 import { AppContextProvider} from './src/context/SpotifyContext';
-import { QueueContextProvider} from './src/context/QueueContext';
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AuthenticateScreen } from './src/screens/Authenticate';
@@ -96,15 +95,13 @@ type Props = {
 const Providers = (props: Props) => (
     <ThemeProvider theme={theme}>
         <AppContextProvider>
-            <QueueContextProvider>
-                <SettingsContextProvider>
-                    <TempoContextProvider>
-                        <NowPlayingContextProvider>
-                            {props.children}
-                        </NowPlayingContextProvider>
-                    </TempoContextProvider>
-                </SettingsContextProvider>
-            </QueueContextProvider>
+            <SettingsContextProvider>
+                <TempoContextProvider>
+                    <NowPlayingContextProvider>
+                        {props.children}
+                    </NowPlayingContextProvider>
+                </TempoContextProvider>
+            </SettingsContextProvider>
         </AppContextProvider>
     </ThemeProvider>
 )

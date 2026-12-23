@@ -9,6 +9,9 @@ jest.mock('@react-native-async-storage/async-storage', () =>
     jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
+// Every setting, and the single rest length from before the rest pattern.
+const STORED_KEYS = 9;
+
 const setup = async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
         <SettingsContextProvider>{children}</SettingsContextProvider>
@@ -25,7 +28,7 @@ describe('SettingsContext', () => {
     it('gives the defaults when nothing is stored', async () => {
         const { result } = await setup();
 
-        await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(6));
+        await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(STORED_KEYS));
         expect(result.current.introSkipTime).toBe(defaultSettings.introSkipTime);
         expect(result.current.autoSkipMode).toBe(AutoSkipMode.Skip);
         expect(result.current.bpmRange).toBe(defaultSettings.bpmRange);
@@ -35,39 +38,52 @@ describe('SettingsContext', () => {
         await AsyncStorage.setItem('autoSkipTime', '45000');
         await AsyncStorage.setItem('autoSkipMode', '2');
         await AsyncStorage.setItem('bpmRange', '3');
+        // The single rest length from before the rest pattern.
+        await AsyncStorage.setItem('pauseTime', '20000');
 
         const { result } = await setup();
 
         await waitFor(() => expect(result.current.autoSkipTime).toBe(45000));
         expect(result.current.autoSkipMode).toBe(AutoSkipMode.Pause);
         expect(result.current.bpmRange).toBe(3);
-        expect(result.current.pauseTime).toBe(defaultSettings.pauseTime);
+        expect(result.current.restPattern).toEqual([20000]);
+        expect(result.current.tempoMode).toBe('single');
     });
 
     it('a setter changes the value and stores it under the same key', async () => {
         const { result } = await setup();
-        await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(6));
+        await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(STORED_KEYS));
 
         await act(async () => {
-            result.current.setPauseTime(12000);
+            result.current.setRestPattern([20000, 20000, 60000]);
+            result.current.setTempoMode('pattern');
+            result.current.setTempoPattern([150, 110, 150]);
             result.current.setAutoSkipMode(AutoSkipMode.Off);
         });
 
-        expect(result.current.pauseTime).toBe(12000);
+        expect(result.current.restPattern).toEqual([20000, 20000, 60000]);
+        expect(result.current.tempoMode).toBe('pattern');
+        expect(result.current.tempoPattern).toEqual([150, 110, 150]);
         expect(result.current.autoSkipMode).toBe(AutoSkipMode.Off);
-        expect(await AsyncStorage.getItem('pauseTime')).toBe('12000');
+        expect(await AsyncStorage.getItem('restPattern')).toBe('[20000,20000,60000]');
+        expect(await AsyncStorage.getItem('tempoMode')).toBe('pattern');
+        expect(await AsyncStorage.getItem('tempoPattern')).toBe('[150,110,150]');
         expect(await AsyncStorage.getItem('autoSkipMode')).toBe('0');
     });
 
     it('a setter ignores a value that is not usable', async () => {
         const { result } = await setup();
-        await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(6));
+        await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(STORED_KEYS));
 
         await act(async () => {
-            result.current.setPauseTime(NaN);
+            result.current.setBpmRange(NaN);
+            result.current.setRestPattern([3000]);
+            result.current.setTempoPattern([150]);
         });
 
-        expect(result.current.pauseTime).toBe(defaultSettings.pauseTime);
+        expect(result.current.bpmRange).toBe(defaultSettings.bpmRange);
+        expect(result.current.restPattern).toEqual(defaultSettings.restPattern);
+        expect(result.current.tempoPattern).toEqual(defaultSettings.tempoPattern);
         expect(AsyncStorage.setItem).not.toHaveBeenCalled();
     });
 });

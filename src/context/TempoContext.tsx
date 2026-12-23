@@ -1,4 +1,4 @@
-import React, {useEffect, useState, createContext} from 'react';
+import React, {useEffect, useMemo, useState, createContext} from 'react';
 import { TempoMap } from '../helpers/types';
 import { getDatabase, ref, onValue } from '@react-native-firebase/database';
 
@@ -12,15 +12,11 @@ interface TempoContextValue {
     // Why the tempo data could not be loaded, when it could not. The app works
     // without it: tempos then come from Spotify, or are unknown.
     loadError?: string,
-    selectedTempo: number | null,
-    setSelectedTempo: (tempo: number | null) => void
 }
 
 const defaultValue: TempoContextValue = {
     allTempos: {},
     loading: true,
-    selectedTempo: null,
-    setSelectedTempo: () => { }
 }
 
 export const TempoContext = createContext(defaultValue);
@@ -34,7 +30,6 @@ export const TempoContextProvider = (props: Props) => {
     const [allTempos, setAllTempos] = useState<TempoMap>({});
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | undefined>(undefined);
-    const [selectedTempo, setSelectedTempo] = useState<number | null>(null);
 
     useEffect(() => {
         const onFailed = (err: unknown) => {
@@ -54,16 +49,10 @@ export const TempoContextProvider = (props: Props) => {
         }
     },[]);
 
+    const value = useMemo(() => ({ allTempos, loading, loadError }), [allTempos, loading, loadError]);
+
     return (
-        <TempoContext.Provider
-            value={{
-                allTempos,
-                loading,
-                loadError,
-                selectedTempo,
-                setSelectedTempo
-            }}
-        >
+        <TempoContext.Provider value={value}>
             {props.children}
         </TempoContext.Provider>
 

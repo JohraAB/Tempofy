@@ -5,12 +5,12 @@ import { TrackObject } from './types';
 // a tempo pattern (an ordered list of tempos, one track per step) can call
 // filterByTempo once per step.
 
-/** Shuffles the array in place (Fisher-Yates) and returns it. */
-export function shuffle<T>(array: T[]): T[] {
+/** Shuffles the array in place (Fisher-Yates) and returns it. `random` stands in for Math.random. */
+export function shuffle<T>(array: T[], random: () => number = Math.random): T[] {
     let currentIndex = array.length;
 
     while (currentIndex !== 0) {
-        const randomIndex = Math.floor(Math.random() * currentIndex);
+        const randomIndex = Math.floor(random() * currentIndex);
         currentIndex--;
         [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
     }
@@ -46,6 +46,8 @@ export interface TrackSelectionInput {
     /** Width of the tempo window in BPM. */
     range: number;
     shuffle: boolean;
+    /** Stands in for Math.random when shuffling. */
+    random?: () => number;
 }
 
 export interface TrackSelection {
@@ -62,7 +64,7 @@ export interface TrackSelection {
  */
 export function buildTrackSelection(input: TrackSelectionInput): TrackSelection {
     const matching = filterByTempo(input.tracks, input.tempo, input.range);
-    const filtered = input.shuffle ? shuffle(matching) : matching;
+    const filtered = input.shuffle ? shuffle(matching, input.random) : matching;
     return { filtered, queue: [...filtered] };
 }
 

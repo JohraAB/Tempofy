@@ -1,4 +1,5 @@
 import {
+    LEGACY_PAUSE_TIME_KEY,
     SETTING_KEYS,
     SettingsState,
     SettingsStorage,
@@ -8,6 +9,7 @@ import {
     loadStoredSettings,
     parseStoredSetting,
     settingsReducer,
+    serialiseSetting,
     storeSetting,
 } from '../settings';
 import { AutoSkipMode } from '../types';
@@ -43,7 +45,7 @@ describe('settingsReducer', () => {
     it('hydrate ignores stored values that are not usable', () => {
         const state = settingsReducer(initialSettingsState, {
             type: 'hydrate',
-            stored: { pauseTime: -1, bpmRange: NaN, autoSkipMode: 7 as AutoSkipMode },
+            stored: { outroSkipTime: -1, bpmRange: NaN, autoSkipMode: 7 as AutoSkipMode, restPattern: [], tempoPattern: [150] },
         });
 
         expect(state.values).toEqual(defaultSettings);
@@ -58,8 +60,11 @@ describe('settingsReducer', () => {
 
     it('set returns the same state for an unchanged or unusable value', () => {
         expect(settingsReducer(hydrated, { type: 'set', key: 'bpmRange', value: defaultSettings.bpmRange })).toBe(hydrated);
-        expect(settingsReducer(hydrated, { type: 'set', key: 'pauseTime', value: NaN })).toBe(hydrated);
-        expect(settingsReducer(hydrated, { type: 'set', key: 'pauseTime', value: -1000 })).toBe(hydrated);
+        expect(settingsReducer(hydrated, { type: 'set', key: 'outroSkipTime', value: NaN })).toBe(hydrated);
+        expect(settingsReducer(hydrated, { type: 'set', key: 'outroSkipTime', value: -1000 })).toBe(hydrated);
+        expect(settingsReducer(hydrated, { type: 'set', key: 'restPattern', value: [...defaultSettings.restPattern] })).toBe(hydrated);
+        expect(settingsReducer(hydrated, { type: 'set', key: 'restPattern', value: [7000] })).toBe(hydrated);
+        expect(settingsReducer(hydrated, { type: 'set', key: 'tempoMode', value: 'both' })).toBe(hydrated);
         expect(settingsReducer(hydrated, { type: 'set', key: 'autoSkipMode', value: 3 })).toBe(hydrated);
     });
 
@@ -67,11 +72,11 @@ describe('settingsReducer', () => {
         const changed = settingsReducer(initialSettingsState, { type: 'set', key: 'autoSkipTime', value: 60000 });
         const state = settingsReducer(changed, {
             type: 'hydrate',
-            stored: { autoSkipTime: 45000, pauseTime: 9000 },
+            stored: { autoSkipTime: 45000, outroSkipTime: 9000 },
         });
 
         expect(state.values.autoSkipTime).toBe(60000);
-        expect(state.values.pauseTime).toBe(9000);
+        expect(state.values.outroSkipTime).toBe(9000);
         expect(state.changed).toEqual([]);
     });
 });
@@ -130,10 +135,41 @@ describe('loadStoredSettings', () => {
             outroSkipTime: 8000,
             autoSkipTime: 45000,
             autoSkipMode: AutoSkipMode.Pause,
-            pauseTime: 10000,
+            // The one rest length from before the rest pattern: that rest, every time.
+            restPattern: [10000],
             bpmRange: 3,
         });
-        expect((storage.getItem as jest.Mock).mock.calls.map(call => call[0]).sort()).toEqual([...SETTING_KEYS].sort());
+        expect((storage.getItem as jest.Mock).mock.calls.map(call => call[0]).sort())
+            .toEqual([...SETTING_KEYS, LEGACY_PAUSE_TIME_KEY].sort());
+    });
+
+    it('takes the old single rest length to the nearest length a pattern accepts', async () => {
+        expect(await loadStoredSettings(fakeStorage({ pauseTime: '12000' }).storage)).toEqual({ restPattern: [10000] });
+        expect(await loadStoredSettings(fakeStorage({ pauseTime: '0' }).storage)).toEqual({ restPattern: [5000] });
+        expect(await loadStoredSettings(fakeStorage({ pauseTime: '900000' }).storage)).toEqual({ restPattern: [300000] });
+        expect(await loadStoredSettings(fakeStorage({ pauseTime: 'soon' }).storage)).toEqual({});
+    });
+
+    it('a stored rest pattern wins over the old single rest length', async () => {
+        const { storage } = fakeStorage({ pauseTime: '10000', restPattern: '[20000,20000,60000]' });
+
+        expect(await loadStoredSettings(storage)).toEqual({ restPattern: [20000, 20000, 60000] });
+    });
+
+    it('reads the patterns and the tempo mode', async () => {
+        const { storage } = fakeStorage({ restPattern: '[15000,30000]', tempoMode: 'pattern', tempoPattern: '[150,110,150]' });
+
+        expect(await loadStoredSettings(storage)).toEqual({
+            restPattern: [15000, 30000],
+            tempoMode: 'pattern',
+            tempoPattern: [150, 110, 150],
+        });
+    });
+
+    it('leaves out a stored pattern or mode that is not usable', async () => {
+        const { storage } = fakeStorage({ restPattern: '[1,2', tempoMode: 'fast', tempoPattern: '[150]' });
+
+        expect(await loadStoredSettings(storage)).toEqual({});
     });
 
     it('leaves out keys that were never stored', async () => {
@@ -143,9 +179,9 @@ describe('loadStoredSettings', () => {
     });
 
     it('leaves out a key that cannot be read, and still reads the others', async () => {
-        const { storage } = fakeStorage({ bpmRange: '3', pauseTime: '10000' });
+        const { storage } = fakeStorage({ bpmRange: '3', autoSkipTime: '10000' });
         (storage.getItem as jest.Mock).mockImplementation(async (key: string) => {
-            if (key === 'pauseTime') {
+            if (key === 'autoSkipTime' || key === 'pauseTime') {
                 throw new Error('storage is broken');
             }
             return key === 'bpmRange' ? '3' : null;
@@ -164,10 +200,25 @@ describe('storeSetting', () => {
         expect(data.get('autoSkipTime')).toBe('45000');
     });
 
+    it('stores a pattern as JSON and the tempo mode as it is', async () => {
+        const { data, storage } = fakeStorage();
+
+        await storeSetting(storage, 'restPattern', [20000, 20000, 60000]);
+        await storeSetting(storage, 'tempoPattern', [150, 110]);
+        await storeSetting(storage, 'tempoMode', 'pattern');
+
+        expect(data.get('restPattern')).toBe('[20000,20000,60000]');
+        expect(data.get('tempoPattern')).toBe('[150,110]');
+        expect(data.get('tempoMode')).toBe('pattern');
+        expect(serialiseSetting([5000])).toBe('[5000]');
+    });
+
     it('does not store an unusable value', async () => {
         const { storage } = fakeStorage();
 
         await storeSetting(storage, 'autoSkipTime', NaN);
+        await storeSetting(storage, 'restPattern', [5000, 5000, 5000, 5000, 5000, 5000, 5000]);
+        await storeSetting(storage, 'tempoPattern', [150]);
 
         expect(storage.setItem).not.toHaveBeenCalled();
     });

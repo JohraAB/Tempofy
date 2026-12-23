@@ -174,8 +174,8 @@ export const AppContextProvider = (props: Props) => {
     }, [signIn]);
 
     // Log out: tear down the App Remote connection and end the session. The
-    // queue and the playback engine clear themselves when isConnected turns
-    // false (NowPlayingContext). The sign-in screen is then shown, and because
+    // playback engine, with its queue, is reset when isConnected turns false
+    // (NowPlayingContext). The sign-in screen is then shown, and because
     // the session remembers the sign-out, the next sign-in shows Spotify's
     // account dialog so another account can be chosen.
     const disconnect = useCallback(async () => {
