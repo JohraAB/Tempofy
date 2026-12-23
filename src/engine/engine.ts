@@ -323,6 +323,8 @@ export class PlaybackEngine {
     private retryBody: FlowBody | null = null;
     /** The queued track that could not be played; Next passes over it. */
     private failedEntry: PlanEntry | null = null;
+    /** The track of the error phase, for the screens; also when Next does not pass over it. */
+    private failedOnScreen: PlanEntry | null = null;
     /** A track was picked: what was playing before it is not part of the new history. */
     private startsFresh = false;
     /** The engine itself moves back in the track Spotify is on: that report is not a "previous". */
@@ -1313,7 +1315,7 @@ export class PlaybackEngine {
             await flow.call(() => this.player.playUri(entry.track.uri));
         } catch (err) {
             this.rethrowCancelled(err);
-            this.fail(entry.track, err, next => this.start(next, entry));
+            this.fail(entry, err, next => this.start(next, entry));
             await this.attempt(flow.call(() => this.player.pause()), 'pause after a failed play');
             return;
         }
@@ -1343,7 +1345,7 @@ export class PlaybackEngine {
             await flow.call(() => this.player.playUri(entry.track.uri));
         } catch (err) {
             this.rethrowCancelled(err);
-            this.fail(entry.track, err, again, direction === 'forward' ? entry : null);
+            this.fail(entry, err, again, direction === 'forward');
             await this.attempt(flow.call(() => this.player.pause()), 'pause after a failed play');
             return false;
         }
@@ -1615,7 +1617,7 @@ export class PlaybackEngine {
             if (now && !now.isPaused && now.track.uri === track.uri) {
                 return true;
             }
-            this.fail(track, err, next => this.resumeCurrent(next));
+            this.fail(this.current?.track.uri === track.uri ? this.current : { track, step: null }, err, next => this.resumeCurrent(next));
             return false;
         }
     }
@@ -1703,14 +1705,18 @@ export class PlaybackEngine {
         this.error = null;
         this.retryBody = null;
         this.failedEntry = null;
+        this.failedOnScreen = null;
     }
 
-    private fail(track: TrackObject, err: unknown, retry: FlowBody, queued: PlanEntry | null = null): void {
+    /** `passOver`: it came from the queue, so Next goes on to the one after it. */
+    private fail(entry: PlanEntry, err: unknown, retry: FlowBody, passOver = false): void {
+        const track = entry.track;
         this.log(`could not play ${track.name}`, err);
         this.phase = 'error';
         this.error = { track, message: describeError(err), connection: isConnectionError(err) || codeOf(err) === 'NETWORK_ERROR' };
         this.retryBody = retry;
-        this.failedEntry = queued;
+        this.failedEntry = passOver ? entry : null;
+        this.failedOnScreen = entry;
         this.ownJump = null;
         this.target = undefined;
         this.rest = null;
@@ -2066,11 +2072,12 @@ export class PlaybackEngine {
         const next = this.upcoming[0];
         // The entry on screen: on its way, or not playable, or the current one.
         // It is still the first of the queue until it has started.
-        const failed = this.phase === 'error' ? this.failedEntry : null;
-        const shown = this.target ?? failed ?? this.current;
-        const following = shown && next && next.track.uri === shown.track.uri && next !== this.current
-            ? this.upcoming[1]
-            : next;
+        const failing = this.phase === 'error';
+        const passedOver = failing ? this.failedEntry : null;
+        const shown = this.target ?? (failing ? this.failedOnScreen : null) ?? this.current;
+        const waits = next !== undefined && (next === this.target || next.track.uri === passedOver?.track.uri);
+        const goingBack = this.target !== undefined && this.target === this.history[this.history.length - 1];
+        const following = goingBack ? this.current : waits ? this.upcoming[1] : next;
         const stepTempo = (step: number | null | undefined) => (
             step === null || step === undefined ? null : config.tempoPattern[step] ?? null
         );
@@ -2082,7 +2089,7 @@ export class PlaybackEngine {
             nextTrack: following?.track,
             // Next starts the track that waits for the rest to end, also the last one.
             // After a track that could not be played it goes to the one after that.
-            canSkipNext: failed && following === undefined
+            canSkipNext: passedOver && following === undefined
                 ? this.plan !== null
                 : this.upcoming.length > 0 || (this.rest?.cued ?? false),
             canSkipPrevious: this.history.length > 0,

@@ -12,6 +12,7 @@ import { AppText, Artwork, Banner, Card, Icon, IconButton, Message, ScreenContai
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { SettingsContext } from '../context/SettingsContext';
+import { AppContext } from '../context/SpotifyContext';
 import { TempoContext } from '../context/TempoContext';
 import { formatSeconds } from '../helpers/format';
 import { tempoOf } from '../helpers/tempo';
@@ -27,6 +28,7 @@ export const PlayerScreen = ({ navigation }: any) => {
     const { autoSkipMode, autoSkipTime, bpmRange } = useContext(SettingsContext);
     const { allTempos } = useContext(TempoContext);
     const { retry, retrying } = useRetry();
+    const { remoteConnected } = useContext(AppContext);
     const view = useNowPlayingView();
     const largeText = useLargeText();
     const { status, title, artist, track, duration } = view;
@@ -94,7 +96,8 @@ export const PlayerScreen = ({ navigation }: any) => {
     );
 
     // While the next track waits for the rest to end, that one is the next up.
-    const showNext = nextTrack !== undefined && !(resting && restStartsTrack);
+    // Nothing follows a track that Spotify plays by itself.
+    const showNext = nextTrack !== undefined && track !== undefined && !(resting && restStartsTrack);
     const nextCaption = tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
         ? `Next up, tempo ${tempo.nextStep + 1}: ${tempo.next} to ${tempo.next + bpmRange}`
         : 'Next up';
@@ -142,6 +145,12 @@ export const PlayerScreen = ({ navigation }: any) => {
 
             <View style={styles.section}>
                 <TrackPosition duration={duration} stopped={disconnected} />
+                {status === 'playing' && !remoteConnected && (
+                    // Mostly the music just plays on. When it does not, this is why.
+                    <AppText variant="secondary" color="textMuted" style={styles.asleep}>
+                        No contact with the Spotify app. The buttons here wake it.
+                    </AppText>
+                )}
             </View>
 
             <View style={styles.section}>
@@ -196,6 +205,7 @@ const styles = StyleSheet.create({
     trackText: { flex: 1, minWidth: 0 },
     dimmed: { opacity: 0.45 },
     section: { marginTop: spacing.md },
+    asleep: { marginTop: spacing.xs },
     timer: { paddingBottom: spacing.xs, paddingTop: spacing.sm },
     stoppedTimer: { marginTop: spacing.xs },
     next: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm, minHeight: 56 },

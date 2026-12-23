@@ -21,7 +21,7 @@ import { SettingsContext } from '../context/SettingsContext';
 import { TempoMode } from '../engine/patterns';
 import { planOrder } from '../engine/tempoPlan';
 import { countOf } from '../helpers/format';
-import { closestTempo, tempoLimits } from '../helpers/tempo';
+import { closestTempo, middleTempo, tempoLimits } from '../helpers/tempo';
 import { filterByTempo, queueAfter } from '../helpers/trackSelection';
 import { TrackObject } from '../helpers/types';
 import { useCurrentRoute } from '../navigation';
@@ -61,10 +61,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
     // Until then every track is listed, whatever another playlist plays at.
     const own = selection.sourceId === playlistId;
     const limits = useMemo(() => tempoLimits(tracks), [tracks]);
-    const middle = useMemo(() => {
-        const known = tracks.filter(track => track.tempo !== null && track.tempo > 0);
-        return known.length > 0 ? known[Math.floor(known.length / 2)].tempo : null;
-    }, [tracks]);
+    const middle = useMemo(() => middleTempo(tracks), [tracks]);
     const stepper = useTempoStepper({
         tempo: own ? selection.tempo : null,
         fallback: middle,
@@ -89,7 +86,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
             missing.delete(track.id);
             return loaded ? [{ track: loaded, step: null }] : [];
         });
-        const known = new Set(selection.tracks.map(track => track.id));
+        // Not one that the engine left out for another reason: only a track that
+        // is new, or whose tempo was corrected into the window.
+        const known = new Set(filterByTempo(selection.tracks, tempo, bpmRange).map(track => track.id));
         const added = [...missing.values()].filter(track => !known.has(track.id));
         return [...listed, ...added.map(track => ({ track, step: null }))];
     }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed, selection.tracks]);
@@ -113,9 +112,13 @@ export const TrackScreen = ({ route, navigation }: any) => {
             ];
             selectTrack(picked.track, { ...source, tracks: reordered }, [], own ? selection.tempo : null, listed, picked.step);
         } else {
-            selectTrack(picked.track, source, queueAfter(listed, index), tempo, listed);
+            // A track whose tempo was corrected out of the window is still in the
+            // list while it is in the queue. It is not played from here again.
+            const fitting = new Set(filterByTempo(listed, tempo, bpmRange).concat(picked.track).map(track => track.id));
+            const queue = queueAfter(listed, index).filter(track => fitting.has(track.id));
+            selectTrack(picked.track, source, queue, tempo, listed.filter(track => fitting.has(track.id)));
         }
-    }, [rows, cancel, pattern, tracks, selectTrack, source, own, selection.tempo, tempo]);
+    }, [rows, cancel, pattern, tracks, selectTrack, source, own, selection.tempo, tempo, bpmRange]);
 
     const onPressTrack = useCallback((_track: TrackObject, index: number) => {
         playFrom(index);
@@ -125,7 +128,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const onFixTempo = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
 
     const onPlay = () => {
-        playFrom(0);
+        const fitting = pattern ? null : new Set(filterByTempo(rows.map(row => row.track), tempo, bpmRange));
+        playFrom(fitting ? Math.max(0, rows.findIndex(row => fitting.has(row.track))) : 0);
         logEvent(getAnalytics(), 'play');
     };
 

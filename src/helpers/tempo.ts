@@ -58,6 +58,12 @@ export const tempoLimits = (tracks: readonly TrackObject[]): TempoLimits => {
     return { min: Math.min(60, bounds?.min ?? 60), max: Math.max(200, bounds?.max ?? 200) };
 };
 
+/** The tempo in the middle of the playlist: where to start from when none is chosen. Null when no track has one. */
+export const middleTempo = (tracks: readonly TrackObject[]): number | null => {
+    const known = tracks.flatMap(({ tempo }) => (tempo !== null && tempo > 0 ? [tempo] : [])).sort((a, b) => a - b);
+    return known.length > 0 ? known[Math.floor(known.length / 2)] : null;
+};
+
 /** The tempo of the track nearest to a window that holds none, or null when no track has a tempo. */
 export const closestTempo = (tracks: readonly TrackObject[], tempo: number, range: number): number | null => {
     let closest: number | null = null;

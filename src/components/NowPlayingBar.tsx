@@ -11,14 +11,16 @@ import { colors, radii, spacing } from '../theme';
 import { PauseProgressBar } from './PauseProgressBar';
 import { PlayPauseButton } from './player/PlayPauseButton';
 import { useNowPlayingView } from './player/useNowPlayingView';
+import { useRetry } from './player/useRetry';
 import { AppText, Artwork, IconButton, Toast } from './ui';
 
 /** The mini-player, under every screen but the player itself. */
 export const NowPlayingBar = () => {
     const { isConnected } = useContext(AppContext);
-    const { nextTrack, countdownEndsWith, restStartsTrack, skipToNext, skipRest, retry } = useContext(NowPlayingContext);
+    const { nextTrack, countdownEndsWith, restStartsTrack, skipToNext, skipRest } = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
+    const { retry, retrying } = useRetry();
     const view = useNowPlayingView();
     const route = useCurrentRoute();
     // Android, on its side: App only clears the bottom there.
@@ -57,7 +59,12 @@ export const NowPlayingBar = () => {
     return (
         <View style={[styles.container, { marginLeft: left, marginRight: right }]}>
             {status === 'failed' && (
-                <Toast message={`Couldn't play ${title}`} actionLabel="Try again" onAction={retry} style={styles.toast} />
+                <Toast
+                    message={retrying ? `Trying ${title} again` : `Couldn't play ${title}`}
+                    actionLabel={retrying ? undefined : 'Try again'}
+                    onAction={retry}
+                    style={styles.toast}
+                />
             )}
             <View style={styles.bar}>
                 <PauseProgressBar height={3} style={styles.progress} />

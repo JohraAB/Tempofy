@@ -3504,3 +3504,48 @@ describe('a queued track that could not be played', () => {
         expect(snapshot().canSkipNext).toBe(true);
     });
 });
+
+describe('what comes next, for the screens', () => {
+    const quick = track('quick', 150);
+    const slow = track('slow', 110);
+    const patternOf = (tempoPattern: number[]) => ({ config: { tempoMode: 'pattern' as const, tempoPattern } });
+
+    it('is the same track again when a pattern comes back to it', async () => {
+        const { engine, player, flush, snapshot } = setup(patternOf([150, 110, 110]));
+        engine.selectTrack(slow, sourceOf([quick, slow]), [], null, undefined, 1);
+        await flush();
+        expect(snapshot().currentTrack).toBe(slow);
+        expect(snapshot().nextTrack).toBe(slow);
+        expect(snapshot().tempo).toMatchObject({ step: 1, nextStep: 2, next: 110 });
+        engine.next();
+        await flush();
+        expect(player.callsOf('play').pop()).toBe('play slow');
+    });
+
+    it('is the track that is left while Previous is under way', async () => {
+        const { engine, player, flush, snapshot } = setup();
+        engine.selectTrack(a, all, [b, c]);
+        await flush();
+        engine.next();
+        await flush();
+        const release = player.hold('playUri');
+        engine.previous();
+        await flush();
+        expect(snapshot().targetTrack).toBe(a);
+        expect(snapshot().nextTrack).toBe(b);
+        release();
+        await flush();
+        expect(snapshot().nextTrack).toBe(b);
+    });
+
+    it('goes with the step of a picked track that could not be played', async () => {
+        const { engine, player, flush, snapshot } = setup(patternOf([150, 110]));
+        engine.selectTrack(quick, sourceOf([quick, slow]), []);
+        await flush();
+        player.fail('playUri', new Error('No'));
+        engine.selectTrack(slow, sourceOf([quick, slow]), [], null, undefined, 1);
+        await flush();
+        expect(snapshot().phase).toBe('error');
+        expect(snapshot().tempo).toMatchObject({ step: 1, current: 110 });
+    });
+});

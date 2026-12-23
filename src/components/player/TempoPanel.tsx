@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { SettingsContext } from '../../context/SettingsContext';
-import { tempoLimits } from '../../helpers/tempo';
+import { middleTempo, tempoLimits } from '../../helpers/tempo';
 import { filterByTempo } from '../../helpers/trackSelection';
 import { useTempoStepper } from '../../helpers/useTempoStepper';
 import { spacing } from '../../theme';
@@ -23,10 +23,11 @@ export const TempoPanel = ({ view, onEditPattern, onFixTempo }: TempoPanelProps)
     const { selection, setSelectedTempo, tempo, restStartsTrack } = useContext(NowPlayingContext);
     const { bpmRange, tempoPattern } = useContext(SettingsContext);
     const limits = useMemo(() => tempoLimits(selection.tracks), [selection.tracks]);
+    const middle = useMemo(() => middleTempo(selection.tracks), [selection.tracks]);
     const stepper = useTempoStepper({
         tempo: tempo.mode === 'single' ? tempo.current : null,
         // From the track that is playing: that is the tempo in the room.
-        fallback: view.tempo,
+        fallback: view.tempo ?? middle,
         ...limits,
         onChoose: setSelectedTempo,
     });
@@ -37,10 +38,12 @@ export const TempoPanel = ({ view, onEditPattern, onFixTempo }: TempoPanelProps)
     const stopped = view.status === 'disconnected';
     const whose = view.status === 'resting' && restStartsTrack ? 'Next track' : 'This track';
 
-    const none = useMemo(
-        () => tempo.mode === 'single' && shown !== null && hasSource && filterByTempo(selection.tracks, shown, bpmRange).length === 0,
-        [tempo.mode, shown, hasSource, selection.tracks, bpmRange],
-    );
+    const pattern = tempo.mode === 'pattern';
+    const none = useMemo(() => {
+        if (!hasSource) return false;
+        if (pattern) return selection.listed.length === 0;
+        return shown !== null && filterByTempo(selection.tracks, shown, bpmRange).length === 0;
+    }, [pattern, shown, hasSource, selection.tracks, selection.listed, bpmRange]);
 
     const press = (delta: number) => () => {
         const moved = stepper.step(delta);
@@ -86,7 +89,7 @@ export const TempoPanel = ({ view, onEditPattern, onFixTempo }: TempoPanelProps)
                 <View style={styles.none}>
                     <Icon name="alert-outline" size={18} color="warning" />
                     <AppText variant="secondary" accessibilityLiveRegion="polite" style={styles.noneText}>
-                        No tracks at this tempo. The tracks from before play on.
+                        {`No tracks at ${pattern ? 'these tempos' : 'this tempo'}. The tracks from before play on.`}
                     </AppText>
                 </View>
             )}

@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
@@ -10,8 +10,16 @@ import { useSpotifySignIn } from '../components/connect/useSpotifySignIn';
 import { AppText, Button, IconButton, ScreenContainer, Spinner } from '../components/ui';
 import { spacing } from '../theme';
 
+/** On a bad network it can take a minute to find out who is signed in. The screen is not kept from the user for so long. */
+export const STARTING_MS = 5000;
+
 export const WelcomeScreen = ({ navigation }: any) => {
     const { isConnected, restoring, user } = useContext(AppContext);
+    const [waited, setWaited] = useState(false);
+    useEffect(() => {
+        const timer = setTimeout(() => setWaited(true), STARTING_MS);
+        return () => clearTimeout(timer);
+    }, []);
     const { connecting, connect, openAgain, cancel } = useSpotifySignIn();
 
     const onTapTempo = () => navigation.navigate('Tempo');
@@ -23,7 +31,7 @@ export const WelcomeScreen = ({ navigation }: any) => {
 
     // Signed in last time, or not: that is known in a moment. The connect
     // screen would only flash by for somebody who is.
-    if (restoring) {
+    if (restoring && !waited) {
         return (
             <ScreenContainer contentStyle={styles.content}>
                 <View style={styles.top}>

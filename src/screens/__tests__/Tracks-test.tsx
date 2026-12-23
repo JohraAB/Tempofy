@@ -130,6 +130,21 @@ it('shows what changed in Spotify when the playing playlist is opened again', as
     expect(rows()).toEqual(['mid', 'added']);
 });
 
+it('lists and plays by a tempo that is corrected while the playlist plays', async () => {
+    const { player, advance, setTempos } = await open();
+    await press('2 BPM slower');
+    await advance(500);
+    await press(/^Track mid,/);
+    await advance(0);
+    await setTempos({ slow: { tempo: 129 }, mid2: { tempo: 90 } } as never);
+    // mid2 is still in the queue.
+    expect(rows().sort()).toEqual(['mid', 'mid2', 'slow']);
+    await press(/^Play from/);
+    await advance(0);
+    expect(rows().sort()).toEqual(['mid', 'slow']);
+    expect(player.callsOf('play').pop()).not.toBe('play mid2');
+});
+
 it('sorts by the saved tempos when they come while the tracks are loading', async () => {
     let finish: (tracks: unknown) => void = () => {};
     mockedGet.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
