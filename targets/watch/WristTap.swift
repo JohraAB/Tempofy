@@ -77,7 +77,8 @@ final class WristTap: NSObject, ObservableObject {
     } else {
       wait = Task {
         try? await Task.sleep(for: .seconds(date.timeIntervalSinceNow))
-        guard !Task.isCancelled else { return }
+        // The app can have been asleep until after the rest.
+        guard !Task.isCancelled, date.timeIntervalSinceNow > -1 else { return }
         WKInterfaceDevice.current().play(.notification)
       }
     }

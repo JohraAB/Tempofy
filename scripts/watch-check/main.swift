@@ -32,7 +32,7 @@ check(PlayerState.read("{}") == nil, "refuse")
 var c = Contact(); check(c.screen(at: now) == .openPhone, "nothing heard")
 let p = st(.playing, "Rest in", ends: 42); c.take(p, now: now); check(c.screen(at: now) == .player(p), "player")
 c.take(st(.paused, "old", at: -5), now: now); check(c.state == p, "old state dropped")
-check(c.screen(at: now.addingTimeInterval(49)) == .player(p) && c.screen(at: now.addingTimeInterval(51)) == .openPhone, "overdue")
+check(c.screen(at: now.addingTimeInterval(56)) == .player(p) && c.screen(at: now.addingTimeInterval(58)) == .openPhone, "overdue")
 c.outOfReachSince = now; check(c.screen(at: now.addingTimeInterval(2)) == .player(p) && c.screen(at: now.addingTimeInterval(3)) == .noPhone, "reach"); c.outOfReachSince = nil
 c.take(st(.playing, "x", ends: 42, at: 1, front: false), now: now); c.take(st(.playing, "x", ends: 42, at: 2, front: false), now: now.addingTimeInterval(2))
 check(c.screen(at: now.addingTimeInterval(2.9)) != .openPhone && c.screen(at: now.addingTimeInterval(3)) == .openPhone, "away")
@@ -43,6 +43,7 @@ check(tapDate(for: st(.resting, "r", ends: 5), now: now) == nil && tapDate(for: 
 var k = Contact(); k.take(q, now: now); check(k.takesPresses(at: now), "first state")
 k.take(st(.playing, "p", ends: 60, at: 1), now: now); check(!k.takesPresses(at: now.addingTimeInterval(0.6)) && k.takesPresses(at: now.addingTimeInterval(0.8)), "a late press on Start now is no Next")
 k.take(st(.playing, "p", ends: 60, at: 2), now: now.addingTimeInterval(5)); check(k.takesPresses(at: now.addingTimeInterval(5)), "same buttons")
+var other = st(.playing, "p", ends: 60, at: 3); other.track = "u"; var m = k; m.take(other, now: now.addingTimeInterval(9)); check(!m.takesPresses(at: now.addingTimeInterval(9.1)), "another track")
 k.lookedAtSince = now.addingTimeInterval(200); k.outOfReachSince = now
 check(k.screen(at: now.addingTimeInterval(202)) != .openPhone && k.screen(at: now.addingTimeInterval(202)) != .noPhone, "just woken"); k.outOfReachSince = nil
 check(k.screen(at: now.addingTimeInterval(203)) == .openPhone, "woken, and still no word")

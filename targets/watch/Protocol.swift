@@ -90,8 +90,9 @@ struct Contact: Equatable {
   /// link drops for a moment now and then. Neither is worth a warning.
   static let grace: TimeInterval = 3
   /// The phone sends what follows the moment a part or a rest is over. Without
-  /// any word for this long after it, the timer no longer runs.
-  static let overdue: TimeInterval = 8
+  /// any word for this long after it, the timer no longer runs. Spotify can take
+  /// a few seconds to start.
+  static let overdue: TimeInterval = 15
   /// Where "Start now" was, "Next" is as soon as the music plays. A press that
   /// was meant for the button before is not taken for this long.
   static let settles: TimeInterval = 0.7
@@ -105,7 +106,7 @@ struct Contact: Equatable {
       awaySince = now
     }
     answeredAway = false
-    if let state, state.status != new.status { changedAt = now }
+    if let state, state.status != new.status || state.track != new.track { changedAt = now }
     state = new
   }
 

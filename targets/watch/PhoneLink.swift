@@ -15,6 +15,8 @@ final class PhoneLink: NSObject, ObservableObject {
 
   /// A press that has no visible effect frees the buttons again after this.
   private static let freeAfter: TimeInterval = 1.5
+  /// Waking Spotify takes a few seconds, and a second press would start it over.
+  private static let freeAfterRetry: TimeInterval = 15
   private var busyId = 0
 
   func start() {
@@ -24,7 +26,9 @@ final class PhoneLink: NSObject, ObservableObject {
   }
 
   func send(_ name: CommandName, bpm: Int? = nil) {
-    guard let state = contact.state, !busy, contact.takesPresses(at: Date()) else { return }
+    guard let state = contact.state else { return }
+    // "Use 128" means the same whatever has changed meanwhile.
+    guard name == .tempo || (!busy && contact.takesPresses(at: Date())) else { return }
     WKInterfaceDevice.current().play(.click)
     guard WCSession.default.isReachable else {
       failed()
@@ -47,7 +51,7 @@ final class PhoneLink: NSObject, ObservableObject {
       }
     )
     Task {
-      try? await Task.sleep(for: .seconds(Self.freeAfter))
+      try? await Task.sleep(for: .seconds(name == .retry ? Self.freeAfterRetry : Self.freeAfter))
       free(id)
     }
   }
