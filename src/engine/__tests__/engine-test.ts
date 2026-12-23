@@ -3035,6 +3035,29 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
         });
     });
 
+    it.each([1, 3])('stays on the last track when reports from before the pause come late (Spotify on %s)', async (other) => {
+        const { engine, advance, flush, player, report, settleCue, snapshot } = setup({ config: { timerMode: 'rest', afterRest } });
+        player.state.duration = 100000;
+        engine.selectTrack(short[0], sourceOf(short), short.slice(1));
+        await flush();
+        for (let step = 0; step < 4; step++) {
+            engine.next();
+            await settleCue();
+            report();
+        }
+        await advance(1000);
+        jest.setSystemTime(Date.now() + 130000);
+        Object.assign(player.state, { uri: short[other].uri, position: 45000 });
+        engine.sync();
+        report();
+        report();
+        await settleCue();
+        report();
+        await advance(1000);
+        expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: short[4] });
+        expect(player.state.isPaused).toBe(true);
+    });
+
     it('takes over our own next track, that Spotify plays already', async () => {
         const { player, snapshot } = await back(1, short[2].uri, true);
         expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[2] });
@@ -3049,7 +3072,8 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
 
     it('does not rest with the timer off', async () => {
         const { player, snapshot } = await back(2, short[1].uri, true, { timerMode: 'off' });
-        expect(snapshot()).toMatchObject({ phase: 'playing', rest: null });
+        // Taken for a press, as ever: nothing else would go to that track.
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[1], rest: null });
         expect(player.state.isPaused).toBe(false);
     });
 

@@ -1735,7 +1735,11 @@ export class PlaybackEngine {
         this.rest = null;
         this.countdown = NO_COUNTDOWN;
         this.stoppedOn = on === this.current?.track.uri ? null : on;
-        await this.attempt(flow.call(() => this.player.pause()), 'pause at the end of the queue');
+        const paused = await this.attempt(flow.call(() => this.player.pause()).then(() => true), 'pause at the end of the queue');
+        if (paused && this.observed && this.observed.uri === this.stoppedOn) {
+            // A report from just before the pause says that it plays.
+            this.observed = { ...this.observed, isPaused: true };
+        }
         // The queue may have been filled again meanwhile. The music is paused
         // all the same, and Play counts from where the track then is.
         this.countdown = NO_COUNTDOWN;
