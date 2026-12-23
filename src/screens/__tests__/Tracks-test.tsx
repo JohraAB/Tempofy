@@ -308,6 +308,7 @@ describe('Play and Shuffle', () => {
         const plays = () => player.callsOf('play').length;
         const before = plays();
         await press('Shuffle and restart');
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Try again'));
         expect(plays()).toBe(before);
         await advance(500);
         player.succeed('playUri');
