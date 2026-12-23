@@ -346,7 +346,8 @@ describe('the player', () => {
     it('goes back to any tempo when no track is at this one', async () => {
         const { advance } = await player();
         await play();
-        for (let press10 = 0; press10 < 6; press10++) await press('10 BPM faster');
+        // 138 to 143: between two tracks of the playlist.
+        await press('10 BPM faster');
         await advance(500);
         expect(screen.getByText('No tracks at this tempo. The tracks from before play on.')).toBeTruthy();
         await press('Any tempo');
@@ -411,9 +412,22 @@ describe('the player', () => {
         await advance(500);
         expect(now.selection.tempo).toBe(148);
         expect(screen.queryByText(/No tracks at this tempo/)).toBeNull();
-        await press('10 BPM faster');
-        await press('10 BPM faster');
+        await press('10 BPM slower');
         expect(screen.getByText(/No tracks at this tempo/)).toBeTruthy();
+    });
+
+    it('goes no further than the fastest and the slowest track of the playlist', async () => {
+        const { advance } = await player();
+        await play();
+        for (let count = 0; count < 3; count++) await press('10 BPM faster');
+        await advance(500);
+        expect(now.selection.tempo).toBe(150);
+        expect(button('10 BPM faster')).toBeDisabled();
+        expect(button('2 BPM faster')).toBeDisabled();
+        for (let count = 0; count < 4; count++) await press('10 BPM slower');
+        await advance(500);
+        expect(now.selection.tempo).toBe(110);
+        expect(button('10 BPM slower')).toBeDisabled();
     });
 
     it('opens the tempo of the track to correct it, and shows a corrected one', async () => {
