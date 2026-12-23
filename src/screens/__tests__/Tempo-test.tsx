@@ -131,6 +131,28 @@ describe('correcting a track', () => {
         expect(navigation.goBack).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['One BPM faster', "Back to Spotify's 65 BPM"])('has nothing to try again after %s', async (name) => {
+        mockedSet.mockRejectedValueOnce(new Error('denied'));
+        await open(track());
+        await userEvent.press(button('Double tempo'));
+        await userEvent.press(button('Save 130 BPM'));
+        await userEvent.press(button(name));
+        expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+        expect(mockedSet).toHaveBeenCalledTimes(1);
+    });
+
+    it('cannot be changed while it is being saved', async () => {
+        mockedSet.mockReturnValue(new Promise(() => {}));
+        await open(track());
+        await userEvent.press(button('Double tempo'));
+        await userEvent.press(button('Save 130 BPM'));
+        for (const name of ['One BPM faster', 'Halve tempo', 'Tap in time with the music']) {
+            expect(button(name).props.accessibilityState.disabled).toBe(true);
+        }
+        await userEvent.press(button('One BPM faster'));
+        expect(shown()).toBe('130 BPM');
+    });
+
     it('says so when a save gets no answer, and does not go back twice', async () => {
         let finish: () => void = () => {};
         mockedSet.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));

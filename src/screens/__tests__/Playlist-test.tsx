@@ -1,5 +1,6 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ReactNative from 'react-native';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { AppContext } from '../../context/SpotifyContext';
 import { getUserPlaylists } from '../../helpers/data';
@@ -137,4 +138,14 @@ it('asks to connect when signed out, and drops an answer for the old session', a
 
     await userEvent.press(screen.getByRole('button', { name: 'Connect Spotify' }));
     expect(setUserPressedConnected).toHaveBeenCalledWith(true);
+});
+
+it('still searches and sorts in landscape, where the controls scroll with the list', async () => {
+    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({ width: 844, height: 390, scale: 3, fontScale: 1 });
+    await render(tree());
+    expect(screen.getAllByLabelText('Search playlists')).toHaveLength(1);
+    await userEvent.press(screen.getByRole('radio', { name: 'A to Z' }));
+    await fireEvent.changeText(screen.getByLabelText('Search playlists'), 'un');
+    expect(rows()).toEqual(['Sunday long run']);
+    jest.restoreAllMocks();
 });

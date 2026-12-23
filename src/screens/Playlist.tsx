@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { SectionList, StyleSheet, View } from 'react-native';
+import { SectionList, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { PlaylistListItem } from '../components/PlaylistListItem';
 import {
     AppText,
@@ -97,7 +97,21 @@ export const PlaylistScreen = ({ navigation }: any) => {
     );
 
     const openPlaylist = (item: Playlist) => navigation.navigate('Tracks', { parent: item });
-    const canSearch = isConnected && (load.status === 'loading' || (items !== undefined && items.length > 0));
+    // In landscape, or with large text, the search field and the sort buttons
+    // would leave little room for the list, so they scroll away with it.
+    const { height, fontScale } = useWindowDimensions();
+    const roomy = height >= 560 && fontScale <= 1.5;
+    const listShown = isConnected && items !== undefined && items.length > 0;
+    const canSearch = isConnected && (load.status === 'loading' || listShown);
+
+    const search = <SearchField value={query} onChangeText={setQuery} placeholder="Search playlists" style={styles.search} />;
+    const sorts = (
+        <View accessibilityRole="radiogroup" accessibilityLabel="Sort playlists" style={styles.sorts}>
+            {SORTS.map(({ value, label }) => (
+                <SortChip key={value} label={label} selected={sort === value} onPress={() => setSort(value)} />
+            ))}
+        </View>
+    );
 
     const body = () => {
         if (!isConnected) {
@@ -145,39 +159,33 @@ export const PlaylistScreen = ({ navigation }: any) => {
             );
         }
         return (
-            <>
-                <View accessibilityRole="radiogroup" accessibilityLabel="Sort playlists" style={styles.sorts}>
-                    {SORTS.map(({ value, label }) => (
-                        <SortChip key={value} label={label} selected={sort === value} onPress={() => setSort(value)} />
-                    ))}
-                </View>
-                <SectionList
-                    sections={sections}
-                    keyExtractor={(item) => item.id}
-                    keyboardShouldPersistTaps="handled"
-                    keyboardDismissMode="on-drag"
-                    stickySectionHeadersEnabled={false}
-                    style={styles.list}
-                    contentContainerStyle={styles.listContent}
-                    renderSectionHeader={({ section }) => <SectionHeading title={section.title} />}
-                    renderItem={({ item }) => (
-                        <PlaylistListItem
-                            item={item}
-                            pinned={pinnedIds.includes(item.id)}
-                            onPress={openPlaylist}
-                            onTogglePin={() => togglePin(item.id)}
-                        />
-                    )}
-                    ListEmptyComponent={
-                        <View style={styles.noMatch}>
-                            <AppText color="textMuted" align="center" accessibilityLiveRegion="polite">
-                                No playlists match “{query.trim()}”.
-                            </AppText>
-                            <Button title="Clear search" variant="quiet" onPress={() => setQuery('')} />
-                        </View>
-                    }
-                />
-            </>
+            <SectionList
+                sections={sections}
+                keyExtractor={(item) => item.id}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                stickySectionHeadersEnabled={false}
+                style={styles.list}
+                contentContainerStyle={styles.listContent}
+                ListHeaderComponent={roomy ? null : <>{search}{sorts}</>}
+                renderSectionHeader={({ section }) => <SectionHeading title={section.title} />}
+                renderItem={({ item }) => (
+                    <PlaylistListItem
+                        item={item}
+                        pinned={pinnedIds.includes(item.id)}
+                        onPress={openPlaylist}
+                        onTogglePin={() => togglePin(item.id)}
+                    />
+                )}
+                ListEmptyComponent={
+                    <View style={styles.noMatch}>
+                        <AppText color="textMuted" align="center" accessibilityLiveRegion="polite">
+                            No playlists match “{query.trim()}”.
+                        </AppText>
+                        <Button title="Clear search" variant="quiet" onPress={() => setQuery('')} />
+                    </View>
+                }
+            />
         );
     };
 
@@ -193,9 +201,8 @@ export const PlaylistScreen = ({ navigation }: any) => {
                 />
             }
         >
-            {canSearch && (
-                <SearchField value={query} onChangeText={setQuery} placeholder="Search playlists" style={styles.search} />
-            )}
+            {canSearch && (roomy || !listShown) && search}
+            {listShown && roomy && sorts}
             {body()}
         </ScreenContainer>
     );

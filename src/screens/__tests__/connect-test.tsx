@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Alert, Linking, Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { logEvent } from '@react-native-firebase/analytics';
 import { AppContext } from '../../context/SpotifyContext';
@@ -112,6 +112,16 @@ describe('WelcomeScreen, signed out', () => {
         expect(button('Connect Spotify')).toBeTruthy();
     });
 
+    it('does not offer to open Spotify again on Android, where that fails', async () => {
+        jest.replaceProperty(Platform, 'OS', 'android');
+        await open();
+        await userEvent.press(button('Connect Spotify'));
+        expect(screen.getByText('Waiting for Spotify')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Open Spotify again' })).toBeNull();
+        expect(screen.queryByText(/Cancel and connect again/)).toBeNull();
+        expect(button('Cancel')).toBeTruthy();
+    });
+
     it('has a tempo counter without connecting', async () => {
         await open();
         await userEvent.press(button('Tap a tempo without connecting'));
@@ -157,6 +167,14 @@ describe('AuthenticateScreen', () => {
         expect(screen.getByText('Waiting for Spotify')).toBeTruthy();
         await userEvent.press(button('Cancel'));
         expect(button('Connect Spotify')).toBeTruthy();
+    });
+
+    it('does not offer to connect again while it closes after signing in', async () => {
+        const view = await open({ userPressedConnected: true });
+        await view.rerender(<Spotify userPressedConnected isConnected><AuthenticateScreen /></Spotify>);
+        expect(screen.queryByRole('button', { name: 'Connect Spotify' })).toBeNull();
+        await act(async () => { jest.advanceTimersByTime(500); });
+        expect(screen.queryByText('Waiting for Spotify')).toBeNull();
     });
 
     it('has the counter on top of it', async () => {

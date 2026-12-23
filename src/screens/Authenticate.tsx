@@ -63,7 +63,8 @@ export const AuthenticateScreen = () => {
     }, [error, errorKind, clearError, reconnect]);
 
     const content = () => {
-        if (connecting) return <ConnectingView onOpenAgain={openAgain} onCancel={cancel} />;
+        // Signed in: this is on its way out, and must not offer to connect again.
+        if (connecting || isConnected) return <ConnectingView onOpenAgain={openAgain} onCancel={cancel} />;
         if (counting) return <BpmCounter onBack={() => setCounting(false)} />;
         return <ConnectView onConnect={connect} onTapTempo={() => setCounting(true)} onClose={close} />;
     };

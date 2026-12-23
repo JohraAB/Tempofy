@@ -5,7 +5,8 @@ import { AppText, Button, ScreenContainer, Spinner } from '../ui';
 import { Brand } from './Brand';
 
 export interface ConnectingViewProps {
-    onOpenAgain: () => void;
+    /** Starts the sign-in once more. Left out where that is not possible. */
+    onOpenAgain?: () => void;
     onCancel: () => void;
 }
 
@@ -24,11 +25,13 @@ export const ConnectingView = ({ onOpenAgain, onCancel }: ConnectingViewProps) =
             </AppText>
         </View>
 
-        <Button title="Open Spotify again" onPress={onOpenAgain} />
+        {onOpenAgain && <Button title="Open Spotify again" onPress={onOpenAgain} />}
         <Button title="Cancel" variant="secondary" onPress={onCancel} style={styles.cancel} />
-        <AppText variant="secondary" color="textMuted" align="center" style={styles.note}>
-            Nothing happening? Cancel and connect again.
-        </AppText>
+        {onOpenAgain && (
+            <AppText variant="secondary" color="textMuted" align="center" style={styles.note}>
+                Nothing happening? Cancel and connect again.
+            </AppText>
+        )}
     </ScreenContainer>
 );
 

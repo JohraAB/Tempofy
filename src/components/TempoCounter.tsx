@@ -12,15 +12,19 @@ export interface TempoCounterProps {
     onAdjust: (tempo: number) => void;
     /** What to do now, under the circle. */
     hint: string;
+    disabled?: boolean;
 }
 
 /** A circle to tap in time with the music, and buttons to correct the result. */
-export const TempoCounter = ({ tempo, onTap, onAdjust, hint }: TempoCounterProps) => {
-    const next = tempoAdjustments(tempo);
+export const TempoCounter = ({ tempo, onTap, onAdjust, hint, disabled = false }: TempoCounterProps) => {
+    // Without a tempo there is nothing to adjust, so 0 turns the buttons off.
+    const next = tempoAdjustments(disabled ? 0 : tempo);
     return (
         <View>
             <Pressable
                 onPress={onTap}
+                disabled={disabled}
+                accessibilityState={{ disabled }}
                 accessibilityRole="button"
                 accessibilityLabel="Tap in time with the music"
                 accessibilityValue={{ text: tempo > 0 ? `${tempo} BPM` : 'No BPM yet' }}

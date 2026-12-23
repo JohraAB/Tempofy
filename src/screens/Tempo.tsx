@@ -69,7 +69,15 @@ const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void 
         return 'Tap the circle in time with the music';
     };
 
+    // A failed save is about the number it had. With another one there is
+    // nothing to try again.
+    const edit = (change: () => void) => () => {
+        if (saveState === 'failed') setSaveState('idle');
+        change();
+    };
+
     const save = () => {
+        if (!savable || busy) return;
         setSaveState('saving');
         logEvent(getAnalytics(), 'update_tempo', { value: tempo });
         set(ref(getDatabase(), '/tempo/' + track.id), {
@@ -101,7 +109,13 @@ const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void 
             </View>
 
             <View style={styles.counter}>
-                <TempoCounter tempo={tempo} onTap={tap} onAdjust={setBpm} hint={hint()} />
+                <TempoCounter
+                    tempo={tempo}
+                    onTap={edit(tap)}
+                    onAdjust={next => edit(() => setBpm(next))()}
+                    hint={hint()}
+                    disabled={busy}
+                />
             </View>
 
             <View style={styles.spacer} />
@@ -129,7 +143,7 @@ const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void 
                 <Button
                     title={source === 'saved' ? `Back to the saved ${original} BPM` : `Back to Spotify's ${original} BPM`}
                     variant="quiet"
-                    onPress={() => setBpm(0)}
+                    onPress={edit(() => setBpm(0))}
                     disabled={!changed || busy}
                     style={styles.reset}
                 />

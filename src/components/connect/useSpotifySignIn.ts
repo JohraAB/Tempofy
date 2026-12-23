@@ -1,4 +1,5 @@
 import { useCallback, useContext, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { AppContext, AuthOutcome } from '../../context/SpotifyContext';
 
@@ -50,5 +51,14 @@ export const useSpotifySignIn = () => {
         cancelAuthenticate();
     }, [cancelAuthenticate]);
 
-    return { connecting: authenticating || reopening, connect, openAgain, cancel };
+    // Only iOS can end a sign-in that is open; on Android the SDK refuses a
+    // second one until Spotify has answered the first.
+    const canOpenAgain = Platform.OS === 'ios';
+
+    return {
+        connecting: authenticating || reopening,
+        connect,
+        openAgain: canOpenAgain ? openAgain : undefined,
+        cancel,
+    };
 };

@@ -1,5 +1,5 @@
-import { StyleSheet } from "react-native";
-import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from "react-native-safe-area-context";
+import { Platform, StyleSheet } from "react-native";
+import { Edge, SafeAreaProvider, SafeAreaView, initialWindowMetrics } from "react-native-safe-area-context";
 import { AppContextProvider} from './src/context/SpotifyContext';
 import { QueueContextProvider} from './src/context/QueueContext';
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
@@ -45,6 +45,12 @@ const NavigationTheme = {
     },
 };
 
+// On Android the navigator's own bar already makes room for the status bar, so
+// the top is left to the screens there.
+const SAFE_EDGES: readonly Edge[] = Platform.OS === 'android'
+    ? ['right', 'bottom', 'left']
+    : ['top', 'right', 'bottom', 'left'];
+
 function App() {
     useKeepAwake();
     const fontsReady = useAppFonts();
@@ -58,7 +64,7 @@ function App() {
     // that asks for the safe area does not add the same space twice.
     return (
         <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-            <SafeAreaView style={styles.container}>
+            <SafeAreaView edges={SAFE_EDGES} style={styles.container}>
                 <SafeAreaProvider>
                     <Providers>
                         <NavigationContainer theme={NavigationTheme}>

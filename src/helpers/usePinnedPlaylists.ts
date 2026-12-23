@@ -27,7 +27,6 @@ export const usePinnedPlaylists = (userId: string | undefined) => {
     const pinnedRef = useRef<string[]>([]);
     // Whose pins are loaded. Nothing is saved until they are.
     const loadedForRef = useRef<string | undefined>(undefined);
-    const waitingRef = useRef<string[]>([]);
 
     const show = useCallback((ids: string[]) => {
         pinnedRef.current = ids;
@@ -44,12 +43,12 @@ export const usePinnedPlaylists = (userId: string | undefined) => {
         let current = true;
         AsyncStorage.getItem(storageKey(userId)).then((saved) => {
             if (!current) return;
-            const waiting = waitingRef.current;
-            waitingRef.current = [];
-            const ids = waiting.reduce(toggled, parseIds(saved));
+            const savedIds = parseIds(saved);
+            const added = pinnedRef.current.filter(id => !savedIds.includes(id));
+            const ids = [...savedIds, ...added];
             loadedForRef.current = userId;
             show(ids);
-            if (waiting.length > 0) save(userId, ids);
+            if (added.length > 0) save(userId, ids);
         }, () => {
             // Unreadable: pins work until the app closes, and are not saved
             // over the ones that could not be read.
@@ -58,7 +57,6 @@ export const usePinnedPlaylists = (userId: string | undefined) => {
             current = false;
             // Another user, or signed out: these pins are not theirs.
             loadedForRef.current = undefined;
-            waitingRef.current = [];
             show([]);
         };
     }, [userId, show, save]);
@@ -66,9 +64,7 @@ export const usePinnedPlaylists = (userId: string | undefined) => {
     const togglePin = useCallback((id: string) => {
         const ids = toggled(pinnedRef.current, id);
         show(ids);
-        if (loadedForRef.current === undefined) {
-            waitingRef.current = [...waitingRef.current, id];
-        } else {
+        if (loadedForRef.current !== undefined) {
             save(loadedForRef.current, ids);
         }
     }, [show, save]);

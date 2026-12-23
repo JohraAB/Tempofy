@@ -52,6 +52,15 @@ it('adds a pin made before the user is known to the saved ones', async () => {
     expect(await stored()).toEqual(['a', 'b']);
 });
 
+it('keeps a saved pin that is pinned again before the user is known', async () => {
+    await AsyncStorage.setItem(KEY, '["a"]');
+    const { result, rerender } = await setup(undefined);
+    await act(async () => result.current.togglePin('a'));
+    await rerender({ id: 'anna' });
+    expect(result.current.pinnedIds).toEqual(['a']);
+    expect(await stored()).toEqual(['a']);
+});
+
 it("does not show or save one user's pins for another", async () => {
     await AsyncStorage.setItem(KEY, '["a"]');
     const { result, rerender } = await setup('anna');
