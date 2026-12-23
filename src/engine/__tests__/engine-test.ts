@@ -2979,6 +2979,47 @@ describe('opening the app again after a long time', () => {
         expect(snapshot().currentTrack).toBe(a);
     });
 
+    it.each([AutoSkipMode.Skip, AutoSkipMode.Pause])('pause pressed while Spotify is being asked, then Play, gives a new part (mode %s)', async (autoSkipMode) => {
+        const { engine, advance, flush, player, snapshot } = await away({ config: { autoSkipMode } });
+        const read = player.controls.getPlayerState;
+        player.state.isPaused = true;
+        player.state.position = 15000;
+        player.controls.getPlayerState = async () => {
+            await new Promise(resolve => setTimeout(resolve, 300));
+            return player.state.isPaused ? undefined : read();
+        };
+        engine.sync();
+        await advance(100);
+        engine.togglePlayPause();
+        await advance(1000);
+        expect(snapshot().phase).toBe('paused');
+        engine.togglePlayPause();
+        await advance(1000);
+        await advance(28000);
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(a);
+        await flush();
+    });
+
+    it('something else that is paused in Spotify gives a new part on Play too', async () => {
+        const { engine, advance, report, settleCue, snapshot } = await away();
+        report({ uri: 'spotify:track:x', isPaused: true, position: 1000 });
+        expect(snapshot().phase).toBe('paused');
+        engine.togglePlayPause();
+        await settleCue();
+        await advance(29000);
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(a);
+    });
+
+    it('with the timer off the engine is paused too when the music stopped', async () => {
+        const { engine, advance, player, snapshot } = await away({ config: { autoSkipMode: AutoSkipMode.Off } });
+        player.state.isPaused = true;
+        engine.sync();
+        await advance(1000);
+        expect(snapshot().phase).toBe('paused');
+    });
+
     it('a pause that is reported before the countdown is looked at gives a new part on Play too', async () => {
         const { engine, advance, flush, report, snapshot } = await away();
         report({ isPaused: true, position: 15000 });

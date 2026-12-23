@@ -905,12 +905,7 @@ export class PlaybackEngine {
         }
         if (state.isPaused && this.phase === 'playing') {
             this.stopCountdownTimer();
-            if (this.isCountdownLate()) {
-                // Paused at some time while the app was away. Play starts a new part.
-                this.countdown = NO_COUNTDOWN;
-            } else {
-                this.freezeCountdown();
-            }
+            this.freezeCountdown();
             this.phase = 'paused';
             this.publish();
         } else if (!state.isPaused && this.phase === 'paused') {
@@ -1327,7 +1322,8 @@ export class PlaybackEngine {
             // Spotify was asleep and is awake now: it can tell where the track is.
             state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (state && state.track.uri !== current.track.uri) {
-                state = undefined;
+                await this.cue(flow, current, 'start', true);
+                return;
             }
         }
         this.clearError();
@@ -1349,19 +1345,6 @@ export class PlaybackEngine {
             // went on with its queue.
             this.doubtSeeds();
         }
-        const mode = this.config.autoSkipMode;
-        if (mode === AutoSkipMode.Off) {
-            // No timer: the track plays to its end, and the counter goes round
-            // again as a plain interval. Never capped: nothing is skipped.
-            // It keeps to its beat when it was looked at late.
-            const interval = this.config.autoSkipTime;
-            const late = Math.max(0, this.clock.now() - (this.countdown.endsAt ?? this.clock.now()));
-            this.countdown = interval > 0
-                ? { endsAt: this.clock.now() + interval - (late % interval), remaining: null, total: interval, capped: false }
-                : NO_COUNTDOWN;
-            this.publish();
-            return;
-        }
         if (this.isCountdownLate()) {
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (!state || state.isPaused) {
@@ -1377,6 +1360,19 @@ export class PlaybackEngine {
                 this.publish();
                 return;
             }
+        }
+        const mode = this.config.autoSkipMode;
+        if (mode === AutoSkipMode.Off) {
+            // No timer: the track plays to its end, and the counter goes round
+            // again as a plain interval. Never capped: nothing is skipped.
+            // It keeps to its beat when it was looked at late.
+            const interval = this.config.autoSkipTime;
+            const late = Math.max(0, this.clock.now() - (this.countdown.endsAt ?? this.clock.now()));
+            this.countdown = interval > 0
+                ? { endsAt: this.clock.now() + interval - (late % interval), remaining: null, total: interval, capped: false }
+                : NO_COUNTDOWN;
+            this.publish();
+            return;
         }
         const toNextTrack = this.countdown.capped || mode === AutoSkipMode.Skip;
         this.countdown = NO_COUNTDOWN;
@@ -1850,7 +1846,10 @@ export class PlaybackEngine {
 
     private freezeCountdown(): void {
         const { endsAt } = this.countdown;
-        if (endsAt !== null) {
+        if (this.isCountdownLate()) {
+            // The music stopped at some time while the app was away. Play starts a new part.
+            this.countdown = NO_COUNTDOWN;
+        } else if (endsAt !== null) {
             this.countdown = { ...this.countdown, endsAt: null, remaining: Math.max(0, endsAt - this.clock.now()) };
         }
     }
