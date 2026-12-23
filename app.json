@@ -56,7 +56,8 @@
         {
           "ios": {
             "useFrameworks": "static",
-            "deploymentTarget": "16.4"
+            "deploymentTarget": "16.4",
+            "enableSceneSupport": true
           }
         }
       ],
@@ -67,10 +68,10 @@
           "image": "./assets/transparent-icon.png",
           "imageWidth": 250,
           "resizeMode": "contain",
-          "backgroundColor": "#181920",
+          "backgroundColor": "#1e1e2f",
           "dark": {
             "image": "./assets/transparent-icon.png",
-            "backgroundColor": "#181920"
+            "backgroundColor": "#1e1e2f"
           }
         }
       ],
