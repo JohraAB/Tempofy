@@ -1,4 +1,4 @@
-import { filterByTempo, shuffle } from '../helpers/trackSelection';
+import { TempoWindow, filterByTempo, filterByWindows, shuffle } from '../helpers/trackSelection';
 import { AfterRest, PlaybackControls, PlayerState, TimerMode, TrackObject } from '../helpers/types';
 import { Clock } from './clock';
 import { codeOf, isConnectionError } from '../spotify/errors';
@@ -83,6 +83,11 @@ export interface EngineConfig {
     tempoMode: TempoMode;
     /** The tempo of each step of the tempo pattern, in BPM. */
     tempoPattern: readonly number[];
+    /**
+     * The tempos of a dance: under one tempo these decide, in place of the
+     * tempo that was chosen, which is kept for later. Null for no dance.
+     */
+    windows?: readonly TempoWindow[] | null;
 }
 
 export interface EngineOptions {
@@ -334,6 +339,10 @@ interface Rest {
 
 const NO_TRACKS: readonly TrackObject[] = [];
 
+const sameWindows = (a: EngineConfig['windows'], b: EngineConfig['windows']): boolean => (
+    JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+);
+
 const NO_COUNTDOWN: Countdown = { endsAt: null, remaining: null, total: null, capped: false };
 
 const describeError = (err: unknown): string => {
@@ -525,7 +534,8 @@ export class PlaybackEngine {
         const patternChanged = !sameList(previous.tempoPattern, config.tempoPattern);
         const filterChanged = config.tempoMode === 'pattern'
             ? modeChanged || rangeChanged || patternChanged
-            : modeChanged || (rangeChanged && this.selectionTempo !== null);
+            : modeChanged || !sameWindows(previous.windows, config.windows)
+                || (rangeChanged && !config.windows && this.selectionTempo !== null);
         if (chosen) {
             this.takeSource(chosen.source);
             this.selectedTempo = chosen.tempo;
@@ -739,7 +749,7 @@ export class PlaybackEngine {
                 this.plan = plan;
             }
         } else {
-            this.listed = filterByTempo(this.order, tempo, this.config.bpmRange);
+            this.listed = this.atTempo(tempo);
             const [head, ...tail] = this.listed;
             if (head) {
                 this.plan = null;
@@ -2399,6 +2409,12 @@ export class PlaybackEngine {
         this.fillQueue();
     }
 
+    /** The playlist's tracks at the one tempo, or at those of the dance, in the order they are played. */
+    private atTempo(tempo: number | null): TrackObject[] {
+        const { windows, bpmRange } = this.config;
+        return windows ? filterByWindows(this.order, windows) : filterByTempo(this.order, tempo, bpmRange);
+    }
+
     private makePlan(tracks = this.source?.tracks ?? NO_TRACKS): TempoPlan {
         return new TempoPlan(tracks, this.config.tempoPattern, this.config.bpmRange, {
             shuffle: this.shuffled && this.options.shuffleWithinTempoStep,
@@ -2428,7 +2444,7 @@ export class PlaybackEngine {
         if (!plan && this.config.tempoMode === 'single' && this.listed.length > 0) {
             // Tempos may have been corrected since the last time round. What
             // still comes from that round stays in the list.
-            const fitting = filterByTempo(this.order, this.selectionTempo, this.config.bpmRange);
+            const fitting = this.atTempo(this.selectionTempo);
             if (fitting.length > 0) {
                 const before = new Set(this.listed.map(({ id }) => id));
                 const inUse = new Set([on, ...this.upcoming].flatMap(entry => (entry && before.has(entry.track.id) ? [entry.track.id] : [])));
@@ -2485,7 +2501,7 @@ export class PlaybackEngine {
             this.round = this.listed;
             this.fillQueue(arriving ?? this.current);
         } else {
-            this.listed = filterByTempo(this.order, this.selectionTempo, this.config.bpmRange);
+            this.listed = this.atTempo(this.selectionTempo);
             if (this.listed.length === 0) {
                 this.keepQueue();
                 return;

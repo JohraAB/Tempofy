@@ -16,7 +16,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 // Every setting, the single rest length from before the rest
 // pattern, and the timer from before Auto-skip without a rest.
-const STORED_KEYS = 11;
+const STORED_KEYS = 14;
 
 const setup = async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (

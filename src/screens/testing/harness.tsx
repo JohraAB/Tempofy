@@ -85,6 +85,9 @@ export const renderScreen = async (element: React.ReactNode, { settings, app, te
                 setBpmRange: setter('bpmRange'),
                 setTempoMode: setter('tempoMode'),
                 setTempoPattern: setter('tempoPattern'),
+                setDance: setter('dance'),
+                setDanceBars: setter('danceBars'),
+                setDanceHalfDouble: setter('danceHalfDouble'),
             };
         }, [values]);
         return (

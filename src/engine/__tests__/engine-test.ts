@@ -2156,6 +2156,18 @@ describe('the queue follows the tempo filter from anywhere', () => {
         expect(snapshot().queue).toEqual([slow2, mid, fast1, fast2]);
     });
 
+    it('a new range leaves the queue of a dance alone', async () => {
+        const windows = [{ min: 150, max: 152 }];
+        const { engine, snapshot } = await started({ config: { windows } });
+        engine.setTempo(100);
+        const { queue, selection } = snapshot();
+        expect(queue).toEqual([fast1, fast2]);
+
+        engine.configure({ ...baseConfig, windows, bpmRange: 1 });
+
+        expect(snapshot().selection.revision).toBe(selection.revision);
+    });
+
     it('settings that come with a tempo rebuild the queue once, from both', async () => {
         const other = sourceOf([track('x', 150), track('y', 158)], 'playlist-2');
         const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', tempoPattern: [150, 100] } });

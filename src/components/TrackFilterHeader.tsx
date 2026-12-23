@@ -1,25 +1,30 @@
 import React, { useContext } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SettingsContext } from '../context/SettingsContext';
-import { TempoMode } from '../engine/patterns';
 import { formatTempos } from '../helpers/format';
+import { TempoChoice } from '../helpers/settings';
 import { TempoLimits } from '../helpers/tempo';
 import { TempoStepper } from '../helpers/useTempoStepper';
 import { colors, radii, spacing } from '../theme';
+import { DanceControls } from './DanceControls';
 import { StepButton } from './StepButton';
 import { TempoBars } from './TempoBars';
 import { TimerControls } from './TimerControls';
-import { AppText, Button, Card, SegmentOption, SegmentedControl, Slider } from './ui';
+import { AppText, Button, Card, SegmentOption, SegmentedControl, Slider, useLargeText } from './ui';
 
-const MODES: SegmentOption<TempoMode>[] = [
+const MODES: SegmentOption<TempoChoice>[] = [
     { value: 'single', label: 'One tempo', tone: 'light' },
+    { value: 'dance', label: 'Dance', tone: 'light' },
     { value: 'pattern', label: 'Tempo pattern', tone: 'light' },
 ];
 
 export interface TrackFilterHeaderProps {
     stepper: TempoStepper;
     limits: TempoLimits;
-    onChangeMode: (mode: TempoMode) => void;
+    /** The same for the bars a minute of a dance. */
+    bars: TempoStepper;
+    onChooseDance: () => void;
+    onChangeMode: (mode: TempoChoice) => void;
     /** The slider was let go. */
     onSlideEnd: (tempo: number) => void;
     onEditTempos: () => void;
@@ -30,18 +35,21 @@ export interface TrackFilterHeaderProps {
 
 /** Which tracks of the playlist to play, and for how long. */
 export const TrackFilterHeader = ({
-    stepper, limits, onChangeMode, onSlideEnd, onEditTempos, onEditRests, showTimer,
+    stepper, limits, bars, onChooseDance, onChangeMode, onSlideEnd, onEditTempos, onEditRests, showTimer,
 }: TrackFilterHeaderProps) => {
     const { bpmRange, tempoMode, tempoPattern } = useContext(SettingsContext);
+    const largeText = useLargeText();
     const { shown, at, step, preview, canLess, canMore } = stepper;
     const middle = Math.round((limits.min + limits.max) / 2);
     const rangeText = shown === null ? 'tempo' : `to ${shown + bpmRange} BPM`;
 
     return (
         <Card style={styles.card}>
-            <SegmentedControl label="Tempo mode" options={MODES} value={tempoMode} onChange={onChangeMode} onCard />
+            <SegmentedControl label="Tempo mode" options={MODES} value={tempoMode} onChange={onChangeMode} onCard stacked={largeText} />
 
-            {tempoMode === 'single' ? (
+            {tempoMode === 'dance' ? (
+                <DanceControls stepper={bars} onChooseDance={onChooseDance} />
+            ) : tempoMode === 'single' ? (
                 <View>
                     <View style={styles.tempo}>
                         <View
