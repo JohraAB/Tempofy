@@ -4,7 +4,6 @@ import { act, screen, userEvent } from '@testing-library/react-native';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
-import { AutoSkipMode } from '../../helpers/types';
 import { ScreenOptions, navigation, renderScreen, setWindow } from '../testing/harness';
 import { PlayerScreen } from '../Player';
 
@@ -127,7 +126,7 @@ describe('the player', () => {
     });
 
     it('says that the same track goes on after a rest of Auto-rest, and what comes later', async () => {
-        const { advance, settle } = await player({ settings: { autoSkipMode: AutoSkipMode.Pause } });
+        const { advance, settle } = await player({ settings: { timerMode: 'rest', afterRest: 'sameTrack' } });
         await play();
         expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
         await advance(60000);
@@ -181,8 +180,37 @@ describe('the player', () => {
         expect(screen.getByText('Next round: plays 65 s, rests 30 s,\nthen the next track.')).toBeTruthy();
     });
 
+    it('goes to the next track without a rest with Auto-skip', async () => {
+        const { advance, settle } = await player({ settings: { timerMode: 'skip' } });
+        await play();
+        expect(screen.getByLabelText('Next track starts in 1:00')).toBeTruthy();
+        await advance(60000);
+        await settle();
+        await advance(100);
+        expect(screen.getByText('Now playing')).toBeTruthy();
+        expect(screen.getByText('Track b')).toBeTruthy();
+        // The user's hand was not on a button that has changed.
+        await press('Pause');
+        await advance(100);
+        expect(now.phase).toBe('paused');
+    });
+
+    it('says that a timer changed during a rest is for the next round', async () => {
+        const { advance, settle } = await player();
+        await play();
+        await advance(60000);
+        await settle();
+        const choose = (name: string) => userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name }));
+        await choose('Same track');
+        expect(screen.getByText('Next round: plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
+        // This one still leads to the track that waits.
+        expect(screen.getByLabelText(/^Next track starts in 0:/)).toBeTruthy();
+        await choose('Auto-skip');
+        expect(screen.getByText('Next round: plays 60 s,\nthen the next track.')).toBeTruthy();
+    });
+
     it('does not promise a next track with the timer off', async () => {
-        await player({ settings: { autoSkipMode: AutoSkipMode.Off } });
+        await player({ settings: { timerMode: 'off' } });
         await play();
         expect(screen.getByText('Plays the track to the end, then stops.')).toBeTruthy();
         expect(screen.queryByText('Next up')).toBeNull();
@@ -370,7 +398,7 @@ describe('the player', () => {
         expect(screen.queryByRole('timer')).toBeNull();
         // On the message too, beside "Try again".
         expect(screen.getAllByRole('button', { name: 'Next track' })).toHaveLength(2);
-        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Next track'));
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getAllByRole('button', { name: 'Next track' })[0]);
         await advance(0);
         expect(screen.getByText("Couldn't play Track c")).toBeTruthy();
         // That was the last one.
@@ -524,6 +552,17 @@ describe('the mini-player', () => {
         expect(screen.getByText('Rest in 0:42')).toBeTruthy();
         await press(/^Open the player/);
         expect(mockNavigate).toHaveBeenCalledWith('Player');
+    });
+
+    it('says when the next track comes with Auto-skip, and when the last one stops', async () => {
+        const { advance, settle } = await bar({ settings: { timerMode: 'skip' } });
+        await play();
+        await advance(18000);
+        expect(screen.getByText('Next in 0:42')).toBeTruthy();
+        await press('Next track');
+        await settle();
+        await advance(100);
+        expect(screen.getByText(/^Stops in (0:59|1:00)$/)).toBeTruthy();
     });
 
     it('goes to the next track', async () => {

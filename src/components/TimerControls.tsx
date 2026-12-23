@@ -5,7 +5,7 @@ import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
 import { REST_PATTERN_LIMITS } from '../engine/patterns';
 import { formatRests, formatSeconds } from '../helpers/format';
-import { AutoSkipMode } from '../helpers/types';
+import { AfterRest, TimerMode } from '../helpers/types';
 import { MIN_TOUCH_SIZE, fonts, spacing } from '../theme';
 import { AppText, Icon, SegmentOption, SegmentedControl, Stepper, useAnnouncement } from './ui';
 
@@ -14,20 +14,26 @@ const PLAY_SECONDS = { min: 10, max: 300, step: 5 } as const;
 
 const seconds = (value: number) => formatSeconds(value * 1000);
 
-const MODES: SegmentOption<AutoSkipMode>[] = [
-    { value: AutoSkipMode.Off, label: 'Off', tone: 'light' },
-    { value: AutoSkipMode.Skip, label: 'Auto-skip' },
-    { value: AutoSkipMode.Pause, label: 'Auto-rest', tone: 'info' },
+const MODES: SegmentOption<TimerMode>[] = [
+    { value: 'off', label: 'Off', tone: 'light' },
+    { value: 'skip', label: 'Auto-skip' },
+    { value: 'rest', label: 'Auto-rest', tone: 'info' },
+];
+
+const AFTER_REST: SegmentOption<AfterRest>[] = [
+    { value: 'nextTrack', label: 'Next track', tone: 'light' },
+    { value: 'sameTrack', label: 'Same track', tone: 'light' },
 ];
 
 export const TIMER_OFF = 'Plays the track to the end, then stops.';
 
 /** What the timer does, in one sentence. The line break keeps it still while the times change. */
-const timerSentence = (mode: AutoSkipMode, playTime: number, rests: readonly number[], next: boolean): string => (
-    mode === AutoSkipMode.Off
-        ? TIMER_OFF
-        : `${next ? 'Next round: plays' : 'Plays'} ${formatSeconds(playTime)}, rests ${formatRests(rests)},\nthen ${mode === AutoSkipMode.Skip ? 'the next track' : 'the same track goes on'}.`
-);
+const timerSentence = (mode: TimerMode, afterRest: AfterRest, playTime: number, rests: readonly number[], next: boolean): string => {
+    if (mode === 'off') return TIMER_OFF;
+    const plays = `${next ? 'Next round: plays' : 'Plays'} ${formatSeconds(playTime)},`;
+    if (mode === 'skip') return `${plays}\nthen the next track.`;
+    return `${plays} rests ${formatRests(rests)},\nthen ${afterRest === 'nextTrack' ? 'the next track' : 'the same track goes on'}.`;
+};
 
 export interface TimerControlsProps {
     onEditRests: () => void;
@@ -37,9 +43,9 @@ export interface TimerControlsProps {
     children?: React.ReactNode;
 }
 
-/** The timer: off, on to the next track, or a rest and the same track again; and how long each part is. */
+/** The timer: off, on to the next track, or a rest first; how long each part is, and what a rest leads to. */
 export const TimerControls = ({ onEditRests, nextRest, children }: TimerControlsProps) => {
-    const { autoSkipMode, setAutoSkipMode, autoSkipTime, setAutoSkipTime, restPattern, setRestPattern } = useContext(SettingsContext);
+    const { timerMode, setTimerMode, afterRest, setAfterRest, autoSkipTime, setAutoSkipTime, restPattern, setRestPattern } = useContext(SettingsContext);
     const { phase, countdownTotal, isAutoPausing } = useContext(NowPlayingContext);
     const single = restPattern.length === 1;
 
@@ -60,17 +66,19 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
             <SegmentedControl
                 label="Timer"
                 options={MODES}
-                value={autoSkipMode}
+                value={timerMode}
                 onChange={(mode) => {
-                    setAutoSkipMode(mode);
+                    setTimerMode(mode);
+                    // This rest ends as it began. A part ends the new way.
+                    if (isAutoPausing) fromNextRound();
                     logEvent(getAnalytics(), 'toggle_auto_skip_mode');
                 }}
                 onCard
                 style={styles.modes}
             />
-            <AppText variant="body" style={[styles.sentence, autoSkipMode === AutoSkipMode.Off && styles.alone]}>{timerSentence(autoSkipMode, autoSkipTime, restPattern, changed !== null)}</AppText>
+            <AppText variant="body" style={[styles.sentence, timerMode === 'off' && styles.alone]}>{timerSentence(timerMode, afterRest, autoSkipTime, restPattern, changed !== null)}</AppText>
             {children}
-            {autoSkipMode !== AutoSkipMode.Off && (
+            {timerMode !== 'off' && (
                 <>
                     <Stepper
                         label="Play"
@@ -87,61 +95,80 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
                         }}
                         style={styles.row}
                     />
-                    {single ? (
-                        <Stepper
-                            label="Rest"
-                            aside={(
+                    {timerMode === 'rest' && (
+                        <>
+                            {single ? (
+                                <Stepper
+                                    label="Rest"
+                                    aside={(
+                                        <Pressable
+                                            onPress={onEditRests}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Rest pattern"
+                                            accessibilityHint="Opens the rests, to change them"
+                                            style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+                                        >
+                                            <AppText variant="label" style={styles.linkText}>Pattern</AppText>
+                                            <Icon name="chevron-right" size={20} />
+                                        </Pressable>
+                                    )}
+                                    value={restPattern[0] / 1000}
+                                    min={REST_PATTERN_LIMITS.minLength / 1000}
+                                    max={REST_PATTERN_LIMITS.maxLength / 1000}
+                                    step={REST_PATTERN_LIMITS.step / 1000}
+                                    format={seconds}
+                                    unit="seconds"
+                                    valueColor="info"
+                                    onChange={(value) => {
+                                        setRestPattern([value * 1000]);
+                                        // During a part this is for the rest that is coming: no surprise.
+                                        if (isAutoPausing) fromNextRound();
+                                    }}
+                                    style={styles.row}
+                                />
+                            ) : (
                                 <Pressable
                                     onPress={onEditRests}
                                     accessibilityRole="button"
-                                    accessibilityLabel="Rest pattern"
+                                    accessibilityLabel={`Rest pattern, ${formatRests(restPattern)}`}
                                     accessibilityHint="Opens the rests, to change them"
-                                    style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+                                    style={({ pressed }) => [styles.link, styles.row, pressed && styles.pressed]}
                                 >
-                                    <AppText variant="label" style={styles.linkText}>Pattern</AppText>
+                                    <AppText variant="rowTitle" style={styles.grow}>
+                                        {'Rest  '}
+                                        {restPattern.map((length, index) => (
+                                            <React.Fragment key={index}>
+                                                {index > 0 ? ', ' : ''}
+                                                <AppText
+                                                    variant="numeral"
+                                                    color={nextRest === undefined || nextRest === index ? 'info' : 'textMuted'}
+                                                    style={nextRest === index && styles.nextRest}
+                                                >
+                                                    {length / 1000}{index === restPattern.length - 1 ? ' s' : ''}
+                                                </AppText>
+                                            </React.Fragment>
+                                        ))}
+                                    </AppText>
+                                    <AppText variant="label" style={styles.linkText}>Rest pattern</AppText>
                                     <Icon name="chevron-right" size={20} />
                                 </Pressable>
                             )}
-                            value={restPattern[0] / 1000}
-                            min={REST_PATTERN_LIMITS.minLength / 1000}
-                            max={REST_PATTERN_LIMITS.maxLength / 1000}
-                            step={REST_PATTERN_LIMITS.step / 1000}
-                            format={seconds}
-                            unit="seconds"
-                            valueColor="info"
-                            onChange={(value) => {
-                                setRestPattern([value * 1000]);
-                                // During a part this is for the rest that is coming: no surprise.
-                                if (isAutoPausing) fromNextRound();
-                            }}
-                            style={styles.row}
-                        />
-                    ) : (
-                        <Pressable
-                            onPress={onEditRests}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Rest pattern, ${formatRests(restPattern)}`}
-                            accessibilityHint="Opens the rests, to change them"
-                            style={({ pressed }) => [styles.link, styles.row, pressed && styles.pressed]}
-                        >
-                            <AppText variant="rowTitle" style={styles.grow}>
-                                {'Rest  '}
-                                {restPattern.map((length, index) => (
-                                    <React.Fragment key={index}>
-                                        {index > 0 ? ', ' : ''}
-                                        <AppText
-                                            variant="numeral"
-                                            color={nextRest === undefined || nextRest === index ? 'info' : 'textMuted'}
-                                            style={nextRest === index && styles.nextRest}
-                                        >
-                                            {length / 1000}{index === restPattern.length - 1 ? ' s' : ''}
-                                        </AppText>
-                                    </React.Fragment>
-                                ))}
-                            </AppText>
-                            <AppText variant="label" style={styles.linkText}>Rest pattern</AppText>
-                            <Icon name="chevron-right" size={20} />
-                        </Pressable>
+                            <View style={[styles.row, styles.after]}>
+                                <AppText variant="rowTitle">After the rest</AppText>
+                                <SegmentedControl
+                                    label="After the rest"
+                                    options={AFTER_REST}
+                                    value={afterRest}
+                                    onChange={(value) => {
+                                        setAfterRest(value);
+                                        if (isAutoPausing) fromNextRound();
+                                        logEvent(getAnalytics(), 'toggle_after_rest');
+                                    }}
+                                    onCard
+                                    style={styles.afterChoice}
+                                />
+                            </View>
+                        </>
                     )}
                 </>
             )}
@@ -150,6 +177,9 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
 };
 
 const styles = StyleSheet.create({
+    // Beside each other, or under each other with large text.
+    after: { alignItems: 'center', columnGap: spacing.md, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.xs },
+    afterChoice: { flexGrow: 1, maxWidth: 320, minWidth: 196 },
     modes: { marginTop: spacing.xs },
     alone: { marginBottom: spacing.sm },
     sentence: { marginTop: spacing.sm },

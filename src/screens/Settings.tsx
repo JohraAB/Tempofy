@@ -71,7 +71,7 @@ export const SettingScreen = ({ navigation }: any) => {
                 >
                     <View style={styles.linkText}>
                         <AppText variant="rowTitle">Rest pattern</AppText>
-                        <AppText variant="secondary" color="textMuted">How long the music rests when the timer stops it.</AppText>
+                        <AppText variant="secondary" color="textMuted">How long the music rests with Auto-rest.</AppText>
                     </View>
                     <AppText variant="numeral">{formatRests(restPattern)}</AppText>
                     <Icon name="chevron-right" size={20} />

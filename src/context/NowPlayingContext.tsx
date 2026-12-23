@@ -142,14 +142,14 @@ export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, re
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
-        introSkipTime, outroSkipTime, autoSkipTime, autoSkipMode, restPattern, bpmRange, tempoMode, tempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
 
     const config = useMemo<EngineConfig>(() => ({
-        introSkipTime, outroSkipTime, autoSkipTime, autoSkipMode, restPattern, bpmRange, tempoMode, tempoPattern,
-    }), [introSkipTime, outroSkipTime, autoSkipTime, autoSkipMode, restPattern, bpmRange, tempoMode, tempoPattern]);
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+    }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern]);
 
     // One engine for the life of the app, with its two display tickers.
     const [{ engine, taps, countdownTicker, restTicker }] = useState(() => {

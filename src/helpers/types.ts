@@ -12,11 +12,14 @@ export interface TrackObject {
     tempo: number | null;
 }
 
-export enum AutoSkipMode {
-    Off,
-    Skip,
-    Pause,
-}
+/**
+ * What the timer does when a part has played: nothing, go to the next track at
+ * once (Auto-skip), or rest first (Auto-rest).
+ */
+export type TimerMode = 'off' | 'skip' | 'rest';
+
+/** What plays when a rest of the timer is over. */
+export type AfterRest = 'nextTrack' | 'sameTrack';
 
 export interface TempoData {
     tempo: number,

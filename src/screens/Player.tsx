@@ -17,7 +17,6 @@ import { AppContext } from '../context/SpotifyContext';
 import { TempoContext } from '../context/TempoContext';
 import { formatSeconds } from '../helpers/format';
 import { tempoOf } from '../helpers/tempo';
-import { AutoSkipMode } from '../helpers/types';
 import { ColorName, MAX_CONTENT_WIDTH, colors, radii, spacing } from '../theme';
 
 /** What is playing, how long it goes on, and everything a teacher changes in the middle of a class. */
@@ -26,7 +25,7 @@ export const PlayerScreen = ({ navigation }: any) => {
         skipToNext, skipToPrevious, skipRest, restStartsTrack, selection, nextTrack, restPattern, tempo,
     } = useContext(NowPlayingContext);
     const { canSkipNext, canSkipPrevious } = useContext(QueueContext);
-    const { autoSkipMode, autoSkipTime, bpmRange } = useContext(SettingsContext);
+    const { timerMode, autoSkipTime, bpmRange } = useContext(SettingsContext);
     const { allTempos } = useContext(TempoContext);
     const { retry, retrying } = useRetry();
     const { remoteConnected } = useContext(AppContext);
@@ -112,7 +111,7 @@ export const PlayerScreen = ({ navigation }: any) => {
     // Nothing follows a track that Spotify plays by itself.
     const showNext = nextTrack !== undefined && track !== undefined && !waiting;
     // With the timer off the music stops after this track.
-    const nextCaption = autoSkipMode === AutoSkipMode.Off ? 'Plays when you press Next' : tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
+    const nextCaption = timerMode === 'off' ? 'Plays when you press Next' : tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
         ? `Next up, tempo ${tempo.nextStep + 1}: ${tempo.next} to ${tempo.next + bpmRange}`
         : 'Next up';
 
@@ -175,9 +174,9 @@ export const PlayerScreen = ({ navigation }: any) => {
                     <>
                         <AppText variant="label" color="textMuted" heading>Timer</AppText>
                         <AppText variant="body" style={styles.stoppedTimer}>
-                            {autoSkipMode === AutoSkipMode.Off
+                            {timerMode === 'off'
                                 ? TIMER_OFF
-                                : `Stopped. ${autoSkipMode === AutoSkipMode.Skip ? 'Auto-skip' : 'Auto-rest'}, play ${formatSeconds(autoSkipTime)}. It starts again when you reconnect.`}
+                                : `Stopped. ${timerMode === 'skip' ? 'Auto-skip' : 'Auto-rest'}, play ${formatSeconds(autoSkipTime)}. It starts again when you reconnect.`}
                         </AppText>
                     </>
                 ) : (

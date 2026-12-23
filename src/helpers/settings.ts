@@ -1,4 +1,4 @@
-import { AutoSkipMode } from './types';
+import { AfterRest, TimerMode } from './types';
 import {
     DEFAULT_REST_PATTERN,
     DEFAULT_TEMPO_PATTERN,
@@ -15,9 +15,12 @@ export interface Settings {
     introSkipTime: number;
     /** How much of a track's end is never played, in ms. */
     outroSkipTime: number;
-    /** How long each part plays before the timer skips or pauses, in ms. */
+    /** How long each part plays before the timer does something, in ms. */
     autoSkipTime: number;
-    autoSkipMode: AutoSkipMode;
+    /** What the timer does then. */
+    timerMode: TimerMode;
+    /** With Auto-rest: what plays after a rest. */
+    afterRest: AfterRest;
     /**
      * The lengths of the rests between parts, in ms, in the order they are
      * taken; after the last one the pattern starts over. One entry is the
@@ -35,7 +38,7 @@ export interface Settings {
 export type SettingKey = keyof Settings;
 
 /** The settings that are one number each. */
-export type NumberSettingKey = 'introSkipTime' | 'outroSkipTime' | 'autoSkipTime' | 'autoSkipMode' | 'bpmRange';
+export type NumberSettingKey = 'introSkipTime' | 'outroSkipTime' | 'autoSkipTime' | 'bpmRange';
 
 // These are also the AsyncStorage keys, one value per key. The number keys are
 // the ones the app has always used, so existing users keep their settings.
@@ -43,7 +46,8 @@ export const SETTING_KEYS: readonly SettingKey[] = [
     'introSkipTime',
     'outroSkipTime',
     'autoSkipTime',
-    'autoSkipMode',
+    'timerMode',
+    'afterRest',
     'restPattern',
     'bpmRange',
     'tempoMode',
@@ -56,11 +60,26 @@ export const SETTING_KEYS: readonly SettingKey[] = [
  */
 export const LEGACY_PAUSE_TIME_KEY = 'pauseTime';
 
+/**
+ * Where the timer was stored while Auto-skip still rested before the next
+ * track. It is only read, and only for what is not stored in the new form: so
+ * a choice made since is never converted.
+ */
+export const LEGACY_TIMER_KEY = 'autoSkipMode';
+
+/** What each stored number did, in today's words. Nobody's timer does something else after the update. */
+const LEGACY_TIMERS: Record<string, Pick<Settings, 'timerMode'> & Partial<Settings>> = {
+    0: { timerMode: 'off' },
+    1: { timerMode: 'rest', afterRest: 'nextTrack' },
+    2: { timerMode: 'rest', afterRest: 'sameTrack' },
+};
+
 export const defaultSettings: Settings = {
     introSkipTime: 15000,
     outroSkipTime: 5000,
     autoSkipTime: 30000,
-    autoSkipMode: AutoSkipMode.Skip,
+    timerMode: 'rest',
+    afterRest: 'nextTrack',
     restPattern: [...DEFAULT_REST_PATTERN],
     bpmRange: 5,
     tempoMode: 'single',
@@ -85,7 +104,8 @@ export type SettingsAction =
     | { type: 'hydrate'; stored: Partial<Settings> }
     | { type: 'set'; key: SettingKey; value: unknown };
 
-const AUTO_SKIP_MODES: readonly number[] = [AutoSkipMode.Off, AutoSkipMode.Skip, AutoSkipMode.Pause];
+const TIMER_MODES: readonly unknown[] = ['off', 'skip', 'rest'] satisfies TimerMode[];
+const AFTER_REST: readonly unknown[] = ['nextTrack', 'sameTrack'] satisfies AfterRest[];
 
 /**
  * Whether `value` can be stored under `key`: a number that is not negative, a
@@ -99,16 +119,14 @@ export function isValidSetting<K extends SettingKey>(key: K, value: unknown): va
             return isValidTempoPattern(value);
         case 'tempoMode':
             return isTempoMode(value);
+        case 'timerMode':
+            return TIMER_MODES.includes(value);
+        case 'afterRest':
+            return AFTER_REST.includes(value);
         default:
             break;
     }
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-        return false;
-    }
-    if (key === 'autoSkipMode') {
-        return AUTO_SKIP_MODES.includes(value);
-    }
-    return value >= 0;
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
 const sameValue = (a: unknown, b: unknown): boolean => (
@@ -161,6 +179,8 @@ const parseValue = (key: SettingKey, raw: string): unknown => {
                 return undefined;
             }
         case 'tempoMode':
+        case 'timerMode':
+        case 'afterRest':
             return raw;
         default:
             return Number(raw);
@@ -184,7 +204,8 @@ export function serialiseSetting(value: Settings[SettingKey]): string {
 /**
  * Reads every stored setting. A key that cannot be read is left out, so its
  * default applies. A user from before the rest pattern has one rest length
- * stored: it becomes a pattern of that one rest.
+ * stored: it becomes a pattern of that one rest. One from before Auto-skip
+ * without a rest has a number for the timer: it becomes what that number did.
  */
 export async function loadStoredSettings(storage: SettingsStorage): Promise<Partial<Settings>> {
     const stored: Partial<Settings> = {};
@@ -198,9 +219,9 @@ export async function loadStoredSettings(storage: SettingsStorage): Promise<Part
             // Unreadable: keep the default.
         }
     };
-    const readLegacyPauseTime = async (): Promise<number | undefined> => {
+    const readLegacyNumber = async (key: string): Promise<number | undefined> => {
         try {
-            const raw = await storage.getItem(LEGACY_PAUSE_TIME_KEY);
+            const raw = await storage.getItem(key);
             if (raw === null || raw.trim() === '') {
                 return undefined;
             }
@@ -210,11 +231,15 @@ export async function loadStoredSettings(storage: SettingsStorage): Promise<Part
             return undefined;
         }
     };
-    const [legacyPauseTime] = await Promise.all([readLegacyPauseTime(), ...SETTING_KEYS.map(read)]);
+    const [legacyPauseTime, legacyTimer] = await Promise.all([
+        readLegacyNumber(LEGACY_PAUSE_TIME_KEY),
+        readLegacyNumber(LEGACY_TIMER_KEY),
+        ...SETTING_KEYS.map(read),
+    ]);
     if (stored.restPattern === undefined && legacyPauseTime !== undefined) {
         stored.restPattern = restPatternFromSingleLength(legacyPauseTime);
     }
-    return stored;
+    return { ...(legacyTimer === undefined ? undefined : LEGACY_TIMERS[legacyTimer]), ...stored };
 }
 
 /** Stores one setting. A failed write is ignored: the value still applies until the app closes. */

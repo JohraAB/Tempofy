@@ -31,7 +31,8 @@ const setters = {
     setIntroSkipTime: noop,
     setOutroSkipTime: noop,
     setAutoSkipTime: noop,
-    setAutoSkipMode: noop,
+    setTimerMode: noop,
+    setAfterRest: noop,
     setRestPattern: noop,
     setBpmRange: noop,
     setTempoMode: noop,
@@ -110,7 +111,7 @@ describe('NowPlayingContext', () => {
         expect(result.current.now.nextTrack).toBe(b);
         expect(result.current.time.timeLeft).toBe(30000);
         expect(result.current.now.countdownTotal).toBe(30000);
-        expect(result.current.now.countdownEndsWith).toBe('nextTrack');
+        expect(result.current.now.countdownEndsWith).toBe('restThenNext');
     });
 
     it('hands the settings to the engine', async () => {

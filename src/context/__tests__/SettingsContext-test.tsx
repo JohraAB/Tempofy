@@ -3,14 +3,14 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SettingsContext, SettingsContextProvider } from '../SettingsContext';
 import { defaultSettings } from '../../helpers/settings';
-import { AutoSkipMode } from '../../helpers/types';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
     jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
-// Every setting, and the single rest length from before the rest pattern.
-const STORED_KEYS = 9;
+// Every setting, the single rest length from before the rest
+// pattern, and the timer from before Auto-skip without a rest.
+const STORED_KEYS = 11;
 
 const setup = async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -30,7 +30,7 @@ describe('SettingsContext', () => {
 
         await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(STORED_KEYS));
         expect(result.current.introSkipTime).toBe(defaultSettings.introSkipTime);
-        expect(result.current.autoSkipMode).toBe(AutoSkipMode.Skip);
+        expect(result.current).toMatchObject({ timerMode: 'rest', afterRest: 'nextTrack' });
         expect(result.current.bpmRange).toBe(defaultSettings.bpmRange);
     });
 
@@ -44,7 +44,7 @@ describe('SettingsContext', () => {
         const { result } = await setup();
 
         await waitFor(() => expect(result.current.autoSkipTime).toBe(45000));
-        expect(result.current.autoSkipMode).toBe(AutoSkipMode.Pause);
+        expect(result.current).toMatchObject({ timerMode: 'rest', afterRest: 'sameTrack' });
         expect(result.current.bpmRange).toBe(3);
         expect(result.current.restPattern).toEqual([20000]);
         expect(result.current.tempoMode).toBe('single');
@@ -58,17 +58,37 @@ describe('SettingsContext', () => {
             result.current.setRestPattern([20000, 20000, 60000]);
             result.current.setTempoMode('pattern');
             result.current.setTempoPattern([150, 110, 150]);
-            result.current.setAutoSkipMode(AutoSkipMode.Off);
+            result.current.setTimerMode('skip');
+            result.current.setAfterRest('sameTrack');
         });
 
         expect(result.current.restPattern).toEqual([20000, 20000, 60000]);
         expect(result.current.tempoMode).toBe('pattern');
         expect(result.current.tempoPattern).toEqual([150, 110, 150]);
-        expect(result.current.autoSkipMode).toBe(AutoSkipMode.Off);
+        expect(result.current).toMatchObject({ timerMode: 'skip', afterRest: 'sameTrack' });
         expect(await AsyncStorage.getItem('restPattern')).toBe('[20000,20000,60000]');
         expect(await AsyncStorage.getItem('tempoMode')).toBe('pattern');
         expect(await AsyncStorage.getItem('tempoPattern')).toBe('[150,110,150]');
-        expect(await AsyncStorage.getItem('autoSkipMode')).toBe('0');
+        expect(await AsyncStorage.getItem('timerMode')).toBe('skip');
+        expect(await AsyncStorage.getItem('afterRest')).toBe('sameTrack');
+        // The key of the old numbers is left alone.
+        expect(await AsyncStorage.getItem('autoSkipMode')).toBeNull();
+    });
+
+    it('keeps what is chosen after the old timer was read, also the next time the app starts', async () => {
+        // From when 1 was "Auto-skip" and rested before the next track.
+        await AsyncStorage.setItem('autoSkipMode', '1');
+        const first = await setup();
+        await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(STORED_KEYS));
+        expect(first.result.current).toMatchObject({ timerMode: 'rest', afterRest: 'nextTrack' });
+        await act(async () => {
+            first.result.current.setTimerMode('skip');
+        });
+        await first.unmount();
+
+        const { result } = await setup();
+        await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(2 * STORED_KEYS));
+        await waitFor(() => expect(result.current).toMatchObject({ timerMode: 'skip', afterRest: 'nextTrack' }));
     });
 
     it('a setter ignores a value that is not usable', async () => {

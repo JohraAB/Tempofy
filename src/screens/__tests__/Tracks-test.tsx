@@ -3,7 +3,6 @@ import { FlatList } from 'react-native';
 import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
-import { AutoSkipMode } from '../../helpers/types';
 import { ScreenOptions, navigation, renderScreen } from '../testing/harness';
 import { TrackScreen } from '../Tracks';
 
@@ -270,15 +269,26 @@ it('leaves the list alone once the user has moved it', async () => {
 
 describe('the timer', () => {
     it('is set here: the kind, how long it plays, and one rest', async () => {
-        const { changed } = await open({ settings: { autoSkipMode: AutoSkipMode.Off } });
+        const { changed } = await open({ settings: { timerMode: 'off' } });
         expect(screen.getByText('Plays the track to the end, then stops.')).toBeTruthy();
         await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Auto-rest'));
-        expect(changed).toHaveBeenCalledWith('autoSkipMode', AutoSkipMode.Pause);
+        expect(changed).toHaveBeenCalledWith('timerMode', 'rest');
+        expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the next track.')).toBeTruthy();
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name: 'Same track' }));
+        expect(changed).toHaveBeenLastCalledWith('afterRest', 'sameTrack');
         expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
         await press('Play 5 seconds more');
         expect(changed).toHaveBeenLastCalledWith('autoSkipTime', 65000);
         await press('Rest 5 seconds less');
         expect(changed).toHaveBeenLastCalledWith('restPattern', [15000]);
+    });
+
+    it('has no rests with Auto-skip', async () => {
+        await open({ settings: { timerMode: 'skip', restPattern: [20000, 60000] } });
+        expect(screen.getByText('Plays 60 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Play 5 seconds more' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /Rest/ })).toBeNull();
+        expect(screen.queryByRole('radio', { name: 'Same track' })).toBeNull();
     });
 
     it('shows a pattern of rests, to be changed on its own screen', async () => {

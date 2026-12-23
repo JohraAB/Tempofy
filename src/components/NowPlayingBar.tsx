@@ -42,7 +42,8 @@ export const NowPlayingBar = () => {
     /** What the timer is about to do, in a few words. */
     const timer = () => {
         if (timeLeft === null || countdownEndsWith === null || countdownEndsWith === 'repeat') return null;
-        return `${countdownEndsWith === 'rest' || nextTrack ? 'Rest' : 'Stops'} in ${formatClock(timeLeft)}`;
+        const what = countdownEndsWith !== 'restThenSame' && !nextTrack ? 'Stops' : countdownEndsWith === 'nextTrack' ? 'Next' : 'Rest';
+        return `${what} in ${formatClock(timeLeft)}`;
     };
 
     const timeLeftText = resting ? `Resting ${formatClock(restTimeLeft ?? 0)}` : status === 'playing' ? timer() : null;
