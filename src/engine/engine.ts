@@ -571,7 +571,7 @@ export class PlaybackEngine {
             this.skipRest();
             return;
         }
-        if (this.cueBeforeRest) {
+        if (this.cueBeforeRest && this.phase === 'introSkip') {
             // The countdown has just ended and the next track is on its way.
             if (this.cueBeforeRest.then !== 'start') {
                 // Next means that one, without the rest.
@@ -1538,6 +1538,9 @@ export class PlaybackEngine {
             const awake = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (awake?.track.uri === current.track.uri && awake.playbackPosition < this.config.introSkipTime - EARLY_RESTART_MS) {
                 await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
+            } else if (awake) {
+                // It went on from the intro: a jump back after this is a press.
+                this.ownJump = null;
             }
         }
         this.rest = null;

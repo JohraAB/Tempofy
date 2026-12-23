@@ -3362,4 +3362,41 @@ describe('a rest in skip mode, as the app does it: the next track is cued first'
         await advance(1000);
         expect(snapshot().currentTrack).toBe(b);
     });
+
+    it('next on a remote just after Spotify woke up at the intro is acted on', async () => {
+        const { advance, flush, player, report, settleCue, snapshot } = await waiting({ config: { restPattern: [60000] } });
+        const { getPlayerState, resume } = player.controls;
+        player.controls.getPlayerState = async () => undefined;
+        player.controls.resume = async () => {
+            await resume();
+            player.controls.getPlayerState = getPlayerState;
+        };
+        await advance(60000);
+        report();
+        await flush();
+        expect(snapshot().phase).toBe('playing');
+        await advance(3000);
+        // b was still in Spotify's queue, so Spotify starts it over.
+        report({ isPaused: false, position: 0 });
+        await settleCue();
+        expect(snapshot().currentTrack).toBe(c);
+    });
+
+    it('Next works at once when the cue before the rest failed', async () => {
+        const { engine, advance, flush, player, settleCue, snapshot } = setup();
+        engine.selectTrack(a, all, [b, c]);
+        await flush();
+        const { playUri } = player.controls;
+        player.controls.playUri = async () => { throw new Error('no'); };
+        const release = player.hold('pause');
+        await advance(30000);
+        expect(snapshot().phase).toBe('error');
+        player.controls.playUri = playUri;
+        engine.next();
+        release();
+        await flush();
+        await settleCue();
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(c);
+    });
 });
