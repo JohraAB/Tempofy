@@ -52,10 +52,17 @@ export interface TempoLimits {
     max: number;
 }
 
-/** What the tempo control runs over: 60 to 200, and further when the playlist does. */
+/**
+ * What the tempo control runs over: from the slowest track of the playlist to
+ * the fastest. 60 to 200 while no track has a tempo.
+ *
+ * Both ends are rounded down. The window goes upwards from the tempo, so that
+ * is what still takes in a track at 76.4 or 170.4.
+ */
 export const tempoLimits = (tracks: readonly TrackObject[]): TempoLimits => {
     const bounds = tempoBounds(tracks);
-    return { min: Math.min(60, bounds?.min ?? 60), max: Math.max(200, bounds?.max ?? 200) };
+    if (!bounds) return { min: 60, max: 200 };
+    return { min: Math.floor(bounds.min), max: Math.floor(bounds.max) };
 };
 
 /** The tempo in the middle of the playlist: where to start from when none is chosen. Null when no track has one. */
