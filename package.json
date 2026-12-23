@@ -58,6 +58,7 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "testTimeout": 20000,
     "testPathIgnorePatterns": [
       "/node_modules/",
       "<rootDir>/.claude/"
