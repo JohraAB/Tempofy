@@ -2604,3 +2604,184 @@ describe('what the third review found', () => {
         expect(player.state.uri).toBe(d.uri);
     });
 });
+
+describe("keeping track of Spotify's queue", () => {
+    /** Spotify takes the first track of its own queue: "next" on a remote, or the end of a track. */
+    const takeFromQueue = (ctx: ReturnType<typeof setup>) => {
+        const uri = ctx.player.queued.shift();
+        if (uri) {
+            ctx.report({ uri, isPaused: false, position: 0 });
+        }
+    };
+
+    it('next on a remote goes on every time, also when the queue began with a track that is not ours', async () => {
+        const ctx = setup();
+        ctx.player.queued.push('spotify:track:old');
+        ctx.engine.selectTrack(a, all, [b, c, d]);
+        await ctx.flush();
+        ctx.report();
+        const seen = [];
+        for (let press = 0; press < 3; press++) {
+            await ctx.advance(12000);
+            takeFromQueue(ctx);
+            await ctx.settleCue();
+            ctx.report();
+            seen.push(ctx.snapshot().currentTrack);
+        }
+        expect(seen).toEqual([b, c, d]);
+        expect(ctx.player.queued.length).toBeLessThanOrEqual(2);
+    });
+
+    it('next on a remote goes on after a song was picked by hand in Spotify', async () => {
+        const ctx = setup();
+        ctx.engine.selectTrack(a, all, [b, c, d]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(12000);
+        ctx.report({ uri: 'spotify:track:x', isPaused: false, position: 0 });
+        await ctx.settleCue();
+        ctx.report();
+        expect(ctx.snapshot().currentTrack).toBe(b);
+
+        await ctx.advance(12000);
+        takeFromQueue(ctx);
+        await ctx.settleCue();
+        expect(ctx.snapshot().currentTrack).toBe(c);
+    });
+
+    it('the last track played to its end stops there, and does not start the one before', async () => {
+        const last = track('last', 120, 60000);
+        const ctx = setup();
+        ctx.engine.selectTrack(a, sourceOf([a, last]), [last]);
+        await ctx.flush();
+        ctx.report();
+        ctx.engine.next();
+        await ctx.settleCue();
+        ctx.report();
+        await ctx.advance(30000);
+        ctx.report({ position: 45000 });
+        expect(ctx.snapshot().phase).toBe('paused');
+        ctx.engine.togglePlayPause();
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(15000);
+
+        takeFromQueue(ctx);
+        await ctx.settleCue();
+
+        expect(ctx.player.callsOf('play')).toEqual(['play a', 'play last']);
+        expect(ctx.snapshot().phase).toBe('paused');
+        expect(ctx.player.state.isPaused).toBe(true);
+    });
+
+    it('a queue entry that Spotify may have used unseen is replaced', async () => {
+        const ctx = setup();
+        ctx.engine.selectTrack(a, all, [b, c, d]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(8000);
+        ctx.engine.selectTrack(b, all, [c, d]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(5000);
+        takeFromQueue(ctx);
+        await ctx.advance(60000);
+        expect(ctx.player.queued).toHaveLength(1);
+    });
+
+    for (const cueNextTrack of ['afterRest', 'atRestStart'] as const) {
+        it(`'${cueNextTrack}': the queue is filled again when the app comes back long after the track ended`, async () => {
+            const ctx = setup({ options: { cueNextTrack } });
+            ctx.engine.selectTrack(a, all, [b, c, d]);
+            await ctx.flush();
+            ctx.report();
+            jest.setSystemTime(Date.now() + 900000);
+            ctx.player.queued.shift();
+            ctx.engine.sync();
+            await ctx.advance(6000);
+            expect(ctx.snapshot().phase).toBe('playing');
+            expect(ctx.snapshot().currentTrack).toBe(b);
+            expect(ctx.player.queued).toHaveLength(1);
+        });
+    }
+
+    it('ordinary play for many rounds leaves one track in it', async () => {
+        const ctx = setup({ config: { tempoMode: 'pattern', tempoPattern: [120, 120] } });
+        ctx.engine.playShuffled(all, null);
+        await ctx.flush();
+        for (let round = 0; round < 12; round++) {
+            ctx.report();
+            await ctx.advance(36000);
+        }
+        expect(ctx.player.queued).toHaveLength(1);
+    });
+
+    it('play pressed on a remote after the timer was turned on while paused fills it', async () => {
+        const ctx = setup({ config: { autoSkipMode: AutoSkipMode.Off } });
+        ctx.engine.selectTrack(a, all, [b]);
+        await ctx.flush();
+        ctx.report();
+        ctx.report({ isPaused: true });
+        ctx.engine.configure(baseConfig);
+        ctx.report({ isPaused: false });
+        await ctx.flush();
+        expect(ctx.player.queued).toEqual([b.uri]);
+        expect(ctx.snapshot().phase).toBe('playing');
+    });
+});
+
+describe('a pause that does not take', () => {
+    it.each(['afterRest', 'atRestStart'] as const)("'%s': the cued track waits in silence all the same", async (cueNextTrack) => {
+        const { engine, advance, flush, player, settleCue, snapshot } = await playing({ options: { cueNextTrack } });
+        await advance(29999);
+        const pause = player.controls.pause;
+        let calls = 0;
+        // The pause right after the play of b is reported as done but is not.
+        const failing = cueNextTrack === 'afterRest' ? 2 : 1;
+        player.controls.pause = async () => {
+            calls++;
+            return calls === failing ? undefined : pause();
+        };
+        await advance(1);
+        if (cueNextTrack === 'afterRest') {
+            engine.holdRest();
+        }
+        await settleCue();
+        await flush();
+        expect(snapshot().currentTrack).toBe(b);
+        expect(snapshot().phase).toBe(cueNextTrack === 'afterRest' ? 'paused' : 'resting');
+        expect(player.state.isPaused).toBe(true);
+    });
+});
+
+describe('turning the timer on in the middle of a track', () => {
+    it('ends the countdown at the outro when that comes first', async () => {
+        const short = track('short', 120, 55000);
+        const { engine, advance, flush, report, snapshot } = setup({ config: { autoSkipMode: AutoSkipMode.Off } });
+        engine.selectTrack(short, sourceOf([short, b]), [b]);
+        await flush();
+        report();
+        await advance(31000);
+        engine.configure(baseConfig);
+        await flush();
+        // 55 s long with 5 s of outro, 31 s in: 19 s are left.
+        expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 19000, endsWith: 'outro' });
+    });
+
+    it('starts a countdown when the queue had run out', async () => {
+        const { engine, advance, flush, report, snapshot } = setup();
+        engine.selectTrack(a, all, []);
+        await flush();
+        report();
+        await advance(30000);
+        report({ position: 30000 });
+        engine.togglePlayPause();
+        await flush();
+        report();
+        expect(snapshot().countdown.endsAt).toBeNull();
+
+        engine.configure({ ...baseConfig, autoSkipMode: AutoSkipMode.Pause });
+        await advance(30000);
+        expect(snapshot().phase).toBe('resting');
+    });
+});
