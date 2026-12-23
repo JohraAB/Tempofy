@@ -24,7 +24,7 @@ final class PhoneLink: NSObject, ObservableObject {
   }
 
   func send(_ name: CommandName, bpm: Int? = nil) {
-    guard let state = contact.state, !busy else { return }
+    guard let state = contact.state, !busy, contact.takesPresses(at: Date()) else { return }
     WKInterfaceDevice.current().play(.click)
     guard WCSession.default.isReachable else {
       failed()
@@ -50,6 +50,10 @@ final class PhoneLink: NSObject, ObservableObject {
       try? await Task.sleep(for: .seconds(Self.freeAfter))
       free(id)
     }
+  }
+
+  func lookedAt() {
+    contact.lookedAtSince = Date()
   }
 
   private func answered(_ result: String?, _ id: Int) {

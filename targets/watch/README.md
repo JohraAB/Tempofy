@@ -30,6 +30,8 @@ TEMPOFY_WATCH_APP=1 npx expo prebuild -p ios --clean
 
 The files in this folder become part of the Xcode target by themselves (`@bacons/apple-targets`).
 
+`scripts/watch-check/run.sh pictures` checks the logic of the watch app and draws its screens on a Mac, without a watch or a simulator.
+
 Before the first signed build:
 
 1. Register the bundle identifier `com.ekorn.Tempofy.watch` with Apple, with a provisioning profile. Running `eas build -p ios` once by hand, with the variable set, offers to do both.

@@ -49,17 +49,20 @@ final class WristTap: NSObject, ObservableObject {
   func readPermission() async {
     let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     isDenied = status == .denied
+    let could = canNotify
     canNotify = status == .authorized || status == .provisional
+    if canNotify != could {
+      // What is waiting was planned the other way.
+      drop()
+      plan()
+    }
   }
 
   private var canNotify = false
 
   private func plan() {
     let now = Date()
-    // The state comes again for other reasons in the last seconds of a rest:
-    // the tap for it is then on its way or has been.
-    if let planned, let end = state?.endDate, state?.status == .resting,
-       abs(planned.timeIntervalSince(end.addingTimeInterval(-tapLead))) < 0.05 { return }
+    if let planned, isStillRight(planned, for: state) { return }
     drop()
     guard isOn == true, let date = tapDate(for: state, now: now) else { return }
     planned = date

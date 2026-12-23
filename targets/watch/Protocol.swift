@@ -81,6 +81,10 @@ struct Contact: Equatable {
   var awaySince: Date?
   /// The phone answered a command with "Tempofy is not on my screen".
   var answeredAway = false
+  /// When the watch was last looked at: the app may have been asleep before.
+  var lookedAtSince: Date?
+  /// When the buttons last got another meaning.
+  private(set) var changedAt: Date?
 
   /// Reconnecting to Spotify takes Tempofy off the screen for a moment, and the
   /// link drops for a moment now and then. Neither is worth a warning.
@@ -88,6 +92,9 @@ struct Contact: Equatable {
   /// The phone sends what follows the moment a part or a rest is over. Without
   /// any word for this long after it, the timer no longer runs.
   static let overdue: TimeInterval = 8
+  /// Where "Start now" was, "Next" is as soon as the music plays. A press that
+  /// was meant for the button before is not taken for this long.
+  static let settles: TimeInterval = 0.7
 
   mutating func take(_ new: PlayerState, now: Date) {
     // The same state comes in two ways, and an old one can come last.
@@ -98,15 +105,28 @@ struct Contact: Equatable {
       awaySince = now
     }
     answeredAway = false
+    if let state, state.status != new.status { changedAt = now }
     state = new
   }
 
+  /// Whether a press can be meant for the buttons that are on the screen.
+  func takesPresses(at now: Date) -> Bool {
+    guard let changedAt else { return true }
+    return now.timeIntervalSince(changedAt) >= Self.settles
+  }
+
+  /// How long something has been so, as far as this app could notice.
+  private func noticed(since start: Date, at now: Date) -> TimeInterval {
+    now.timeIntervalSince(max(start, lookedAtSince ?? start))
+  }
+
   func screen(at now: Date) -> Screen {
-    if let outOfReachSince, now.timeIntervalSince(outOfReachSince) >= Self.grace { return .noPhone }
+    if let outOfReachSince, noticed(since: outOfReachSince, at: now) >= Self.grace { return .noPhone }
     guard let state, !answeredAway else { return .openPhone }
     // Without a clock running there is nothing to be patient for.
     if let awaySince, now.timeIntervalSince(awaySince) >= Self.grace { return .openPhone }
-    if let end = state.endDate, now.timeIntervalSince(end) >= Self.overdue { return .openPhone }
+    if let end = state.endDate, now.timeIntervalSince(end) >= Self.overdue,
+       noticed(since: end, at: now) >= Self.grace { return .openPhone }
     switch state.status {
     case .none: return .nothing
     case .disconnected: return .lostSpotify
@@ -140,3 +160,10 @@ func tapDate(for state: PlayerState?, now: Date) -> Date? {
 }
 
 let tapLead: TimeInterval = 5
+
+/// Whether a tap that is waiting, or has just been, is still the right one. The
+/// state comes again for other reasons in the last seconds of a rest.
+func isStillRight(_ planned: Date, for state: PlayerState?) -> Bool {
+  guard let state, state.inFront, state.status == .resting, let end = state.endDate else { return false }
+  return abs(planned.timeIntervalSince(end.addingTimeInterval(-tapLead))) < 0.05
+}
