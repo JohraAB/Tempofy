@@ -107,11 +107,11 @@ export const Stepper = ({
                 )}
                 <StepButton variant={variant} label={`${label} ${amount(step)} less`} icon="minus" move={() => move(-step)} disabled={!canLess} />
                 <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.value}>
-                    {/* Always as wide as the highest value, so that the buttons stay while it changes. */}
-                    <AppText variant={valueVariant} align="center" style={styles.widest}>{format(Math.max(max, value))}</AppText>
-                    <View style={styles.over}>
-                        <AppText variant={valueVariant} color={valueColor} align="center">{formatted}</AppText>
+                    {/* Never narrower than the highest value, so that the buttons stay while it changes. */}
+                    <View style={styles.widest}>
+                        <AppText variant={valueVariant}>{format(max)}</AppText>
                     </View>
+                    <AppText variant={valueVariant} color={valueColor} align="center">{formatted}</AppText>
                 </View>
                 <StepButton variant={variant} label={`${label} ${amount(step)} more`} icon="plus" move={() => move(step)} disabled={!canMore} />
                 {bigStep !== undefined && (
@@ -159,8 +159,7 @@ const styles = StyleSheet.create({
     controls: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, marginLeft: 'auto' },
     apart: { gap: spacing.sm },
     value: { minWidth: 52 },
-    widest: { opacity: 0 },
-    over: { bottom: 0, justifyContent: 'center', left: 0, position: 'absolute', right: 0, top: 0 },
+    widest: { height: 0, opacity: 0, overflow: 'hidden' },
     button: {
         alignItems: 'center',
         justifyContent: 'center',

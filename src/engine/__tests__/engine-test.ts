@@ -3818,6 +3818,31 @@ describe('Auto-skip: the next track, without a rest', () => {
         });
     });
 
+    it('stops after the last track also when Spotify had one left from an earlier playlist', async () => {
+        const { engine, advance, flush, player, report, settleCue, snapshot } = await playing(skip);
+        const other = track('other');
+        // b is in Spotify's queue now, and does not belong to what is played next.
+        engine.selectTrack(other, sourceOf([other], 'playlist-2'), []);
+        await flush();
+        report();
+        await advance(1000);
+        jest.setSystemTime(Date.now() + 300000);
+        report({ uri: b.uri, isPaused: false, position: 5000 });
+        await settleCue();
+        expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: other });
+        expect(player.state.isPaused).toBe(true);
+    });
+
+    it('takes over our own next track also when Spotify does not answer', async () => {
+        const { player, report, settleCue, snapshot } = await playing(skip);
+        report({ uri: a.uri, isPaused: false, position: 0 });
+        jest.setSystemTime(Date.now() + 240000);
+        player.controls.getPlayerState = async () => undefined;
+        report({ uri: b.uri, isPaused: false, position: 40000 });
+        await settleCue();
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b, countdown: { total: 30000 } });
+    });
+
     it('lets go of music that was picked in Spotify while the app was away after the last track', async () => {
         const { engine, flush, player, report, snapshot } = setup(skip);
         engine.selectTrack(a, sourceOf([a]), []);
@@ -3864,11 +3889,11 @@ describe('Auto-skip: the next track, without a rest', () => {
         expect(player.callsOf('play')).toEqual(['play a']);
     });
 
-    it('plays the track to its end when it is switched on in the outro', async () => {
+    it.each([197000, 194000])('plays the track to its end when it is switched on in the outro or just before it (%s)', async (position) => {
         const { engine, advance, player, report, settleCue, snapshot } = await playing({ config: { timerMode: 'off' } });
-        report({ uri: a.uri, isPaused: false, position: 197000 });
+        report({ uri: a.uri, isPaused: false, position });
         engine.configure({ ...baseConfig, timerMode: 'skip' });
-        await advance(1900);
+        await advance(198900 - position);
         expect(player.callsOf('play')).toEqual(['play a']);
         await advance(100);
         await settleCue();

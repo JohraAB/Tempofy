@@ -244,6 +244,8 @@ export const MIN_OUTRO_MS = 1000;
 export const LATE_COUNTDOWN_MS = 3000;
 /** The same, for a restart that is only suspected and leads to no skip. */
 const EARLY_RESTART_MS = 1000;
+/** Auto-skip that is switched on with less than this before the outro lets the track play to its end. */
+const SHORTEST_PART_MS = 5000;
 /**
  * How long a new command waits for a player call of the command it cancelled
  * before going ahead without it.
@@ -486,13 +488,13 @@ export class PlaybackEngine {
     /**
      * Auto-skip was switched on from off. What was left of the hidden round
      * could be a second, and the tap would then change the track: it gets a
-     * whole part. In its outro already, the track plays to its end.
+     * whole part. With its outro here or close, the track plays to its end.
      */
     private startWholePart(playing: boolean): void {
         const position = this.estimatePosition();
         const duration = this.currentDuration();
         this.setCountdown(position, duration, playing);
-        if (this.countdown.total === 0) {
+        if (this.countdown.capped && (this.countdown.total ?? 0) < SHORTEST_PART_MS) {
             const total = Math.max(duration - MIN_OUTRO_MS - position, 0);
             this.countdown = playing
                 ? { endsAt: this.clock.now() + total, remaining: null, total, capped: true }
@@ -1122,13 +1124,15 @@ export class PlaybackEngine {
     /**
      * With Auto-skip: the app was away past the end of the part, and Spotify
      * went on by itself, maybe to a track left in its queue. Nobody pressed
-     * anything, so what the countdown leads to follows. After the last track
+     * anything, so what the countdown leads to follows. Our own next track is
+     * where it leads to already. After the last track
      * something that is not from this playlist is left alone: it was picked in
      * Spotify.
      */
     private skipIsOverdue({ uri, isPaused }: { uri: string; isPaused: boolean }): boolean {
         return this.phase === 'playing' && !isPaused && this.config.timerMode === 'skip' && this.isCountdownLate()
-            && (this.upcoming.length > 0 || (this.source?.tracks.some(track => track.uri === uri) ?? false));
+            && uri !== this.upcoming[0]?.track.uri
+            && (this.upcoming.length > 0 || this.mayBeQueued(uri) || (this.source?.tracks.some(track => track.uri === uri) ?? false));
     }
 
     /**
