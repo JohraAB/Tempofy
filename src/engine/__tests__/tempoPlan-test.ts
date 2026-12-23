@@ -9,7 +9,7 @@ const between = track('between', 130);
 const unknown = track('unknown', null);
 const tracks = [s1, s2, between, f1, f2, unknown];
 
-const inOrder = { shuffle: false, restartExhaustedStep: true };
+const inOrder = { shuffle: false };
 
 const take = (plan: TempoPlan, count: number) => {
     const taken: string[] = [];
@@ -57,16 +57,9 @@ describe('TempoPlan', () => {
         expect(plan.take()).toBeNull();
     });
 
-    it('with restartExhaustedStep off, a used-up step is passed over and the plan ends', () => {
-        const plan = new TempoPlan([s1, f1, f2], [150, 110], 5, { shuffle: false, restartExhaustedStep: false });
-
-        expect(take(plan, 9)).toEqual(['0:f1', '1:s1', '0:f2']);
-        expect(plan.take()).toBeNull();
-    });
-
     it('shuffles within a step, never across steps', () => {
         // This random source reverses a list of two.
-        const plan = new TempoPlan(tracks, [150, 110], 5, { shuffle: true, restartExhaustedStep: true, random: () => 0 });
+        const plan = new TempoPlan(tracks, [150, 110], 5, { shuffle: true, random: () => 0 });
 
         expect(take(plan, 4)).toEqual(['0:f2', '1:s2', '0:f1', '1:s1']);
     });

@@ -31,6 +31,11 @@ import { PlanEntry, TempoPlan } from './tempoPlan';
 // at its next step, and a wait such as a rest ends at once) and starts only
 // when that one has unwound, so the steps of two commands are never mixed.
 //
+// The list goes round
+//
+// After its last track a list starts over, in the same order, so there is
+// always a next track, also when that is the same one again.
+//
 // Deadlines, not ticks
 //
 // A countdown and a rest are each one point in time. Timers only wake the
@@ -92,19 +97,11 @@ export interface EngineOptions {
      * the order of the playlist.
      */
     shuffleWithinTempoStep: boolean;
-    /**
-     * ASSUMPTION (not confirmed by the owner). A step of the tempo pattern
-     * that has played all its tracks starts over. When false, such a step is
-     * passed over like a step with no tracks, and the queue ends when every
-     * step is used up.
-     */
-    restartExhaustedTempoStep: boolean;
 }
 
 export const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
     cueNextTrack: 'atRestStart',
     shuffleWithinTempoStep: true,
-    restartExhaustedTempoStep: true,
 };
 
 /** The playlist the queue is built from. */
@@ -340,6 +337,8 @@ export class PlaybackEngine {
     private selectedTempo: number | null = null;
     private selectionTempo: number | null = null;
     private listed: TrackObject[] = [];
+    /** What the queue goes round in: the list, or what was left of the one before when no track is at the tempo. */
+    private round: readonly TrackObject[] = NO_TRACKS;
     private revision = 0;
     /** Shuffle is on for this playlist. Under a tempo pattern it decides the order within a step. */
     private shuffled = false;
@@ -358,8 +357,6 @@ export class PlaybackEngine {
      * after it. Normally there is one entry at most.
      */
     private seeds: { uri: string; doubtful: boolean }[] = [];
-    /** What Spotify was on when the engine paused it after the last track, if not that track. */
-    private stoppedOn: string | null = null;
     /** The track that was playing before the current one. */
     private leftUri: string | null = null;
     /** What Spotify last reported. */
@@ -476,7 +473,7 @@ export class PlaybackEngine {
         const left = endsAt !== null ? endsAt - this.clock.now() : remaining;
         if (left === null) {
             if (playing) {
-                // The queue had run out and the track played on without a countdown.
+                // It played on without a countdown.
                 this.resumeCountdown();
             }
         } else if (previous === 'off' && this.config.timerMode === 'skip') {
@@ -546,7 +543,7 @@ export class PlaybackEngine {
      * The tracks as they are known now, when saved tempos came or changed
      * after playback began. The queue stays as it is. Only when no track was
      * at the tempo is it built again, as one may be now; and not when that is
-     * only the track that is on, which would leave nothing to go on to.
+     * only the track that is on, which would then play again and again.
      */
     updateTracks(update: (tracks: readonly TrackObject[]) => readonly TrackObject[]): void {
         const source = this.source;
@@ -556,11 +553,12 @@ export class PlaybackEngine {
         }
         this.takeSource({ ...source, tracks });
         if (this.listed.length === 0) {
-            const queued = this.upcoming;
+            const { upcoming, round } = this;
             this.rebuildQueue();
-            if (this.upcoming.length === 0 && queued.length > 0) {
+            if (this.listed.length > 0 && this.listed.every(track => track.uri === this.current?.track.uri)) {
                 this.listed = [];
-                this.upcoming = queued;
+                this.round = round;
+                this.upcoming = upcoming;
                 this.keepQueue();
             }
         }
@@ -608,6 +606,7 @@ export class PlaybackEngine {
         // must not be applied to this one later.
         this.selectionTempo = tempo;
         this.listed = listed ? [...listed] : [track, ...upcoming];
+        this.round = this.listed.length > 0 ? this.listed : [track, ...upcoming];
         let entry: PlanEntry;
         if (this.config.tempoMode === 'pattern') {
             // It goes on with the rows below, and then from the top.
@@ -623,12 +622,12 @@ export class PlaybackEngine {
             plan.continueAfter(entry.step);
             this.plan = plan;
             this.upcoming = [];
-            this.fillFromPlan(track.uri);
         } else {
             this.plan = null;
             entry = { track, step: null };
             this.upcoming = upcoming.map(item => ({ track: item, step: null }));
         }
+        this.fillQueue(entry);
         this.announce('starting', entry);
         this.run(flow => this.start(flow, entry));
     }
@@ -676,18 +675,19 @@ export class PlaybackEngine {
             return;
         }
         const entry = first;
+        this.round = this.listed;
         this.restIndex = 0;
         this.history = [];
         this.startsFresh = true;
         this.upcoming = rest;
-        this.fillFromPlan(entry.track.uri);
+        this.fillQueue(entry);
         this.announce('starting', entry);
         this.run(flow => this.start(flow, entry));
     }
 
     /**
      * Goes to the next track now, without a rest. During a rest, this ends the
-     * rest. `otherwise` is played when the queue is empty.
+     * rest. `otherwise` is played when the queue only has this same track again.
      */
     next(otherwise?: TrackObject): void {
         if (this.phase === 'resting' && this.rest?.cued) {
@@ -705,9 +705,6 @@ export class PlaybackEngine {
             // Pressed again: one track further.
             const waiting = this.upcoming[0];
             if (waiting && waiting === this.target) {
-                if (this.upcoming.length < 2) {
-                    return;
-                }
                 this.commit(waiting, 'forward');
             }
         }
@@ -720,14 +717,8 @@ export class PlaybackEngine {
         const failed = this.phase === 'error' ? this.failedEntry : null;
         if (failed && this.upcoming[0]?.track.uri === failed.track.uri) {
             // Next after a track that could not be played passes over it.
-            const kept = this.upcoming;
             this.upcoming = this.upcoming.slice(1);
-            this.fillFromPlan(failed.track.uri);
-            if (this.upcoming.length === 0) {
-                // It was the last one: there is nothing to go on to.
-                this.upcoming = kept;
-                return;
-            }
+            this.fillQueue(failed);
             this.failedEntry = null;
         }
         const back = this.history[this.history.length - 1];
@@ -736,12 +727,10 @@ export class PlaybackEngine {
             this.commit(back, 'back');
         } else if (this.isSteppingTo(this.upcoming[0])) {
             // Pressed again before the track has started: one track further.
-            if (this.upcoming.length < 2) {
-                return;
-            }
             this.commit(this.upcoming[0], 'forward');
         }
-        const entry = this.upcoming[0] ?? (otherwise && { track: otherwise, step: null });
+        const first = this.upcoming[0];
+        const entry = otherwise && first?.track.uri === this.current?.track.uri ? { track: otherwise, step: null } : first;
         if (!entry) {
             return;
         }
@@ -975,6 +964,7 @@ export class PlaybackEngine {
         this.selectedTempo = null;
         this.selectionTempo = null;
         this.listed = [];
+        this.round = NO_TRACKS;
         this.revision++;
         this.plan = null;
         this.seeds = [];
@@ -1090,22 +1080,14 @@ export class PlaybackEngine {
                 this.run(flow => this.countdownReached(flow));
                 return;
             }
-            const atItsEnd = reached >= this.currentDuration() - REMOTE_PREVIOUS_JUMP_MS;
             if (this.takeSeed(uri)) {
                 // This very track was also the one of ours in Spotify's queue
                 // (the engine reached it by itself, and the queue cannot be
                 // edited). Spotify starting it from the top is then what
                 // "next" on a remote does, and cannot be told from "previous":
                 // it is taken for the far more common "next".
-                if (this.upcoming.length > 0) {
-                    this.next();
-                } else if (atItsEnd) {
-                    // The last track played out, and Spotify began it again.
-                    this.run(flow => this.endOfQueue(flow));
-                }
-                // Otherwise it starts over, which is what Spotify does for
-                // either button when there is nothing else.
-            } else if (!atItsEnd) {
+                this.next();
+            } else if (reached < this.currentDuration() - REMOTE_PREVIOUS_JUMP_MS) {
                 // Spotify restarted the track: "previous" on a remote. Spotify
                 // cannot go back from a track played on its own, so go back
                 // through the engine's own history.
@@ -1135,10 +1117,7 @@ export class PlaybackEngine {
             }
             this.guard = null;
         }
-        if (this.phase === 'paused' && observed.isPaused && observed.uri === this.stoppedOn) {
-            // Our own pause after the last track, and nobody's choice.
-            this.takeSeed(observed.uri);
-        } else if (this.endedAtCountdown(reached) || this.partIsOverdue(observed)) {
+        if (this.endedAtCountdown(reached) || this.partIsOverdue(observed)) {
             this.takeSeed(observed.uri);
             this.run(flow => this.countdownReached(flow));
         } else if (this.phase !== 'resting') {
@@ -1166,13 +1145,11 @@ export class PlaybackEngine {
      * The app was away past the end of the part, and Spotify went on by
      * itself, maybe to a track left in its queue. Nobody pressed anything, so
      * what the countdown leads to follows. Our own next track is where it
-     * leads to already. After the last track something that is not from this
-     * playlist is left alone: it was picked in Spotify.
+     * leads to already.
      */
     private partIsOverdue({ uri, isPaused }: { uri: string; isPaused: boolean }): boolean {
         return this.phase === 'playing' && !isPaused && this.config.timerMode !== 'off' && this.isCountdownLate()
-            && uri !== this.upcoming[0]?.track.uri
-            && (this.upcoming.length > 0 || this.mayBeQueued(uri) || (this.source?.tracks.some(track => track.uri === uri) ?? false));
+            && uri !== this.upcoming[0]?.track.uri;
     }
 
     /**
@@ -1215,7 +1192,7 @@ export class PlaybackEngine {
                 await this.resumeAfterRest(flow);
             } else if (uri !== current.track.uri) {
                 this.followOutsideChange(uri, false);
-            } else if (restarted && this.mayBeQueued(uri) && (rest.cued || this.upcoming.length > 0)) {
+            } else if (restarted && this.mayBeQueued(uri)) {
                 // "Next": Spotify took this very track from its queue.
                 this.takeSeed(uri);
                 if (rest.cued) {
@@ -1595,7 +1572,8 @@ export class PlaybackEngine {
         }
         const next = this.upcoming[0];
         if (!next) {
-            await this.endOfQueue(flow, wentOnTo);
+            // Cannot be: a list always goes round.
+            this.stabilise();
             return;
         }
         if (end === 'nextTrack') {
@@ -1668,7 +1646,7 @@ export class PlaybackEngine {
         this.rest = null;
         const next = this.upcoming[0];
         if (!next) {
-            await this.endOfQueue(flow);
+            this.stabilise();
             return;
         }
         await this.cue(flow, next, 'forward', true);
@@ -1766,23 +1744,6 @@ export class PlaybackEngine {
         }
     }
 
-    /** Nothing is left to play: pause, so the last track does not run on into its outro. `on` is what Spotify is on. */
-    private async endOfQueue(flow: Flow, on = this.observed?.uri ?? null): Promise<void> {
-        this.rest = null;
-        this.countdown = NO_COUNTDOWN;
-        this.stoppedOn = on === this.current?.track.uri ? null : on;
-        const paused = await this.attempt(flow.call(() => this.player.pause()).then(() => true), 'pause at the end of the queue');
-        if (paused && this.observed && this.observed.uri === this.stoppedOn) {
-            // A report from just before the pause says that it plays.
-            this.observed = { ...this.observed, isPaused: true };
-        }
-        // The queue may have been filled again meanwhile. The music is paused
-        // all the same, and Play counts from where the track then is.
-        this.countdown = NO_COUNTDOWN;
-        this.phase = 'paused';
-        this.publish();
-    }
-
     /** Spotify moved to another track by itself: a skip on a remote or headset, or the end of a track. */
     private followOutsideChange(uri: string, isPaused: boolean): void {
         // Spotify took the track the engine had put in its queue: "next" on a
@@ -1795,27 +1756,17 @@ export class PlaybackEngine {
             this.run(flow => this.land(flow, next, 'forward', isPaused));
         } else if (!wasSeeded && previous && previous.track.uri === uri) {
             this.run(flow => this.land(flow, previous, 'back', isPaused));
-        } else if (next && isPaused) {
+        } else if (isPaused) {
             // Something else, and it is not playing: start nothing by itself.
             // Play goes on with our own track.
             this.stopCountdownTimer();
             this.freezeCountdown();
             this.phase = 'paused';
             this.publish();
-        } else if (next) {
+        } else {
             // Not a track of ours (an old one from Spotify's queue, or
             // something played in Spotify): go to our own next track.
             this.next();
-        } else {
-            // Nothing of ours to go to: let go of the playback.
-            this.run(async () => {
-                this.phase = 'idle';
-                this.current = undefined;
-                this.target = undefined;
-                this.rest = null;
-                this.countdown = NO_COUNTDOWN;
-                this.publish();
-            });
         }
     }
 
@@ -1947,15 +1898,15 @@ export class PlaybackEngine {
         const previous = this.startsFresh ? undefined : this.current;
         this.startsFresh = false;
         this.leftUri = this.current?.track.uri ?? null;
-        this.stoppedOn = null;
         if (direction === 'forward') {
             // The queue may have been rebuilt while the track was being
-            // started, so the entry is found by its track when it is not there
-            // itself.
-            const own = this.upcoming.indexOf(entry);
-            const at = own !== -1 ? own : this.upcoming.findIndex(item => item.track.uri === entry.track.uri);
+            // started, so an entry that is not there itself is known by its
+            // track when that is first. Further on it is the next time round.
+            const at = this.upcoming.indexOf(entry);
             if (at !== -1) {
                 this.upcoming = [...this.upcoming.slice(0, at), ...this.upcoming.slice(at + 1)];
+            } else if (this.upcoming[0]?.track.uri === entry.track.uri) {
+                this.upcoming = this.upcoming.slice(1);
             }
             if (previous) {
                 this.history = [...this.history, previous];
@@ -1970,31 +1921,49 @@ export class PlaybackEngine {
         // The pattern may have changed while the track was being started.
         this.current = { track: entry.track, step: this.plan ? this.plan.stepOf(entry.track, entry.step) : null };
         this.guard = confirmed ? null : { uri: entry.track.uri, until: this.clock.now() + TRACK_CHANGE_GUARD_MS };
-        this.fillFromPlan();
+        this.fillQueue();
     }
 
     private makePlan(tracks = this.source?.tracks ?? NO_TRACKS): TempoPlan {
         return new TempoPlan(tracks, this.config.tempoPattern, this.config.bpmRange, {
             shuffle: this.shuffled && this.options.shuffleWithinTempoStep,
-            restartExhaustedStep: this.options.restartExhaustedTempoStep,
             random: this.random,
         });
     }
 
-    /** Under a tempo pattern the queue is kept a round ahead. */
-    private fillFromPlan(playingUri?: string): void {
+    /**
+     * There is always a next track, and one after it for a second press. Under
+     * a tempo pattern the queue is kept a round ahead; under one tempo the list
+     * starts over. `on` is the track that is on, or on its way.
+     */
+    private fillQueue(on = this.current): void {
         const plan = this.plan;
-        if (!plan) {
-            return;
-        }
-        const ahead = Math.max(2, plan.stepCount);
-        while (this.upcoming.length < ahead) {
-            const before = this.upcoming[this.upcoming.length - 1]?.track.uri ?? playingUri ?? this.current?.track.uri;
-            const entry = plan.take(before);
+        const ahead = Math.max(2, plan?.stepCount ?? 0);
+        while (plan && this.upcoming.length < ahead) {
+            const before = this.upcoming[this.upcoming.length - 1] ?? on;
+            const entry = plan.take(before?.track.uri);
             if (!entry) {
-                return;
+                break;
             }
             this.upcoming.push(entry);
+        }
+        if (this.upcoming.length >= 2) {
+            return;
+        }
+        if (!plan && this.config.tempoMode === 'single' && this.listed.length > 0) {
+            // Tempos may have been corrected since the last time round. What
+            // still comes from that round stays in the list.
+            const fitting = filterByTempo(this.order, this.selectionTempo, this.config.bpmRange);
+            if (fitting.length > 0) {
+                const before = new Set(this.listed.map(({ id }) => id));
+                const inUse = new Set([on, ...this.upcoming].flatMap(entry => (entry && before.has(entry.track.id) ? [entry.track.id] : [])));
+                fitting.forEach(({ id }) => inUse.add(id));
+                this.listed = this.order.filter(({ id }) => inUse.has(id));
+                this.round = fitting;
+            }
+        }
+        while (this.upcoming.length < 2 && this.round.length > 0) {
+            this.upcoming.push(...this.round.map(track => ({ track, step: null })));
         }
     }
 
@@ -2038,7 +2007,8 @@ export class PlaybackEngine {
             this.plan = plan;
             this.upcoming = [];
             this.history = [];
-            this.fillFromPlan(arriving?.track.uri);
+            this.round = this.listed;
+            this.fillQueue(arriving ?? this.current);
         } else {
             this.listed = filterByTempo(this.order, this.selectionTempo, this.config.bpmRange);
             if (this.listed.length === 0) {
@@ -2050,28 +2020,26 @@ export class PlaybackEngine {
                 this.current = { track: current.track, step: null };
             }
             // From the place of the track that is on, also when that track is
-            // not at the new tempo, and then round to it from the top.
+            // not at the new tempo, to the end. Then it goes round from the top.
             const place = new Map(this.order.map((track, index) => [track.uri, index]));
             const on = arriving ?? current;
             const at = (on && place.get(on.track.uri)) ?? -1;
             const isAfter = (track: TrackObject) => (place.get(track.uri) ?? 0) > at;
-            this.upcoming = [...this.listed.filter(isAfter), ...this.listed.filter(track => !isAfter(track))]
+            this.upcoming = this.listed.filter(isAfter)
                 .filter(track => track.uri !== current?.track.uri && track.uri !== arriving?.track.uri)
                 .map(track => ({ track, step: null }));
             this.history = [];
-        }
-        if (this.phase === 'playing' && this.countdown.endsAt === null && this.upcoming.length > 0 && current) {
-            // The queue had run out and the track played on without a
-            // countdown; now there is something to go to again.
-            this.setCountdown(this.estimatePosition(), current.track.duration_ms, true);
-            if (!this.deaf) {
-                this.armCountdownTimer();
-            }
+            this.round = this.listed;
+            this.fillQueue(on);
         }
     }
 
     /** No track matches the filter: what is queued stays, but no longer belongs to a tempo pattern. */
     private keepQueue(): void {
+        if (this.plan) {
+            const kept = [...(this.current ? [this.current] : []), ...this.upcoming].map(({ track }) => track);
+            this.round = kept.filter((track, index) => kept.findIndex(({ id }) => id === track.id) === index);
+        }
         this.plan = null;
         this.upcoming = this.upcoming.map(({ track }) => ({ track, step: null }));
         if (this.current) {
@@ -2134,25 +2102,18 @@ export class PlaybackEngine {
     /**
      * The music goes on: so does the countdown that stood still. Where there
      * is none (a resume that failed and was tried again), a new one starts
-     * from where the track is. Not when the queue has run out and the
-     * timer goes to the next track: the last track then plays on with nothing to skip to. `position` and
-     * `duration` are what Spotify just said, when it was asked.
+     * from where the track is. `position` and `duration` are what Spotify just
+     * said, when it was asked.
      */
     private resumeCountdown(position?: number, duration?: number): void {
         if (this.countdown.remaining !== null) {
             this.unfreezeCountdown();
-        } else if (this.countdown.endsAt === null && this.current
-            && (this.upcoming.length > 0 || !this.movesOn())) {
+        } else if (this.countdown.endsAt === null && this.current) {
             this.setCountdown(
                 position ?? this.estimatePosition(),
                 duration || this.current.track.duration_ms,
                 true,
             );
-            if (this.upcoming.length === 0 && this.countdown.capped) {
-                // At its outro with nothing to go on to: a countdown would
-                // only pause it again at once. It plays on.
-                this.countdown = NO_COUNTDOWN;
-            }
         }
     }
 
@@ -2251,11 +2212,9 @@ export class PlaybackEngine {
             targetTrack: this.target?.track,
             queue: this.upcoming.map(entry => entry.track),
             nextTrack: following?.track,
-            // Next starts the track that waits for the rest to end, also the last one.
+            // Next starts the track that waits for the rest to end.
             // After a track that could not be played it goes to the one after that.
-            canSkipNext: passedOver && following === undefined
-                ? this.plan !== null
-                : this.upcoming.length > 0 || (this.rest?.cued ?? false),
+            canSkipNext: this.upcoming.length > 0,
             canSkipPrevious: this.history.length > 0,
             countdown: {
                 endsAt: this.countdown.endsAt,

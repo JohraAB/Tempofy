@@ -18,7 +18,7 @@ const ONE_LINE = 289;
 /** The time left of this part or of this rest: the number a teacher looks for from across the room. */
 export const TimeLeft = ({ status, margins }: { status: NowPlayingStatus; /** What the window has beside it, in points. */ margins: number }) => {
     const {
-        countdownEndsWith, restStartsTrack, extendRest, cancelAutoResume, nextTrack, restPattern,
+        countdownEndsWith, restStartsTrack, extendRest, cancelAutoResume, restPattern,
     } = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { timerMode, autoSkipTime } = useContext(SettingsContext);
@@ -33,8 +33,7 @@ export const TimeLeft = ({ status, margins }: { status: NowPlayingStatus; /** Wh
         return null;
     }
 
-    // No countdown: the last track plays on with nothing after it, or the
-    // music is not Tempofy's.
+    // No countdown: the music is not Tempofy's.
     const running = timeLeft !== null && countdownEndsWith !== null && countdownEndsWith !== 'repeat';
     if (!running && status === 'playing') {
         return (
@@ -43,7 +42,7 @@ export const TimeLeft = ({ status, margins }: { status: NowPlayingStatus; /** Wh
             </AppText>
         );
     }
-    // Paused after the last track, or with music of Spotify's own.
+    // Paused with music of Spotify's own.
     if (!running && status === 'paused') return null;
 
     // All of them fit on one line, also with large text: what is under it must
@@ -52,7 +51,6 @@ export const TimeLeft = ({ status, margins }: { status: NowPlayingStatus; /** Wh
         if (resting) return restStartsTrack ? 'Next track starts in' : 'The music goes on in';
         if (status === 'paused') return 'Timer paused';
         if (status === 'starting') return 'Starting the track';
-        if (countdownEndsWith !== 'restThenSame' && !nextTrack) return 'Last track. Stops in';
         if (countdownEndsWith === 'nextTrack') return 'Next track starts in';
         const { lengths, nextLength } = restPattern;
         const alike = lengths.every(length => length === lengths[0]);

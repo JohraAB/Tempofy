@@ -106,7 +106,7 @@ describe('NowPlayingContext', () => {
 
         expect(player.calls[0]).toBe('play a');
         expect(result.current.queue.currentTrack).toBe(a);
-        expect(result.current.queue.queue).toEqual([b]);
+        expect(result.current.queue.queue).toEqual([b, a, b]);
         expect(result.current.queue.canSkipNext).toBe(true);
         expect(result.current.now.nextTrack).toBe(b);
         expect(result.current.time.timeLeft).toBe(30000);
@@ -143,7 +143,7 @@ describe('NowPlayingContext', () => {
             result.current.now.setSelectedTempo(150);
         });
 
-        expect(result.current.queue.queue).toEqual([fast]);
+        expect(result.current.queue.queue).toEqual([fast, fast]);
         expect(result.current.now.selection).toMatchObject({ sourceId: 'playlist-1', tempo: 150, listed: [fast] });
     });
 
@@ -216,12 +216,12 @@ describe('NowPlayingContext', () => {
         });
         // No track is at 120, so what was queued stays.
         expect(result.current.now.selection.listed).toEqual([]);
-        expect(result.current.queue.queue).toEqual([unknown[1]]);
+        expect(result.current.queue.queue).toEqual([unknown[1], ...unknown]);
 
         await update({ tempos: { x: { tempo: 80 }, y: { tempo: 90 }, z: { tempo: 121 } } as never });
 
         expect(result.current.now.selection.tracks.map(({ tempo }) => tempo)).toEqual([80, 90, 121]);
-        expect(result.current.queue.queue.map(({ id }) => id)).toEqual(['z']);
+        expect(result.current.queue.queue.map(({ id }) => id)).toEqual(['z', 'z']);
     });
 
     it('resets the engine when the session ends', async () => {
