@@ -2975,12 +2975,38 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
         });
 
         it.each([['one left in its queue', 1], ['the one before', 3]])('stops after the last track, when Spotify is on %s', async (_what, other) => {
-            const { advance, player, settleCue, snapshot } = await back(4, short[other].uri, reportFirst);
+            const { engine, advance, player, report, settleCue, snapshot } = await back(4, short[other].uri, reportFirst);
             expect(player.state.isPaused).toBe(true);
+            // Spotify tells about that pause, on the track it had gone on to.
+            report();
             await advance(60000);
             await settleCue();
             expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: short[4] });
             expect(player.state.isPaused).toBe(true);
+            // Play is for our own track, and not for what Spotify is on.
+            engine.togglePlayPause();
+            await settleCue();
+            expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[4] });
+            expect(player.state).toMatchObject({ uri: short[4].uri, isPaused: false });
+        });
+
+        it('names the track that follows, and Stay paused and Play lead to it', async () => {
+            const { engine, advance, player, report, settleCue, snapshot } = await back(2, short[1].uri, reportFirst);
+            expect(snapshot()).toMatchObject({ currentTrack: short[3], rest: { startsTrack: true } });
+            report();
+            engine.holdRest();
+            await advance(20000);
+            expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: short[3] });
+            engine.togglePlayPause();
+            await settleCue();
+            expect(player.state).toMatchObject({ uri: short[3].uri, isPaused: false });
+        });
+
+        it('has the track after it ready in the queue of Spotify', async () => {
+            const { advance, player, settleCue } = await back(2, short[1].uri, reportFirst);
+            await advance(5000);
+            await settleCue();
+            expect(player.queued[player.queued.length - 1]).toBe(short[4].uri);
         });
 
         it('takes the next rest of the pattern at the end of the part after it', async () => {
@@ -3018,6 +3044,12 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
     it('lets go of music that was picked in Spotify after the last track', async () => {
         const { player, snapshot } = await back(4, 'spotify:track:other', true);
         expect(snapshot().phase).toBe('idle');
+        expect(player.state.isPaused).toBe(false);
+    });
+
+    it('does not rest with the timer off', async () => {
+        const { player, snapshot } = await back(2, short[1].uri, true, { timerMode: 'off' });
+        expect(snapshot()).toMatchObject({ phase: 'playing', rest: null });
         expect(player.state.isPaused).toBe(false);
     });
 
