@@ -152,7 +152,7 @@ export const NowPlayingContextProvider = (props: Props) => {
     }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern]);
 
     // One engine for the life of the app, with its two display tickers.
-    const [{ engine, taps, countdownTicker, restTicker }] = useState(() => {
+    const [{ engine, taps, nextTaps, countdownTicker, restTicker }] = useState(() => {
         const created = new PlaybackEngine({
             player: remote,
             clock: systemClock,
@@ -162,6 +162,8 @@ export const NowPlayingContextProvider = (props: Props) => {
         return {
             engine: created,
             taps: new TapGuard(created.subscribe, () => created.getSnapshot().phase === 'resting', systemClock),
+            // Next is only another button around a rest in which the next track waits.
+            nextTaps: new TapGuard(created.subscribe, () => created.getSnapshot().rest?.startsTrack ?? false, systemClock),
             countdownTicker: new DeadlineTicker(created.subscribe, () => created.getSnapshot().countdown, systemClock),
             restTicker: new DeadlineTicker(
                 created.subscribe,
@@ -224,9 +226,14 @@ export const NowPlayingContextProvider = (props: Props) => {
             const { targetTrack, currentTrack } = engine.getSnapshot();
             setTempoChosenDuring((targetTrack ?? currentTrack)?.uri ?? null);
         };
+        const acted = () => {
+            taps.act();
+            nextTaps.act();
+        };
         return {
             skipToNext: () => {
-                if (!taps.accept()) return;
+                if (!nextTaps.accept()) return;
+                taps.act();
                 // A tempo pressed just before counts. When it leaves nothing to go
                 // to, Next still goes to the track that it promised.
                 const promised = engine.getSnapshot().nextTrack;
@@ -234,11 +241,13 @@ export const NowPlayingContextProvider = (props: Props) => {
                 engine.next(promised);
             },
             skipToPrevious: () => {
-                taps.act();
+                acted();
                 engine.previous();
             },
             togglePlayPause: () => {
-                if (taps.accept()) engine.togglePlayPause();
+                if (!taps.accept()) return;
+                nextTaps.act();
+                engine.togglePlayPause();
             },
             selectTrack: (
                 track: TrackObject,
@@ -248,12 +257,12 @@ export const NowPlayingContextProvider = (props: Props) => {
                 listed?: readonly TrackObject[],
                 step?: number | null,
             ) => {
-                taps.act();
+                acted();
                 engine.selectTrack(track, source, upcoming, tempo, listed, step);
             },
             getPosition: () => engine.getPosition(),
             playShuffled: (source: TrackSource, tempo: number | null) => {
-                taps.act();
+                acted();
                 engine.playShuffled(source, tempo);
             },
             chooseTempo: (tempo: number | null, source: TrackSource) => {
@@ -265,16 +274,18 @@ export const NowPlayingContextProvider = (props: Props) => {
                 engine.setTempo(tempo);
             },
             cancelAutoResume: () => {
-                taps.act();
+                acted();
                 engine.holdRest();
             },
             skipRest: () => {
-                if (taps.accept()) engine.skipRest();
+                if (!taps.accept()) return;
+                nextTaps.act();
+                engine.skipRest();
             },
             extendRest: (ms: number) => engine.extendRest(ms),
             retry: () => engine.retry(),
         };
-    }, [engine, taps]);
+    }, [engine, taps, nextTaps]);
 
     const value = useMemo<NowPlayingContextValue>(() => ({
         ...commands,

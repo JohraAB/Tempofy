@@ -68,8 +68,8 @@ const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void 
     const hearsAnother = nowPlaying.status === 'playing' && nowPlaying.uri !== track.uri;
 
     const hint = () => {
-        if (hearsAnother) return `You hear another track now: ${nowPlaying.title}`;
         if (changed && !savable) return `Tempos from ${MIN_TEMPO} to ${MAX_TEMPO} BPM can be saved`;
+        if (hearsAnother) return `You hear another track now: ${nowPlaying.title}`;
         if (taps > 1) return `${taps} taps. Keep going, or save.`;
         return 'Tap the circle in time with the music';
     };

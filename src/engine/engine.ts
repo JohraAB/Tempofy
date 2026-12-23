@@ -516,7 +516,8 @@ export class PlaybackEngine {
     /**
      * The tracks as they are known now, when saved tempos came or changed
      * after playback began. The queue stays as it is. Only when no track was
-     * at the tempo is it built again, as one may be now.
+     * at the tempo is it built again, as one may be now; and not when that is
+     * only the track that is on, which would leave nothing to go on to.
      */
     updateTracks(update: (tracks: readonly TrackObject[]) => readonly TrackObject[]): void {
         const source = this.source;
@@ -526,7 +527,13 @@ export class PlaybackEngine {
         }
         this.source = { ...source, tracks };
         if (this.listed.length === 0) {
+            const queued = this.upcoming;
             this.rebuildQueue();
+            if (this.upcoming.length === 0 && queued.length > 0) {
+                this.listed = [];
+                this.upcoming = queued;
+                this.keepQueue();
+            }
         }
         this.publish();
         this.seedSoon();

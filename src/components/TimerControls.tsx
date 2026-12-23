@@ -28,9 +28,9 @@ const AFTER_REST: SegmentOption<AfterRest>[] = [
 export const TIMER_OFF = 'Plays the track to the end, then stops.';
 
 /** What the timer does, in one sentence. The line break keeps it still while the times change. */
-const timerSentence = (mode: TimerMode, afterRest: AfterRest, playTime: number, rests: readonly number[], next: boolean): string => {
+const timerSentence = (mode: TimerMode, afterRest: AfterRest, playTime: number, rests: readonly number[]): string => {
     if (mode === 'off') return TIMER_OFF;
-    const plays = `${next ? 'Next round: plays' : 'Plays'} ${formatSeconds(playTime)},`;
+    const plays = `Plays ${formatSeconds(playTime)},`;
     if (mode === 'skip') return `${plays}\nthen the next track.`;
     return `${plays} rests ${formatRests(rests)},\nthen ${afterRest === 'nextTrack' ? 'the next track' : 'the same track goes on'}.`;
 };
@@ -55,14 +55,19 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
     if (changed && (!running || changed.resting !== isAutoPausing)) {
         setChanged(null);
     }
-    useAnnouncement(changed ? 'From the next round' : '');
+    // Beside the heading, so that the button under the finger does not move.
+    const note = changed ? 'From the next round' : '';
+    useAnnouncement(note);
     const fromNextRound = () => {
         if (running) setChanged({ resting: isAutoPausing });
     };
 
     return (
         <View>
-            <AppText variant="label" color="textMuted" heading>Timer</AppText>
+            <View style={styles.heading}>
+                <AppText variant="label" color="textMuted" heading>Timer</AppText>
+                <AppText variant="label" color="link" align="right" numberOfLines={1} accessibilityLiveRegion="polite" style={styles.grow}>{note}</AppText>
+            </View>
             <SegmentedControl
                 label="Timer"
                 options={MODES}
@@ -76,7 +81,7 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
                 onCard
                 style={styles.modes}
             />
-            <AppText variant="body" style={[styles.sentence, timerMode === 'off' && styles.alone]}>{timerSentence(timerMode, afterRest, autoSkipTime, restPattern, changed !== null)}</AppText>
+            <AppText variant="body" style={[styles.sentence, timerMode === 'off' && styles.alone]}>{timerSentence(timerMode, afterRest, autoSkipTime, restPattern)}</AppText>
             {children}
             {timerMode !== 'off' && (
                 <>
@@ -180,6 +185,7 @@ const styles = StyleSheet.create({
     // Beside each other, or under each other with large text.
     after: { alignItems: 'center', columnGap: spacing.md, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: spacing.xs },
     afterChoice: { flexGrow: 1, maxWidth: 320, minWidth: 196 },
+    heading: { columnGap: spacing.md, flexDirection: 'row' },
     modes: { marginTop: spacing.xs },
     alone: { marginBottom: spacing.sm },
     sentence: { marginTop: spacing.sm },

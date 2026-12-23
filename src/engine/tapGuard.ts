@@ -4,8 +4,8 @@ import { Clock } from './clock';
 export const TAP_GUARD_MS = 700;
 
 /**
- * When a rest starts or ends by itself, the big button turns from "pause" into
- * "start now" or back. A tap that was meant for the button before is dropped.
+ * When a rest starts or ends by itself, a button can turn into another one: the
+ * big one from "pause" into "start now" or back. A tap that was meant for the button before is dropped.
  * Not after a tap of the user: that change is no surprise.
  */
 export class TapGuard {
@@ -14,9 +14,9 @@ export class TapGuard {
     private acted = false;
     private until = -Infinity;
 
-    constructor(subscribe: (listener: () => void) => () => void, isResting: () => boolean, private readonly clock: Clock) {
+    constructor(subscribe: (listener: () => void) => () => void, isOther: () => boolean, private readonly clock: Clock) {
         subscribe(() => {
-            const resting = isResting();
+            const resting = isOther();
             if (resting === this.resting) return;
             this.resting = resting;
             // A rest only ever starts by itself.

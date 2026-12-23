@@ -111,7 +111,7 @@ export const PlayerScreen = ({ navigation }: any) => {
     // Nothing follows a track that Spotify plays by itself.
     const showNext = nextTrack !== undefined && track !== undefined && !waiting;
     // With the timer off the music stops after this track.
-    const nextCaption = timerMode === 'off' ? 'Plays when you press Next' : tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
+    const nextCaption = timerMode === 'off' && !disconnected ? 'Plays when you press Next' : tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
         ? `Next up, tempo ${tempo.nextStep + 1}: ${tempo.next} to ${tempo.next + bpmRange}`
         : 'Next up';
 
@@ -155,7 +155,7 @@ export const PlayerScreen = ({ navigation }: any) => {
                 </View>
             </View>
 
-            {timeFirst && !disconnected && <TimeLeft status={status} />}
+            {timeFirst && !disconnected && <TimeLeft status={status} margins={48} />}
 
             <View style={styles.section}>
                 <TrackPosition duration={duration} stopped={disconnected} waiting={waiting} />
@@ -181,7 +181,7 @@ export const PlayerScreen = ({ navigation }: any) => {
                     </>
                 ) : (
                     <TimerControls onEditRests={editRests} nextRest={restPattern.nextIndex}>
-                        {!timeFirst && <TimeLeft status={status} />}
+                        {!timeFirst && <TimeLeft status={status} margins={80} />}
                     </TimerControls>
                 )}
             </Card>

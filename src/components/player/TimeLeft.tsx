@@ -6,19 +6,25 @@ import { REST_PATTERN_LIMITS } from '../../engine/patterns';
 import { formatClock, formatSeconds } from '../../helpers/format';
 import { ColorName, spacing } from '../../theme';
 import { PauseProgressBar } from '../PauseProgressBar';
-import { AppText, Button, Reserved } from '../ui';
+import { AppText, Button, Reserved, useFits } from '../ui';
 import { NowPlayingStatus } from './useNowPlayingView';
 
 /** How much "+15 s" adds to a rest, in ms. */
 const MORE_REST = 15000;
 
+/** The widest time with the buttons beside it, in points at normal text size. */
+const ONE_LINE = 289;
+
 /** The time left of this part or of this rest: the number a teacher looks for from across the room. */
-export const TimeLeft = ({ status }: { status: NowPlayingStatus }) => {
+export const TimeLeft = ({ status, margins }: { status: NowPlayingStatus; /** What the window has beside it, in points. */ margins: number }) => {
     const {
         countdownEndsWith, restStartsTrack, extendRest, cancelAutoResume, nextTrack, restPattern,
     } = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { timerMode, autoSkipTime } = useContext(SettingsContext);
+
+    // Decided here and not by wrapping: some digits are wider than others.
+    const oneLine = useFits(ONE_LINE, margins);
 
     const resting = status === 'resting';
 
@@ -59,10 +65,10 @@ export const TimeLeft = ({ status }: { status: NowPlayingStatus }) => {
     return (
         <View style={styles.container}>
             <AppText variant="secondary" color="textMuted" accessible={false} accessibilityElementsHidden importantForAccessibility="no">{label()}</AppText>
-            <View style={styles.row}>
+            <View style={oneLine ? styles.row : undefined}>
                 {/* Until there is a countdown: what it is going to start from. */}
                 <Clock label={label()} value={formatClock(left)} color={color} />
-                <Reserved shown={resting} style={styles.buttons}>
+                <Reserved shown={resting} style={[styles.buttons, !oneLine && styles.under]}>
                     <Button
                         title="Stay paused"
                         variant="quiet"
@@ -89,18 +95,18 @@ export const TimeLeft = ({ status }: { status: NowPlayingStatus }) => {
 };
 
 const Clock = ({ label, value, color }: { label: string; value: string; color: ColorName }) => (
-    <View accessible accessibilityRole="timer" accessibilityLabel={`${label} ${value}`} style={styles.clock}>
+    <View accessible accessibilityRole="timer" accessibilityLabel={`${label} ${value}`}>
         <AppText variant="timeLeft" color={color} maxFontSizeMultiplier={1.3}>{value}</AppText>
     </View>
 );
 
 const styles = StyleSheet.create({
     container: { marginTop: spacing.sm },
-    row: { alignItems: 'flex-end', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+    row: { alignItems: 'flex-end', columnGap: spacing.sm, flexDirection: 'row', justifyContent: 'space-between' },
     buttons: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row' },
-    clock: { flexGrow: 1, flexShrink: 1 },
+    under: { flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: spacing.xs },
     bar: { marginTop: spacing.xs },
     stay: { paddingHorizontal: 0 },
-    more: { paddingHorizontal: spacing.lg },
+    more: { paddingHorizontal: spacing.md },
     note: { marginTop: spacing.md },
 });

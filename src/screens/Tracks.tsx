@@ -15,6 +15,7 @@ import {
     ScreenHeader,
     SectionHeading,
     SkeletonRow,
+    useFits,
 } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
@@ -73,6 +74,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
     });
     const { shown: tempo, pending, cancel, choose, flush } = stepper;
 
+    // Both buttons on one line, in points at normal text size.
+    const longNames = useFits(326, 2 * spacing.lg);
+
     const rows = useMemo<Row[]>(() => {
         if (pattern) {
             return planOrder(tracks, tempoPattern, bpmRange);
@@ -93,11 +97,10 @@ export const TrackScreen = ({ route, navigation }: any) => {
         return [...listed, ...[...missing.values()].map(track => ({ track, step: null }))];
     }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
 
-    // The list as it was loaded has the slowest first; the engine's has been shuffled.
-    const sorted = useMemo(() => {
-        const places = new Map(tracks.map((track, index) => [track.id, index]));
-        return rows.every(({ track }, index) => index === 0 || places.get(rows[index - 1].track.id)! < places.get(track.id)!);
-    }, [rows, tracks]);
+    // Not after a correction: the row stays where it was.
+    const sorted = useMemo(() => rows.every(({ track }, index) => (
+        index === 0 || (rows[index - 1].track.tempo ?? 0) <= (track.tempo ?? 0)
+    )), [rows]);
 
     const data = useMemo<(Row | typeof ACTIONS)[]>(() => [ACTIONS, ...rows], [rows]);
 
@@ -239,19 +242,21 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const standing = nowPlaying.status === 'paused' || nowPlaying.status === 'resting';
 
     const countText = () => {
+        const shuffled = own && selection.shuffled;
         if (pattern) {
-            const shuffled = own && selection.shuffled && nowPlaying.track !== undefined;
-            return `${rows.length} of ${total}, ${shuffled ? 'shuffled' : 'in pattern order'}`;
+            return `${rows.length} of ${total}, ${shuffled && nowPlaying.track !== undefined ? 'shuffled' : 'in pattern order'}`;
         }
         const count = tempo === null ? total : `${rows.length} of ${total}`;
         if (connectionLost && tempo !== null) return `${count} · ${tempo} to ${tempo + bpmRange} BPM`;
-        return rows.length > 1 ? `${count}, ${sorted ? 'slowest first' : 'shuffled'}` : count;
+        const order = rows.length < 2 ? null : sorted ? 'slowest first' : shuffled ? 'shuffled' : null;
+        return order ? `${count}, ${order}` : count;
     };
 
     const showsAny = !connectionLost && !pattern && tempo !== null && !none;
     // Once something is on, both of them take its place.
     const actions = (
         <View
+            testID="list-actions"
             onLayout={({ nativeEvent }) => {
                 actionsHeightRef.current = nativeEvent.layout.height;
             }}
@@ -263,8 +268,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
             </View>
             {!connectionLost && !none && (
                 <View style={styles.buttons}>
-                    <Button title={active ? 'Play from top' : 'Play'} icon="play" size="compact" onPress={onPlay} accessibilityLabel="Play from the top" />
-                    <Button title={active ? 'Shuffle and restart' : 'Shuffle'} icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} />
+                    <Button title={!active ? 'Play' : longNames ? 'Play from top' : 'From top'} icon="play" size="compact" onPress={onPlay} accessibilityLabel="Play from top" />
+                    <Button title={!active ? 'Shuffle' : longNames ? 'Shuffle and restart' : 'Reshuffle'} icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} />
                 </View>
             )}
         </View>

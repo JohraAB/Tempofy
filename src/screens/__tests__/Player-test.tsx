@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { AppState } from 'react-native';
+import { AppState, StyleSheet } from 'react-native';
 import { act, screen, userEvent } from '@testing-library/react-native';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
@@ -163,6 +163,38 @@ describe('the player', () => {
         expect(now.phase).toBe('paused');
     });
 
+    it.each([[390, 1], [375, 1], [360, 1], [390, 1.12], [390, 1.6]])('keeps the room of the buttons of a rest, in the same place, while it plays (%s wide, text %s)', async (width, fontScale) => {
+        const { advance, settle } = await player({ fontScale });
+        setWindow({ width, fontScale });
+        await play();
+        const row = (hidden: boolean) => {
+            const more = screen.getByRole('button', { name: 'Rest 15 seconds longer', includeHiddenElements: hidden });
+            const group = more.parent!;
+            return { inside: StyleSheet.flatten(group.props.style), around: StyleSheet.flatten(group.parent!.props.style) };
+        };
+        expect(screen.queryByRole('button', { name: 'Rest 15 seconds longer' })).toBeNull();
+        const playing = row(true);
+        // Never by wrapping: the width of the digits must not decide.
+        expect(playing.around?.flexWrap).toBeUndefined();
+        await advance(60000);
+        await settle();
+        const resting = row(false);
+        expect({ ...resting.inside, opacity: undefined }).toEqual({ ...playing.inside, opacity: undefined });
+        expect(resting.around).toEqual(playing.around);
+    });
+
+    it('takes Next at once in a rest after which the same track goes on', async () => {
+        const { advance, settle } = await player({ settings: { afterRest: 'sameTrack' } });
+        await play();
+        await advance(60000);
+        await settle();
+        expect(now.phase).toBe('resting');
+        await press('Next track');
+        await advance(100);
+        expect(screen.getByText('Track b')).toBeTruthy();
+        expect(now.phase).toBe('playing');
+    });
+
     it('says that a new time is for the next round, until that starts', async () => {
         const { advance, settle } = await player();
         await play();
@@ -170,14 +202,16 @@ describe('the player', () => {
         await press('Rest 5 seconds more');
         expect(screen.getByText('Plays 60 s, rests 25 s,\nthen the next track.')).toBeTruthy();
         await press('Play 5 seconds more');
-        expect(screen.getByText('Next round: plays 65 s, rests 25 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('Plays 65 s, rests 25 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('From the next round')).toBeTruthy();
         expect(now.countdownTotal).toBe(60000);
         await advance(60000);
         await settle();
-        expect(screen.getByText('Plays 65 s, rests 25 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.queryByText('From the next round')).toBeNull();
         await press('Rest 5 seconds more');
         expect(now.pauseTotal).toBe(25000);
-        expect(screen.getByText('Next round: plays 65 s, rests 30 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('Plays 65 s, rests 30 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('From the next round')).toBeTruthy();
     });
 
     it('goes to the next track without a rest with Auto-skip', async () => {
@@ -202,11 +236,12 @@ describe('the player', () => {
         await settle();
         const choose = (name: string) => userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name }));
         await choose('Same track');
-        expect(screen.getByText('Next round: plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
+        expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
+        expect(screen.getByText('From the next round')).toBeTruthy();
         // This one still leads to the track that waits.
         expect(screen.getByLabelText(/^Next track starts in 0:/)).toBeTruthy();
         await choose('Auto-skip');
-        expect(screen.getByText('Next round: plays 60 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('Plays 60 s,\nthen the next track.')).toBeTruthy();
     });
 
     it('does not promise a next track with the timer off', async () => {

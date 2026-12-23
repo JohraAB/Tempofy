@@ -9,8 +9,11 @@ import { useTempoStepper } from '../../helpers/useTempoStepper';
 import { spacing } from '../../theme';
 import { StepButton } from '../StepButton';
 import { TempoBars } from '../TempoBars';
-import { AppText, Button, Icon, Reserved, useLargeText } from '../ui';
+import { AppText, Button, Icon, Reserved, useFits } from '../ui';
 import { NowPlayingView } from './useNowPlayingView';
+
+/** The longest captions beside each other, in points at normal text size. */
+const ONE_LINE = 280;
 
 export interface TempoPanelProps {
     view: NowPlayingView;
@@ -34,7 +37,8 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
     const { shown, canLess, canMore } = stepper;
     // Nothing can be asked for before a playlist is played from.
     const hasSource = selection.sourceId !== null;
-    const largeText = useLargeText();
+    // Decided here and not by wrapping: a longer caption would push the buttons down.
+    const oneLine = useFits(ONE_LINE, 48);
     const stopped = view.status === 'disconnected';
     // It has not been heard yet: there is nothing to correct about it.
     const waiting = view.status === 'resting' && restStartsTrack;
@@ -48,7 +52,7 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
 
     // A tempo that was chosen while this track was on leaves it alone. It is
     // said in the captions, so that the buttons under them stay where they are.
-    const later = !none && !pattern && shown !== null && view.uri !== null && (stepper.pending || tempoChosenDuring === view.uri)
+    const later = !none && !pattern && shown !== null && view.uri !== null && view.status !== 'failed' && (stepper.pending || tempoChosenDuring === view.uri)
         && (view.tempo === null || view.tempo < shown || view.tempo > shown + bpmRange);
     const caption = !later ? 'Only play tracks at' : waiting ? 'After the next track' : 'From the next track';
     const whose = waiting ? 'Next track' : later ? 'This one plays on' : 'This track';
@@ -90,11 +94,11 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
 
     return (
         <View>
-            <View style={styles.figures}>
+            <View style={[styles.figures, pattern ? styles.wrap : !oneLine && styles.column]}>
                 {asked()}
                 {view.track && (
                     <View accessible accessibilityLabel={`${whose}: ${view.tempo ? `${view.tempo} BPM` : 'no BPM yet'}`}>
-                        <Figure caption={whose} value={view.tempo ?? '–'} unit="BPM" right={hasSource && !largeText} />
+                        <Figure caption={whose} value={view.tempo ?? '–'} unit="BPM" right={hasSource && oneLine} />
                     </View>
                 )}
             </View>
@@ -155,7 +159,9 @@ const Figure = ({ caption, value, unit, pink = false, right = false }: FigurePro
 );
 
 const styles = StyleSheet.create({
-    figures: { alignItems: 'flex-end', columnGap: spacing.md, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+    figures: { alignItems: 'flex-end', columnGap: spacing.md, flexDirection: 'row', justifyContent: 'space-between' },
+    wrap: { flexWrap: 'wrap' },
+    column: { alignItems: 'flex-start', flexDirection: 'column' },
     asked: { alignItems: 'flex-end', flexDirection: 'row', flexShrink: 1, gap: spacing.md },
     bars: { marginBottom: spacing.xs },
     figure: { flexShrink: 1 },

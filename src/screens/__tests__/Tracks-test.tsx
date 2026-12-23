@@ -4,6 +4,7 @@ import { act, fireEvent, screen, userEvent } from '@testing-library/react-native
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
 import { ScreenOptions, navigation, renderScreen } from '../testing/harness';
+import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { TrackScreen } from '../Tracks';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
@@ -103,7 +104,7 @@ it('plays a row, then the rows under it', async () => {
 it('plays from the top, at the tempo that was just pressed', async () => {
     const { player, advance } = await open();
     await press('2 BPM slower');
-    await press('Play from the top');
+    await press('Play from top');
     await advance(500);
     expect(player.calls).toEqual(['play mid', 'queue mid2']);
 });
@@ -231,6 +232,21 @@ it('says that Play and Shuffle start over once something is on', async () => {
     expect(screen.getByText('Shuffle and restart')).toBeTruthy();
 });
 
+it('names no order when a correction left the list in none', async () => {
+    const { setTempos } = await open();
+    await setTempos({ unknown: { tempo: 170 } } as never);
+    expect(rows()[0]).toBe('unknown');
+    expect(screen.getByText('5 tracks')).toBeTruthy();
+});
+
+it('has shorter names on the buttons where both do not fit on a line', async () => {
+    const { advance } = await open({ fontScale: 1.2 });
+    await press(/^Track slow/);
+    await advance(0);
+    expect(screen.getByText('From top')).toBeTruthy();
+    expect(screen.getByText('Reshuffle')).toBeTruthy();
+});
+
 it('says in which order the tracks are', async () => {
     const order = jest.spyOn(Math, 'random').mockReturnValue(0);
     await open();
@@ -241,19 +257,66 @@ it('says in which order the tracks are', async () => {
     order.mockRestore();
 });
 
-it('goes to the playing track once, when it opens', async () => {
-    const { advance } = await open();
-    const go = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
-    const list = () => screen.getByTestId('tracks');
-    await press(/^Track mid2/);
-    await advance(0);
-    await fireEvent(list(), 'contentSizeChange', 390, 900);
-    expect(go).toHaveBeenCalledTimes(1);
-    // The row of the buttons comes first.
-    expect(go).toHaveBeenCalledWith(expect.objectContaining({ index: 4 }));
-    await fireEvent(list(), 'contentSizeChange', 390, 950);
-    expect(go).toHaveBeenCalledTimes(1);
-    go.mockRestore();
+describe('opened while one of its tracks plays', () => {
+    const go = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+    const goAbout = jest.spyOn(FlatList.prototype, 'scrollToOffset');
+    afterAll(() => {
+        go.mockRestore();
+        goAbout.mockRestore();
+    });
+
+    const openPlaying = async (picked: typeof slow, options?: ScreenOptions) => {
+        go.mockReset();
+        goAbout.mockReset();
+        let show = () => {};
+        const Later = () => {
+            const { selectTrack } = React.useContext(NowPlayingContext);
+            const [shown, setShown] = React.useState(false);
+            show = () => {
+                selectTrack(picked, { id: 'p1', name: 'Thursday spin class', tracks: all }, [], null, [unknown, slow, mid, mid2, fast]);
+                setShown(true);
+            };
+            return shown ? <TrackScreen route={route} navigation={navigation} /> : null;
+        };
+        const ctx = await renderScreen(<Later />, options);
+        await act(async () => show());
+        await ctx.advance(0);
+        const list = () => screen.getByTestId('tracks');
+        const measured = async () => {
+            await fireEvent(screen.getByTestId('list-actions'), 'layout', { nativeEvent: { layout: { height: 96 } } });
+            await fireEvent(list(), 'contentSizeChange', 390, 900);
+        };
+        return { ...ctx, list, measured };
+    };
+
+    it('goes to that track once, under the buttons', async () => {
+        const { measured } = await openPlaying(mid2);
+        await measured();
+        // The row of the buttons comes first.
+        expect(go.mock.calls).toEqual([[{ index: 4, viewOffset: 96, animated: false }]]);
+        await measured();
+        expect(go).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays at the top when it is the first one', async () => {
+        const { measured } = await openPlaying(unknown);
+        await measured();
+        expect(go).not.toHaveBeenCalled();
+    });
+
+    it('goes on in steps when that row is not there yet, until the user moves the list', async () => {
+        const { advance, list, measured } = await openPlaying(fast);
+        go.mockImplementation(() => {
+            list().props.onScrollToIndexFailed?.({ index: 5, averageItemLength: 60, highestMeasuredFrameIndex: 3 });
+        });
+        await measured();
+        expect(goAbout).toHaveBeenCalledWith({ offset: 180, animated: false });
+        await advance(100);
+        expect(go).toHaveBeenCalledTimes(2);
+        await fireEvent(list(), 'scrollBeginDrag');
+        await advance(1000);
+        expect(go).toHaveBeenCalledTimes(2);
+    });
 });
 
 it('leaves the list alone once the user has moved it', async () => {

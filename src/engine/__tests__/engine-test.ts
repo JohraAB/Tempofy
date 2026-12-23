@@ -3603,6 +3603,19 @@ describe('tracks that are known better after the music has started', () => {
         expect(snapshot().nextTrack?.id).toBe('b');
     });
 
+    it('keeps the queue when only the track that plays is at the tempo now', async () => {
+        const { engine, flush, snapshot } = setup();
+        engine.selectTrack(a, all, [c]);
+        await flush();
+        engine.setTempo(180);
+        expect(snapshot().queue).toEqual([c]);
+        engine.updateTracks(tracks => tracks.map(item => (item.id === 'a' ? { ...item, tempo: 182 } : item)));
+        expect(snapshot().queue).toEqual([c]);
+        // Still open for one that is found later.
+        engine.updateTracks(tracks => tracks.map(item => (item.id === 'b' ? { ...item, tempo: 181 } : item)));
+        expect(snapshot().queue.map(({ id }) => id)).toEqual(['b']);
+    });
+
     it('does nothing without a playlist, or when nothing is new', async () => {
         const { engine, flush, snapshot } = setup();
         engine.updateTracks(faster);

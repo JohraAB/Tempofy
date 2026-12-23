@@ -17,6 +17,7 @@ export * from './SkeletonRow';
 export * from './Slider';
 export * from './useAnnouncement';
 export * from './useLargeText';
+export * from './useFits';
 export * from './useLowWindow';
 export * from './Reserved';
 export * from './SortChip';

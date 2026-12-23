@@ -33,7 +33,7 @@ export const TrackListItem = memo(({ item, index, step, playing, paused, onPress
             onLongPress={() => onCorrectBpm(item)}
             actions={[{ name: 'correctBpm', label: 'Correct BPM', onPress: () => onCorrectBpm(item) }]}
             accessibilityLabel={[playing && 'Playing', paused && 'Paused', item.name, subtitle, item.tempo ? `${item.tempo} BPM` : 'no BPM'].filter(Boolean).join(', ')}
-            accessibilityHint="Plays this track. Hold to fix its tempo."
+            accessibilityHint="Plays this track. Hold to correct its BPM."
         />
     );
 });
