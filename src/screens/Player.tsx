@@ -150,8 +150,9 @@ export const PlayerScreen = ({ navigation }: any) => {
                 )}
                 <View accessible style={styles.trackText}>
                     <AppText variant="label" color={state.color}>{state.label}</AppText>
-                    <AppText variant="trackTitle" numberOfLines={2} maxFontSizeMultiplier={1.5}>{title}</AppText>
-                    <AppText variant="line" color="textMuted" numberOfLines={2}>{artist}</AppText>
+                    {/* One line each, whatever their length: the buttons under them must not move with the track. */}
+                    <AppText variant="trackTitle" numberOfLines={1} maxFontSizeMultiplier={1.5}>{title}</AppText>
+                    <AppText variant="line" color="textMuted" numberOfLines={1}>{artist}</AppText>
                 </View>
             </View>
 

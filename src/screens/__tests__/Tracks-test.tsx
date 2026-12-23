@@ -1,15 +1,17 @@
 import React from 'react';
-import { FlatList } from 'react-native';
-import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
+import { FlatList, StyleSheet } from 'react-native';
+import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
-import { ScreenOptions, navigation, renderScreen } from '../testing/harness';
+import { ScreenOptions, navigation, renderScreen, setWindow } from '../testing/harness';
+import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { TrackScreen } from '../Tracks';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), logEvent: jest.fn() }));
 jest.mock('@react-native-firebase/database', () => ({}));
 jest.mock('../../helpers/data', () => ({ getPlaylistTracks: jest.fn() }));
@@ -145,6 +147,7 @@ it('lists and plays by a tempo that is corrected while the playlist plays', asyn
     slow.tempo = 129;
     await setTempos({ slow: { tempo: 129 }, mid2: { tempo: 90 }, other: { tempo: 100 } } as never);
     expect(rows().sort()).toEqual(['mid', 'mid2', 'slow']);
+    await advance(500);
     await press(/^Play from/);
     await advance(0);
     expect(rows().sort()).toEqual(['mid', 'slow']);
@@ -239,12 +242,127 @@ it('names no order when a correction left the list in none', async () => {
     expect(screen.getByText('5 tracks')).toBeTruthy();
 });
 
-it('has shorter names on the buttons where both do not fit on a line', async () => {
-    const { advance } = await open({ fontScale: 1.2 });
+describe('Play and Shuffle', () => {
+    const inList = (name: string) => within(screen.getByTestId('tracks')).queryByRole('button', { name });
+
+    it('are under the list, in reach wherever that is scrolled to', async () => {
+        const { advance } = await open();
+        for (const name of ['Play from top', 'Shuffle']) {
+            expect(button(name)).toBeEnabled();
+            expect(inList(name)).toBeNull();
+        }
+        await press(/^Track slow/);
+        await advance(0);
+        expect(button('Play from top')).toBeEnabled();
+        expect(button('Shuffle and restart')).toBeEnabled();
+        expect(inList('Shuffle and restart')).toBeNull();
+    });
+
+    it.each([[390, 1, 'row'], [375, 1, 'row'], [320, 1, 'column'], [390, 1.6, 'column']])('keep their full names, on as many lines when something starts (%s wide, text %s)', async (width, fontScale, direction) => {
+        const { advance, setSetting } = await open({ fontScale });
+        setWindow({ width, fontScale });
+        await setSetting('bpmRange', 6);
+        const layout = () => StyleSheet.flatten(button('Play from top').parent!.props.style).flexDirection;
+        expect(layout()).toBe(direction);
+        await press(/^Track slow/);
+        await advance(0);
+        expect(screen.getByText('Play from top')).toBeTruthy();
+        expect(screen.getByText('Shuffle and restart')).toBeTruthy();
+        expect(layout()).toBe(direction);
+    });
+
+    it('take no press in the moment they come, where "Any tempo" was pressed', async () => {
+        const { player, advance } = await open();
+        await press(/^Track slow/);
+        await press('10 BPM faster');
+        await advance(500);
+        expect(screen.queryByRole('button', { name: 'Shuffle and restart' })).toBeNull();
+        const before = player.callsOf('play').length;
+        await press(/^Any tempo, all/);
+        await press('Shuffle and restart');
+        await press('Play from top');
+        await advance(499);
+        expect(player.callsOf('play')).toHaveLength(before);
+        await advance(1);
+        await press('Shuffle and restart');
+        await advance(0);
+        expect(player.callsOf('play')).toHaveLength(before + 1);
+    });
+
+    it('take no press in the moment the mini-player moves them up', async () => {
+        const { player, advance } = await open();
+        await press('Play from top');
+        await press('Shuffle and restart');
+        await advance(0);
+        expect(player.callsOf('play')).toHaveLength(1);
+    });
+
+    it('take no press in the moment "Try again" above the mini-player comes or goes', async () => {
+        const { player, advance } = await renderScreen(<><TrackScreen route={route} navigation={navigation} /><NowPlayingBar /></>);
+        await press(/^Track slow/);
+        await advance(500);
+        player.fail('playUri', new Error('No'));
+        await press('Play from top');
+        await advance(0);
+        expect(screen.getByText('Try again')).toBeTruthy();
+        const plays = () => player.callsOf('play').length;
+        const before = plays();
+        await press('Shuffle and restart');
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Try again'));
+        expect(plays()).toBe(before);
+        await advance(500);
+        player.succeed('playUri');
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Try again'));
+        expect(screen.queryByText('Try again')).toBeNull();
+        await press('Shuffle and restart');
+        await advance(0);
+        expect(plays()).toBe(before + 1);
+    });
+
+    it('stay, but do nothing, while the slider is where no track is', async () => {
+        const { advance } = await open();
+        await press('10 BPM faster');
+        // Not settled yet.
+        expect(button('Shuffle')).toBeDisabled();
+        expect(button('Play from top')).toBeDisabled();
+        await advance(500);
+        expect(screen.queryByRole('button', { name: 'Shuffle' })).toBeNull();
+    });
+
+    it('make room for what to do when no track has the tempo', async () => {
+        await open({ settings: { tempoMode: 'pattern', tempoPattern: [70, 80] } });
+        expect(screen.queryByRole('button', { name: 'Shuffle' })).toBeNull();
+        expect(button('Edit the pattern')).toBeTruthy();
+    });
+});
+
+it('says so when a new tempo shuffled the list after a pick', async () => {
+    const order = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const { advance, setSetting } = await open();
     await press(/^Track slow/);
     await advance(0);
-    expect(screen.getByText('From top')).toBeTruthy();
-    expect(screen.getByText('Reshuffle')).toBeTruthy();
+    expect(screen.getByText('5 tracks, slowest first')).toBeTruthy();
+    await setSetting('tempoMode', 'pattern');
+    await setSetting('tempoMode', 'single');
+    expect(rows()).not.toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
+    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
+    order.mockRestore();
+});
+
+it('still says that the tracks are shuffled after Play and after a pick', async () => {
+    const order = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const { advance } = await open();
+    await press('Shuffle');
+    const shuffled = rows();
+    await advance(500);
+    await press('Play from top');
+    await advance(0);
+    expect(rows()).toEqual(shuffled);
+    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
+    await press(/^(Track|Playing\W+Track) mid2/);
+    await advance(0);
+    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
+    order.mockRestore();
 });
 
 it('says in which order the tracks are', async () => {
@@ -283,17 +401,17 @@ describe('opened while one of its tracks plays', () => {
         await ctx.advance(0);
         const list = () => screen.getByTestId('tracks');
         const measured = async () => {
-            await fireEvent(screen.getByTestId('list-actions'), 'layout', { nativeEvent: { layout: { height: 96 } } });
+            await fireEvent(screen.getByTestId('list-count'), 'layout', { nativeEvent: { layout: { height: 44 } } });
             await fireEvent(list(), 'contentSizeChange', 390, 900);
         };
         return { ...ctx, list, measured };
     };
 
-    it('goes to that track once, under the buttons', async () => {
+    it('goes to that track once, under the count', async () => {
         const { measured } = await openPlaying(mid2);
         await measured();
-        // The row of the buttons comes first.
-        expect(go.mock.calls).toEqual([[{ index: 4, viewOffset: 96, animated: false }]]);
+        // The row with the count comes first.
+        expect(go.mock.calls).toEqual([[{ index: 4, viewOffset: 44, animated: false }]]);
         await measured();
         expect(go).toHaveBeenCalledTimes(1);
     });
@@ -357,7 +475,7 @@ describe('the timer', () => {
     it('shows a pattern of rests, to be changed on its own screen', async () => {
         await open({ settings: { restPattern: [20000, 20000, 60000] } });
         expect(screen.queryByRole('button', { name: 'Rest 5 seconds less' })).toBeNull();
-        expect(screen.getByText('Plays 60 s, rests 20, 20, 60 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('Plays 60 s, rests 20, 20, 60 s in turn,\nthen the next track.')).toBeTruthy();
         await press('Rest pattern, 20, 20, 60 s');
         expect(navigation.navigate).toHaveBeenCalledWith('RestPattern');
     });
@@ -373,8 +491,49 @@ it('offers to reconnect in place of the controls when Spotify is lost', async ()
     // It is not playing, so no row says so.
     expect(screen.queryByRole('button', { name: /^Playing/ })).toBeNull();
     expect(screen.queryByText('Timer')).toBeNull();
+    expect(screen.getByText(/^Playback has stopped/)).toBeTruthy();
+    // Outside the list, so that scrolling does not take it away.
+    expect(within(screen.getByTestId('tracks')).queryByText('Reconnect')).toBeNull();
+    expect(screen.getByTestId('tracks').props.stickyHeaderIndices).toEqual([0]);
+    expect(screen.queryByRole('button', { name: 'Play from top' })).toBeNull();
     player.succeed('playUri');
     await press('Reconnect');
     await advance(0);
     expect(screen.getByText('Timer')).toBeTruthy();
+    // The controls come first again.
+    expect(screen.getByTestId('tracks').props.stickyHeaderIndices).toEqual([1]);
+});
+
+it.each([[1, 844, 1], [1.6, 844, 0], [1, 390, 0]])('offers to reconnect also when the tracks cannot be loaded, in few words where there is little room (text %s, %s high)', async (fontScale, height, messages) => {
+    mockedGet.mockRejectedValue(new Error('Network request failed'));
+    let start = () => {};
+    const WithPlayer = () => {
+        const { selectTrack } = React.useContext(NowPlayingContext);
+        start = () => selectTrack(mid, { id: 'p2', name: 'Other', tracks: all }, []);
+        return <TrackScreen route={route} navigation={navigation} />;
+    };
+    const { player, advance, setApp } = await renderScreen(<WithPlayer />, { fontScale });
+    player.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+    setWindow({ fontScale, height });
+    await act(async () => start());
+    await advance(0);
+    await setApp({ remoteConnected: false });
+    expect(screen.getByText("Couldn't load the tracks")).toBeTruthy();
+    expect(button('Reconnect')).toBeTruthy();
+    expect(screen.queryAllByText(/^Playback has stopped/)).toHaveLength(messages);
+});
+
+it('has Reconnect beside the text on a phone on its side, also with large text', async () => {
+    const { player, advance, setApp, setSetting } = await open({ fontScale: 1.6 });
+    player.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+    await press(/^Track mid,/);
+    await advance(0);
+    await setApp({ remoteConnected: false });
+    const direction = () => StyleSheet.flatten(screen.getByRole('alert').parent!.props.style).flexDirection;
+    expect(direction()).toBe('column');
+    setWindow({ width: 844, height: 390, fontScale: 1.6 });
+    await setSetting('bpmRange', 6);
+    expect(direction()).toBe('row');
+    // Read out in full, also where it is not shown.
+    expect(screen.getByRole('alert', { name: /Playback has stopped/ })).toBeTruthy();
 });

@@ -32,7 +32,8 @@ const timerSentence = (mode: TimerMode, afterRest: AfterRest, playTime: number, 
     if (mode === 'off') return TIMER_OFF;
     const plays = `Plays ${formatSeconds(playTime)},`;
     if (mode === 'skip') return `${plays}\nthen the next track.`;
-    return `${plays} rests ${formatRests(rests)},\nthen ${afterRest === 'nextTrack' ? 'the next track' : 'the same track goes on'}.`;
+    // "In turn": one rest each time the music stops, not all of them in a row.
+    return `${plays} rests ${formatRests(rests)}${rests.length > 1 ? ' in turn' : ''},\nthen ${afterRest === 'nextTrack' ? 'the next track' : 'the same track goes on'}.`;
 };
 
 export interface TimerControlsProps {

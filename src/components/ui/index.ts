@@ -16,6 +16,7 @@ export * from './SegmentedControl';
 export * from './SkeletonRow';
 export * from './Slider';
 export * from './useAnnouncement';
+export * from './useJustMoved';
 export * from './useLargeText';
 export * from './useFits';
 export * from './useLowWindow';
