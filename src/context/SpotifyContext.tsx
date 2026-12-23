@@ -76,6 +76,8 @@ interface SpotifyContextValue {
     authenticate: (options?: AuthOptions) => Promise<AuthOutcome>;
     // True while Spotify's sign-in is open; false again however it ends.
     authenticating: boolean;
+    // Gives up a sign-in that is still open.
+    cancelAuthenticate: () => void;
     remote: PlaybackControls;
     isConnected: boolean;
     remoteConnected: boolean;
@@ -107,6 +109,7 @@ const noopControls: PlaybackControls = {
 const defaultValue: SpotifyContextValue = {
     authenticate: async () => 'failed',
     authenticating: false,
+    cancelAuthenticate: () => {},
     remote: noopControls,
     isConnected: false,
     remoteConnected: false,
@@ -184,6 +187,7 @@ export const AppContextProvider = (props: Props) => {
     const value = useMemo<SpotifyContextValue>(() => ({
         authenticate,
         authenticating: session.authenticating,
+        cancelAuthenticate: session.cancelSignIn,
         remote: playerFacade,
         isConnected: session.isConnected,
         remoteConnected: connection.remoteConnected,
@@ -201,6 +205,7 @@ export const AppContextProvider = (props: Props) => {
     }), [
         authenticate,
         session.authenticating,
+        session.cancelSignIn,
         session.isConnected,
         session.user,
         session.isPremium,

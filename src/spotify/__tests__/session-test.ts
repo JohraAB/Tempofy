@@ -410,6 +410,16 @@ describe('SpotifySessionManager', () => {
             expect(manager.getSnapshot().accessToken).toBe('access-1');
         });
 
+        it('can give up a sign-in that is still open', async () => {
+            const { manager, auth } = setup();
+            await manager.restore();
+            auth.cancelPending.mockClear();
+
+            await manager.cancelSignIn();
+
+            expect(auth.cancelPending).toHaveBeenCalledTimes(1);
+        });
+
         it('passes showDialog on when asked to', async () => {
             const { manager, auth, session } = setup();
             await manager.restore();

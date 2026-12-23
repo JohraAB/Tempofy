@@ -60,13 +60,14 @@ export const FullScreen: React.FC<{ playerState: PlayerState, visible: boolean, 
         skipToPrevious();
     }
 
-    // Steps the chosen tempo. With no tempo chosen yet it starts from the
-    // tempo of the track that is playing; with neither there is nothing to
-    // step from. The Tracks screen sees the new tempo and rebuilds its list
-    // and the queue from it.
+    // Steps the tempo from the number on screen: the chosen tempo once it has
+    // been stepped here, otherwise the tempo of the track that is playing (the
+    // chosen tempo may be left over from another playlist). With neither there
+    // is nothing to step from. The Tracks screen sees the new tempo and
+    // rebuilds its list and the queue from it.
     const onChangeTempo = (increment: number) => {
-        const base = selectedTempo ?? currentTrack?.tempo ?? null;
-        if(base === null) {
+        const base = (userChangedTempo ? selectedTempo : null) ?? currentTrack?.tempo ?? selectedTempo;
+        if(base === null || base === undefined) {
             return;
         }
         setSelectedTempo(Math.max(base + increment, 1));

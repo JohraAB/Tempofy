@@ -29,6 +29,8 @@ export interface SpotifySessionState {
     // the profile's `product` field. undefined = not yet known (profile pending).
     isPremium?: boolean;
     signIn: (options?: SignInOptions) => Promise<SignInResult>;
+    /** Gives up a sign-in that is still open. */
+    cancelSignIn: () => void;
     signOut: () => Promise<void>;
 }
 
@@ -40,6 +42,9 @@ export function useSpotifySession({ manager, api, onProfileError }: SessionOptio
     // Goes up when the profile should be asked for again.
     const [profileAttempt, setProfileAttempt] = useState(0);
     const profileLoadedRef = useRef(false);
+    // Set when the profile is asked for again by itself, not by the user: a
+    // failure then stays quiet instead of raising another alert.
+    const quietProfileRef = useRef(false);
     const isConnected = snapshot.status === 'signedIn';
     const hasToken = snapshot.accessToken !== null;
 
@@ -51,6 +56,7 @@ export function useSpotifySession({ manager, api, onProfileError }: SessionOptio
     useEffect(() => manager.subscribe(() => {
         if (manager.getSnapshot().status !== 'signedIn') {
             profileLoadedRef.current = false;
+            quietProfileRef.current = false;
             setUser(NO_USER);
             setIsPremium(undefined);
         }
@@ -75,7 +81,7 @@ export function useSpotifySession({ manager, api, onProfileError }: SessionOptio
                 }
             },
             (err) => {
-                if (current) onProfileError(messageOf(err));
+                if (current && !quietProfileRef.current) onProfileError(messageOf(err));
             },
         );
         return () => {
@@ -93,6 +99,7 @@ export function useSpotifySession({ manager, api, onProfileError }: SessionOptio
             if (state !== "active" || current.status !== 'signedIn') return;
             manager.getAccessToken().catch(() => {});
             if (current.accessToken !== null && !profileLoadedRef.current) {
+                quietProfileRef.current = true;
                 setProfileAttempt(attempt => attempt + 1);
             }
         });
@@ -108,7 +115,15 @@ export function useSpotifySession({ manager, api, onProfileError }: SessionOptio
         }
     }, [manager]);
 
+    // The SDK's sign-in can stay open for good, for example when the user
+    // comes back from Spotify without answering. Stop waiting for it here and
+    // tell the SDK to drop it.
+    const cancelSignIn = useCallback(() => {
+        setAuthenticating(false);
+        manager.cancelSignIn().catch(() => {});
+    }, [manager]);
+
     const signOut = useCallback(() => manager.signOut(), [manager]);
 
-    return { isConnected, accessToken: snapshot.accessToken, authenticating, user, isPremium, signIn, signOut };
+    return { isConnected, accessToken: snapshot.accessToken, authenticating, user, isPremium, signIn, cancelSignIn, signOut };
 }

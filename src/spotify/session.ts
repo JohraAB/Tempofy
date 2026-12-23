@@ -185,6 +185,11 @@ export class SpotifySessionManager {
         }
     }
 
+    /** Gives up a sign-in that is still open, so its signIn() call ends as cancelled. */
+    async cancelSignIn(): Promise<void> {
+        await this.deps.auth.cancelPending();
+    }
+
     /** Ends the session on the user's request. The next sign-in shows Spotify's account dialog. */
     async signOut(): Promise<void> {
         const { storage, config } = this.deps;

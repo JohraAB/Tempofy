@@ -31,7 +31,8 @@ export const TrackFilterHeader: React.FC<{
     const { autoSkipMode, setAutoSkipMode, autoSkipTime, setAutoSkipTime } = useContext(SettingsContext);
     const styles = useStyles();
     // The slider runs from the slowest to the fastest track of the playlist.
-    const bounds = useMemo(() => tempoBounds(data) ?? DEFAULT_BOUNDS, [data]);
+    const knownBounds = useMemo(() => tempoBounds(data), [data]);
+    const bounds = knownBounds ?? DEFAULT_BOUNDS;
     const { min, max } = bounds;
     // Where the thumb is while it is being dragged; null when it is not.
     const [dragValue, setDragValue] = useState<number | null>(null);
@@ -51,8 +52,12 @@ export const TrackFilterHeader: React.FC<{
     // Plus and minus choose a tempo the same way letting go of the slider
     // does, so the queue follows; they stop at the ends of the slider.
     const incrementValue = (increment: number) => {
+        if(knownBounds === null) {
+            // No track has a tempo: there is nothing to choose between.
+            return;
+        }
         const newValue = clampTempo(currentValue + increment, bounds);
-        if(newValue === value) {
+        if(newValue === currentValue && value !== null) {
             // Already at the end of the slider.
             return;
         }

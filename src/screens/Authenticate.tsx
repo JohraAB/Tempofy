@@ -9,7 +9,7 @@ import { Background } from '../components/Background';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 
 export const AuthenticateScreen = () => {
-    const { isConnected, userPressedConnected, setUserPressedConnected, authenticate, authenticating, error, errorKind, clearError, reconnect } = useContext(AppContext);
+    const { isConnected, userPressedConnected, setUserPressedConnected, authenticate, authenticating, cancelAuthenticate, error, errorKind, clearError, reconnect } = useContext(AppContext);
     const {loading} = useContext(TempoContext);
     const [visible, setVisible] = useState(false);
     const alertVisibleRef = useRef(false);
@@ -21,8 +21,12 @@ export const AuthenticateScreen = () => {
         logEvent(getAnalytics(),'connect_spotify');
     }
 
-    // The way out: the user decided not to connect now.
+    // The way out: the user decided not to connect now. A sign-in that is
+    // still open is given up, so the button is not left spinning.
     const handleClose = () => {
+        if(authenticating) {
+            cancelAuthenticate();
+        }
         setUserPressedConnected(false);
     }
 

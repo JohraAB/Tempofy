@@ -67,7 +67,11 @@ export const TrackScreen = ({ route, navigation }: any) => {
         const selection = buildTrackSelection({ tracks: items, tempo: value, range: bpmRange, shuffle: true });
         setTempo(value);
         setFilteredItems(selection.filtered);
-        setQueue(selection.queue);
+        // A tempo no track has shows an empty list, but must not stop the
+        // music: the queue is kept until there is something to replace it with.
+        if(selection.queue.length > 0) {
+            setQueue(selection.queue);
+        }
     }, [items, bpmRange, setQueue]);
 
     // The tempo was stepped on the now-playing screen, or the range was
@@ -78,12 +82,16 @@ export const TrackScreen = ({ route, navigation }: any) => {
         if(applied.tempo === selectedTempo && applied.range === bpmRange) {
             return;
         }
+        if(items.length === 0) {
+            // Still loading: the change is applied once the tracks are here.
+            return;
+        }
         appliedRef.current = { tempo: selectedTempo, range: bpmRange };
         // A new shared tempo becomes this screen's tempo. A new range applies
         // to the tempo already chosen here; with none chosen every track is
         // listed and there is nothing to narrow.
         const nextTempo = applied.tempo !== selectedTempo ? selectedTempo : tempo;
-        if(nextTempo === null || items.length === 0) {
+        if(nextTempo === null) {
             return;
         }
         applySelection(nextTempo);
@@ -120,6 +128,11 @@ export const TrackScreen = ({ route, navigation }: any) => {
 
     // A tempo was chosen, with the slider or its plus and minus buttons.
     const handleChooseTempo = (value: number) => {
+        if(value === tempo && appliedRef.current.range === bpmRange) {
+            // The slider was touched and let go where it was: nothing was
+            // chosen, so the queue and its history stay as they are.
+            return;
+        }
         appliedRef.current = { tempo: value, range: bpmRange };
         applySelection(value);
         setSelectedTempo(value);
