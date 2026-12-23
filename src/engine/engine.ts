@@ -1,4 +1,4 @@
-import { buildTrackSelection } from '../helpers/trackSelection';
+import { filterByTempo, shuffle } from '../helpers/trackSelection';
 import { AfterRest, PlaybackControls, PlayerState, TimerMode, TrackObject } from '../helpers/types';
 import { Clock } from './clock';
 import { codeOf, isConnectionError } from '../spotify/errors';
@@ -182,7 +182,9 @@ export interface EngineSnapshot {
         tempo: number | null;
         /** The matching tracks: in playing order under one tempo, in playlist order under a pattern. */
         listed: TrackObject[];
-        /** Whether the list is in a shuffled order. */
+        /** Every track of the playlist in the order it is played under one tempo: the playlist's own, or shuffled. */
+        order: readonly TrackObject[];
+        /** Whether Shuffle is on: from when it was pressed until the list is played in order again. */
         shuffled: boolean;
         /** Goes up every time the selection was rebuilt. */
         revision: number;
@@ -304,13 +306,6 @@ const describeError = (err: unknown): string => {
     return typeof err === 'string' && err !== '' ? err : 'Unknown error';
 };
 
-/** Whether the tracks that are in both lists are in the same order there. */
-const inSameOrder = (one: readonly TrackObject[], other: readonly TrackObject[]): boolean => {
-    const at = new Map(other.map((track, index) => [track.id, index]));
-    const places = one.flatMap(track => at.get(track.id) ?? []);
-    return places.length > 0 && places.every((place, index) => index === 0 || places[index - 1] < place);
-};
-
 export class PlaybackEngine {
     private readonly player: PlaybackControls;
     private readonly clock: Clock;
@@ -346,10 +341,14 @@ export class PlaybackEngine {
     private selectionTempo: number | null = null;
     private listed: TrackObject[] = [];
     private revision = 0;
-    /** Whether the queue was last built shuffled; decides the order within a tempo step. */
-    private shuffled = true;
-    /** Whether the list under one tempo is in a shuffled order, also when the queue was not built from it but from a pick. */
-    private singleListShuffled = false;
+    /** Shuffle is on for this playlist. Under a tempo pattern it decides the order within a step. */
+    private shuffled = false;
+    /**
+     * Every track of the playlist in the order it is played under one tempo.
+     * A tempo only filters it, so that changing the tempo does not reorder
+     * what is left, shuffled or not.
+     */
+    private order: readonly TrackObject[] = NO_TRACKS;
     private plan: TempoPlan | null = null;
 
     /**
@@ -517,13 +516,12 @@ export class PlaybackEngine {
 
     /**
      * A tempo was chosen for a playlist: the queue becomes that playlist's
-     * matching tracks, shuffled. What is playing keeps playing.
+     * matching tracks, in the order they were in. What is playing keeps playing.
      */
     chooseTempo(tempo: number | null, source: TrackSource): void {
-        this.source = source;
+        this.takeSource(source);
         this.selectedTempo = tempo;
         this.selectionTempo = tempo;
-        this.shuffled = true;
         this.rebuildQueue();
         this.publish();
         this.seedSoon();
@@ -538,7 +536,6 @@ export class PlaybackEngine {
         this.selectedTempo = tempo;
         this.selectionTempo = tempo;
         if (this.source && this.config.tempoMode === 'single') {
-            this.shuffled = true;
             this.rebuildQueue();
         }
         this.publish();
@@ -557,7 +554,7 @@ export class PlaybackEngine {
         if (!source || !tracks || tracks.every((track, index) => track === source.tracks[index])) {
             return;
         }
-        this.source = { ...source, tracks };
+        this.takeSource({ ...source, tracks });
         if (this.listed.length === 0) {
             const queued = this.upcoming;
             this.rebuildQueue();
@@ -569,6 +566,20 @@ export class PlaybackEngine {
         }
         this.publish();
         this.seedSoon();
+    }
+
+    /** The tracks come from `source` from now on. Shuffle stays on only within a playlist, and in the order it has. */
+    private takeSource(source: TrackSource, shuffled = this.shuffled && source.id === this.source?.id): void {
+        this.shuffled = shuffled;
+        if (shuffled) {
+            const known = new Map(this.order.map((track, index) => [track.id, index]));
+            const place = (track: TrackObject) => known.get(track.id) ?? Infinity;
+            const before = source.tracks.filter(track => place(track) !== Infinity).sort((a, b) => place(a) - place(b));
+            this.order = [...before, ...shuffle(source.tracks.filter(track => place(track) === Infinity), this.random)];
+        } else {
+            this.order = source.tracks;
+        }
+        this.source = source;
     }
 
     // ---- Commands -----------------------------------------------------------
@@ -587,10 +598,8 @@ export class PlaybackEngine {
         listed?: readonly TrackObject[],
         step: number | null = null,
     ): void {
-        this.singleListShuffled = this.config.tempoMode === 'single' && this.isListShuffled() && source.id === this.source?.id
-            && listed !== undefined && inSameOrder(listed, this.listed);
-        this.source = source;
-        this.shuffled = false;
+        // Under a pattern the rows are in the order of the steps, not shuffled.
+        this.takeSource(source, this.config.tempoMode === 'pattern' ? false : undefined);
         this.restIndex = 0;
         this.history = [];
         this.startsFresh = true;
@@ -601,7 +610,14 @@ export class PlaybackEngine {
         this.listed = listed ? [...listed] : [track, ...upcoming];
         let entry: PlanEntry;
         if (this.config.tempoMode === 'pattern') {
-            const plan = this.makePlan();
+            // It goes on with the rows below, and then from the top.
+            const at = this.listed.findIndex(item => item.id === track.id);
+            const inList = new Set(this.listed.map(item => item.id));
+            const plan = this.makePlan(at === -1 ? source.tracks : [
+                ...this.listed.slice(at),
+                ...this.listed.slice(0, at),
+                ...source.tracks.filter(item => !inList.has(item.id)),
+            ]);
             entry = { track, step: plan.stepOf(track, step) };
             plan.markPlayed(track);
             plan.continueAfter(entry.step);
@@ -618,13 +634,23 @@ export class PlaybackEngine {
     }
 
     /**
-     * "Play shuffle": shuffles what the tempo filter gives of the playlist,
-     * plays the first track and queues the rest. With nothing to play, what is
-     * playing and its queue are left alone.
+     * "Shuffle": shuffles the playlist, plays the first track the tempo filter
+     * gives of it and queues the rest. With nothing to play, what is playing
+     * and its queue are left alone.
      */
     playShuffled(source: TrackSource, tempo: number | null): void {
-        this.source = source;
-        this.shuffled = true;
+        // Another order each time.
+        this.order = NO_TRACKS;
+        this.playFromTop(source, tempo, true);
+    }
+
+    /** "Play": the same in the playlist's own order, which turns Shuffle off. */
+    playInOrder(source: TrackSource, tempo: number | null): void {
+        this.playFromTop(source, tempo, false);
+    }
+
+    private playFromTop(source: TrackSource, tempo: number | null, shuffled: boolean): void {
+        this.takeSource(source, shuffled);
         this.selectionTempo = tempo;
         let first: PlanEntry | undefined;
         let rest: PlanEntry[] = [];
@@ -636,11 +662,8 @@ export class PlaybackEngine {
                 this.plan = plan;
             }
         } else {
-            const selection = buildTrackSelection({
-                tracks: source.tracks, tempo, range: this.config.bpmRange, shuffle: true, random: this.random,
-            });
-            this.listed = selection.filtered;
-            const [head, ...tail] = selection.queue;
+            this.listed = filterByTempo(this.order, tempo, this.config.bpmRange);
+            const [head, ...tail] = this.listed;
             if (head) {
                 this.plan = null;
                 first = { track: head, step: null };
@@ -947,6 +970,8 @@ export class PlaybackEngine {
         this.startsFresh = false;
         this.ownJump = null;
         this.source = null;
+        this.shuffled = false;
+        this.order = NO_TRACKS;
         this.selectedTempo = null;
         this.selectionTempo = null;
         this.listed = [];
@@ -1889,10 +1914,6 @@ export class PlaybackEngine {
         });
     }
 
-    private isListShuffled(): boolean {
-        return this.shuffled || (this.singleListShuffled && this.config.tempoMode === 'single');
-    }
-
     private mayBeQueued(uri: string): boolean {
         return this.seeds.some(seed => seed.uri === uri);
     }
@@ -1952,8 +1973,8 @@ export class PlaybackEngine {
         this.fillFromPlan();
     }
 
-    private makePlan(): TempoPlan {
-        return new TempoPlan(this.source?.tracks ?? [], this.config.tempoPattern, this.config.bpmRange, {
+    private makePlan(tracks = this.source?.tracks ?? NO_TRACKS): TempoPlan {
+        return new TempoPlan(tracks, this.config.tempoPattern, this.config.bpmRange, {
             shuffle: this.shuffled && this.options.shuffleWithinTempoStep,
             restartExhaustedStep: this.options.restartExhaustedTempoStep,
             random: this.random,
@@ -2019,16 +2040,8 @@ export class PlaybackEngine {
             this.history = [];
             this.fillFromPlan(arriving?.track.uri);
         } else {
-            const selection = buildTrackSelection({
-                tracks: source.tracks,
-                tempo: this.selectionTempo,
-                range: this.config.bpmRange,
-                shuffle: true,
-                random: this.random,
-            });
-            this.listed = selection.filtered;
-            this.singleListShuffled = true;
-            if (selection.queue.length === 0) {
+            this.listed = filterByTempo(this.order, this.selectionTempo, this.config.bpmRange);
+            if (this.listed.length === 0) {
                 this.keepQueue();
                 return;
             }
@@ -2036,7 +2049,13 @@ export class PlaybackEngine {
             if (current) {
                 this.current = { track: current.track, step: null };
             }
-            this.upcoming = selection.queue
+            // From the place of the track that is on, also when that track is
+            // not at the new tempo, and then round to it from the top.
+            const place = new Map(this.order.map((track, index) => [track.uri, index]));
+            const on = arriving ?? current;
+            const at = (on && place.get(on.track.uri)) ?? -1;
+            const isAfter = (track: TrackObject) => (place.get(track.uri) ?? 0) > at;
+            this.upcoming = [...this.listed.filter(isAfter), ...this.listed.filter(track => !isAfter(track))]
                 .filter(track => track.uri !== current?.track.uri && track.uri !== arriving?.track.uri)
                 .map(track => ({ track, step: null }));
             this.history = [];
@@ -2269,7 +2288,8 @@ export class PlaybackEngine {
                 tracks: this.source?.tracks ?? NO_TRACKS,
                 tempo: this.selectionTempo,
                 listed: this.listed,
-                shuffled: this.isListShuffled(),
+                order: this.order,
+                shuffled: this.shuffled,
                 revision: this.revision,
             },
             error: this.error,

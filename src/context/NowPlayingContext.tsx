@@ -41,8 +41,10 @@ interface NowPlayingContextValue {
         listed?: readonly TrackObject[],
         step?: number | null,
     ) => void;
-    /** "Play shuffle" for a playlist narrowed to `tempo` (null for every track). */
+    /** "Shuffle" for a playlist narrowed to `tempo` (null for every track). */
     playShuffled: (source: TrackSource, tempo: number | null) => void;
+    /** "Play" for it, in the playlist's own order. */
+    playInOrder: (source: TrackSource, tempo: number | null) => void;
     /** A tempo was chosen on a playlist: its matching tracks become the queue. */
     chooseTempo: (tempo: number | null, source: TrackSource) => void;
     /** Changes the one tempo from anywhere; the queue is rebuilt from the playlist it came from. */
@@ -101,9 +103,10 @@ const defaultValue: NowPlayingContextValue = {
     togglePlayPause: noop,
     selectTrack: noop,
     playShuffled: noop,
+    playInOrder: noop,
     chooseTempo: noop,
     setSelectedTempo: noop,
-    selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], shuffled: false, revision: 0 },
+    selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], order: [], shuffled: false, revision: 0 },
     tempoChosenDuring: null,
     targetTrack: undefined,
     spotifyState: undefined,
@@ -264,6 +267,10 @@ export const NowPlayingContextProvider = (props: Props) => {
             playShuffled: (source: TrackSource, tempo: number | null) => {
                 acted();
                 engine.playShuffled(source, tempo);
+            },
+            playInOrder: (source: TrackSource, tempo: number | null) => {
+                acted();
+                engine.playInOrder(source, tempo);
             },
             chooseTempo: (tempo: number | null, source: TrackSource) => {
                 tempoChosen();

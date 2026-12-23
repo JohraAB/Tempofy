@@ -1,10 +1,8 @@
 import {
-    buildTrackSelection,
     filterByTempo,
     matchesTempo,
     queueAfter,
     shuffle,
-    sortByTempo,
     tempoBounds,
 } from '../trackSelection';
 import { TrackObject } from '../types';
@@ -143,65 +141,6 @@ describe('filterByTempo', () => {
     });
 });
 
-describe('buildTrackSelection', () => {
-    afterEach(() => {
-        jest.restoreAllMocks();
-    });
-
-    it('lists and queues the matching tracks in order when shuffle is off', () => {
-        const selection = buildTrackSelection({ tracks: playlist, tempo: 100, range: 5, shuffle: false });
-
-        expect(ids(selection.filtered)).toEqual(['low', 'mid', 'high']);
-        expect(ids(selection.queue)).toEqual(['low', 'mid', 'high']);
-    });
-
-    it('lists and queues every track when no tempo is chosen', () => {
-        const selection = buildTrackSelection({ tracks: playlist, tempo: null, range: 5, shuffle: false });
-
-        expect(selection.filtered).toEqual(playlist);
-        expect(selection.queue).toEqual(playlist);
-    });
-
-    it('shuffles the matching tracks, and only those, when shuffle is on', () => {
-        // Math.random() = 0 turns [low, mid, high] into [mid, high, low].
-        jest.spyOn(Math, 'random').mockReturnValue(0);
-
-        const selection = buildTrackSelection({ tracks: playlist, tempo: 100, range: 5, shuffle: true });
-
-        expect(ids(selection.filtered)).toEqual(['mid', 'high', 'low']);
-        expect(ids(selection.queue)).toEqual(['mid', 'high', 'low']);
-    });
-
-    it('keeps every matching track exactly once when shuffling', () => {
-        const selection = buildTrackSelection({ tracks: playlist, tempo: null, range: 5, shuffle: true });
-
-        expect(ids(selection.queue).sort()).toEqual(ids(playlist).sort());
-    });
-
-    it('does not change the tracks it was given', () => {
-        const tracks = [...playlist];
-
-        buildTrackSelection({ tracks, tempo: null, range: 5, shuffle: true });
-
-        expect(tracks).toEqual(playlist);
-    });
-
-    it('returns the list and the queue as separate arrays', () => {
-        const selection = buildTrackSelection({ tracks: playlist, tempo: null, range: 5, shuffle: false });
-
-        selection.queue.shift();
-
-        expect(selection.filtered).toHaveLength(playlist.length);
-    });
-
-    it('gives an empty list and an empty queue when nothing matches', () => {
-        expect(buildTrackSelection({ tracks: playlist, tempo: 150, range: 5, shuffle: true }))
-            .toEqual({ filtered: [], queue: [] });
-        expect(buildTrackSelection({ tracks: [], tempo: null, range: 5, shuffle: false }))
-            .toEqual({ filtered: [], queue: [] });
-    });
-});
-
 describe('queueAfter', () => {
     it('queues the tracks below the one that was picked', () => {
         expect(ids(queueAfter([low, mid, high], 0))).toEqual(['mid', 'high']);
@@ -211,15 +150,6 @@ describe('queueAfter', () => {
     it('queues nothing after the last track', () => {
         expect(queueAfter([low, mid, high], 2)).toEqual([]);
         expect(queueAfter([], 0)).toEqual([]);
-    });
-});
-
-describe('sortByTempo', () => {
-    it('sorts slowest first, unknown tempos before all, without changing the input', () => {
-        const tracks = [fast, unknown, low, slow];
-
-        expect(ids(sortByTempo(tracks))).toEqual(['unknown', 'slow', 'low', 'fast']);
-        expect(ids(tracks)).toEqual(['fast', 'unknown', 'low', 'slow']);
     });
 });
 

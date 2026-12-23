@@ -50,7 +50,7 @@ const MOST_AT_ONCE = 100;
 export const TrackScreen = ({ route, navigation }: any) => {
     const { id: playlistId, name }: { id: string; name: string } = route.params.parent;
     const { status, message, tracks, reload } = usePlaylistTracks(playlistId);
-    const { selectTrack, playShuffled, chooseTempo, selection } = useContext(NowPlayingContext);
+    const { selectTrack, playShuffled, playInOrder, chooseTempo, selection } = useContext(NowPlayingContext);
     const { bpmRange, tempoMode, setTempoMode, tempoPattern } = useContext(SettingsContext);
     const nowPlaying = useNowPlayingView();
     const { retry, retrying } = useRetry();
@@ -82,25 +82,29 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const largeText = useLargeText();
     const lowWindow = useLowWindow();
 
+    // The order they are played in: the playlist's own until Shuffle is
+    // pressed. The engine can know the playlist from an earlier visit; what is
+    // new in it since comes last then.
+    const shuffled = own && selection.shuffled;
+    const inOrder = useMemo(() => {
+        if (!shuffled) return tracks;
+        const place = new Map(selection.order.map((track, index) => [track.id, index]));
+        const placeOf = (track: TrackObject) => place.get(track.id) ?? place.size;
+        return [...tracks].sort((a, b) => placeOf(a) - placeOf(b));
+    }, [shuffled, tracks, selection.order]);
+
     const rows = useMemo<Row[]>(() => {
         if (pattern) {
             return planOrder(tracks, tempoPattern, bpmRange);
         }
         if (!own || pending) {
-            return filterByTempo(tracks, tempo, bpmRange).map(track => ({ track, step: null }));
+            return filterByTempo(inOrder, tempo, bpmRange).map(track => ({ track, step: null }));
         }
-        // The engine's order, for as far as it knows the playlist: it can hold
-        // it from an earlier visit, and tracks come and go in Spotify.
-        const missing = new Map(filterByTempo(tracks, tempo, bpmRange).map(track => [track.id, track]));
-        const byId = new Map(tracks.map(track => [track.id, track]));
-        const listed = selection.listed.flatMap((track) => {
-            const loaded = byId.get(track.id);
-            missing.delete(track.id);
-            return loaded ? [{ track: loaded, step: null }] : [];
-        });
-        // New in the playlist, or its tempo was corrected into the window.
-        return [...listed, ...[...missing.values()].map(track => ({ track, step: null }))];
-    }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
+        // A track whose tempo was corrected out of the window stays while it is in the queue.
+        const listed = new Set(selection.listed.map(track => track.id));
+        const fitting = new Set(filterByTempo(inOrder, tempo, bpmRange));
+        return inOrder.filter(track => fitting.has(track) || listed.has(track.id)).map(track => ({ track, step: null }));
+    }, [pattern, tracks, inOrder, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
 
     const none = rows.length === 0;
     // With no step of the pattern or no track in the window, the slider being
@@ -110,11 +114,6 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const hasButtons = !connectionLost && !settledNone;
     // They come where "Any tempo" and "Go to" were, and the mini-player moves them up, more so with its "Try again".
     const buttonsMoved = useJustMoved(status !== 'loaded' || tracks.length === 0 ? null : hasButtons ? `there ${active} ${nowPlaying.status === 'failed'}` : 'gone');
-
-    // Not after a correction: the row stays where it was.
-    const sorted = useMemo(() => rows.every(({ track }, index) => (
-        index === 0 || (rows[index - 1].track.tempo ?? 0) <= (track.tempo ?? 0)
-    )), [rows]);
 
     const data = useMemo<(Row | typeof COUNT)[]>(() => [COUNT, ...rows], [rows]);
 
@@ -156,14 +155,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
         cancel();
         const listed = rows.map(row => row.track);
         if (pattern) {
-            // The pattern goes on with the rows below, and then from the top.
-            const inPlan = new Set(listed.map(track => track.id));
-            const reordered = [
-                ...listed.slice(index),
-                ...listed.slice(0, index),
-                ...tracks.filter(track => !inPlan.has(track.id)),
-            ];
-            selectTrack(picked.track, { ...source, tracks: reordered }, [], own ? selection.tempo : null, listed, picked.step);
+            selectTrack(picked.track, source, [], own ? selection.tempo : null, listed, picked.step);
         } else {
             // A track whose tempo was corrected out of the window is still in the
             // list while it is in the queue. It is not played from here again.
@@ -171,7 +163,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
             const queue = queueAfter(listed, index).filter(track => fitting.has(track.id));
             selectTrack(picked.track, source, queue, tempo, listed.filter(track => fitting.has(track.id)));
         }
-    }, [rows, cancel, pattern, tracks, selectTrack, source, own, selection.tempo, tempo, bpmRange]);
+    }, [rows, cancel, pattern, selectTrack, source, own, selection.tempo, tempo, bpmRange]);
 
     const onPressTrack = useCallback((_track: TrackObject, index: number) => {
         playFrom(index);
@@ -181,8 +173,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const onCorrectBpm = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
 
     const onPlay = () => {
-        const fitting = pattern ? null : new Set(filterByTempo(rows.map(row => row.track), tempo, bpmRange));
-        playFrom(fitting ? Math.max(0, rows.findIndex(row => fitting.has(row.track))) : 0);
+        // A tempo that was pressed a moment ago counts.
+        cancel();
+        playInOrder(source, tempo);
         logEvent(getAnalytics(), 'play');
     };
 
@@ -268,14 +261,12 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const standing = nowPlaying.status === 'paused' || nowPlaying.status === 'resting';
 
     const countText = () => {
-        const shuffled = own && selection.shuffled;
         if (pattern) {
             return `${rows.length} of ${total}, ${shuffled && nowPlaying.track !== undefined ? 'shuffled' : 'in pattern order'}`;
         }
         const of = tempo === null ? total : `${rows.length} of ${total}`;
         if (connectionLost && tempo !== null) return `${of} · ${tempo} to ${tempo + bpmRange} BPM`;
-        const order = rows.length < 2 ? null : sorted ? 'slowest first' : shuffled ? 'shuffled' : null;
-        return order ? `${of}, ${order}` : of;
+        return shuffled && rows.length > 1 ? `${of}, shuffled` : of;
     };
 
     const showsAny = !connectionLost && !pattern && tempo !== null && !none;
@@ -292,11 +283,13 @@ export const TrackScreen = ({ route, navigation }: any) => {
         </View>
     );
 
+    // It is also the way back from Shuffle.
+    const playName = shuffled ? 'Play in order' : active ? 'Play from top' : 'Play';
     // Under the list, so that they are in reach wherever it is. Once something
     // is on, both of them take its place, and say so.
     const footer = !hasButtons ? undefined : (
         <View pointerEvents={buttonsMoved ? 'none' : 'auto'} style={[styles.buttons, !oneLine && styles.stacked]}>
-            <Button title={active ? 'Play from top' : 'Play'} icon="play" size="compact" onPress={onPlay} disabled={none} accessibilityLabel="Play from top" style={styles.button} />
+            <Button title={playName} icon="play" size="compact" onPress={onPlay} disabled={none} accessibilityLabel={shuffled ? playName : 'Play from top'} style={styles.button} />
             <Button title={active ? 'Shuffle and restart' : 'Shuffle'} icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} disabled={none} style={styles.button} />
         </View>
     );

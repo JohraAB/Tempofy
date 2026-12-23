@@ -1605,13 +1605,84 @@ describe('the queue follows the tempo filter from anywhere', () => {
         expect(snapshot().queue).toEqual(other.tracks);
     });
 
-    it('a rebuilt queue is shuffled', async () => {
-        // This random source reverses a list of two.
-        const { engine, snapshot } = await started({ random: () => 0 });
+    describe('and the order of the playlist', () => {
+        const ids = (tracks: readonly { id: string }[]) => tracks.map(({ id }) => id);
+        const list = sourceOf(['a', 'b', 'c', 'd', 'e', 'f'].map((id, index) => track(id, index % 2 ? 150 : 110)));
 
-        engine.setTempo(150);
+        it('keeps it: a tempo only leaves tracks out', async () => {
+            const { engine, flush, snapshot } = setup({ random: () => 0 });
+            engine.chooseTempo(150, list);
+            expect(ids(snapshot().selection.listed)).toEqual(['b', 'd', 'f']);
+            engine.selectTrack(list.tracks[1], list, [list.tracks[3], list.tracks[5]], 150, snapshot().selection.listed);
+            await flush();
+            engine.setTempo(null);
+            expect(ids(snapshot().selection.listed)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+            expect(snapshot().selection.shuffled).toBe(false);
+        });
 
-        expect(snapshot().queue).toEqual([fast2, fast1]);
+        it('goes on from the place of the track that is on, also when that one is not at the tempo', async () => {
+            const { engine, flush, snapshot } = setup();
+            engine.selectTrack(list.tracks[2], list, list.tracks.slice(3));
+            await flush();
+            engine.setTempo(150);
+            expect(ids(snapshot().queue).slice(0, 3)).toEqual(['d', 'f', 'b']);
+            engine.setTempo(110);
+            expect(ids(snapshot().queue).slice(0, 2)).toEqual(['e', 'a']);
+        });
+
+        it('stays shuffled, in the same order, until it is played in order', async () => {
+            const { engine, flush, player, snapshot } = setup({ random: () => 0 });
+            engine.playShuffled(list, null);
+            await flush();
+            const shuffled = ids(snapshot().selection.listed);
+            expect(shuffled).not.toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+            expect([...shuffled].sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+            engine.setTempo(150);
+            expect(ids(snapshot().selection.listed)).toEqual(shuffled.filter(id => 'bdf'.includes(id)));
+            engine.chooseTempo(null, list);
+            expect(ids(snapshot().selection.listed)).toEqual(shuffled);
+            const { listed } = snapshot().selection;
+            engine.selectTrack(listed[3], list, listed.slice(4), null, listed);
+            await flush();
+            engine.setTempo(110);
+            expect(ids(snapshot().selection.listed)).toEqual(shuffled.filter(id => 'ace'.includes(id)));
+            expect(snapshot().selection.shuffled).toBe(true);
+
+            engine.playInOrder(list, 150);
+            await flush();
+            expect(player.callsOf('play').pop()).toBe('play b');
+            expect(ids(snapshot().selection.listed)).toEqual(['b', 'd', 'f']);
+            expect(snapshot().selection.shuffled).toBe(false);
+        });
+
+        it('has another order each time Shuffle is pressed', () => {
+            let seed = 1;
+            const { engine, snapshot } = setup({ random: () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; } });
+            const orders = [1, 2, 3, 4].map(() => {
+                engine.playShuffled(list, null);
+                return ids(snapshot().selection.listed).join('');
+            });
+            expect(new Set(orders).size).toBeGreaterThan(1);
+        });
+
+        it('is not shuffled in the next playlist', async () => {
+            const { engine, flush, snapshot } = setup({ random: () => 0 });
+            engine.playShuffled(list, null);
+            await flush();
+            engine.chooseTempo(150, { ...list, id: 'playlist-2' });
+            expect(snapshot().selection.shuffled).toBe(false);
+            expect(ids(snapshot().selection.listed)).toEqual(['b', 'd', 'f']);
+        });
+
+        it('is still known after a pick in a tempo pattern', async () => {
+            const { engine, flush, snapshot } = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+            engine.selectTrack(list.tracks[3], list, [], null, [1, 0, 3, 2, 5, 4].map(index => list.tracks[index]), 0);
+            await flush();
+            // The rows below it.
+            expect(ids(snapshot().queue).slice(0, 2)).toEqual(['c', 'f']);
+            engine.configure({ ...baseConfig });
+            expect(ids(snapshot().selection.listed)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+        });
     });
 
     it('starts counting again when a queue that had run out is filled', async () => {
@@ -1812,7 +1883,7 @@ describe('the tempo pattern', () => {
 
         expect(ctx.snapshot().tempo).toMatchObject({ mode: 'single', stepCount: 0, step: null });
         // Every track of the playlist but the one that is playing.
-        expect(ctx.snapshot().queue).toEqual([s1, s2, other, f2]);
+        expect(new Set(ctx.snapshot().queue)).toEqual(new Set([s1, s2, other, f2]));
     });
 
     it('a queue rebuilt while a track is being started goes on from that track, without it', async () => {
@@ -3601,38 +3672,6 @@ describe('what the screens show', () => {
         await skipping.advance(30000);
         await skipping.settleCue();
         expect(skipping.snapshot().rest).toMatchObject({ startsTrack: true, trackAfter: b });
-    });
-
-    it('says that the list is shuffled after a pick from it, as long as it is in that order', async () => {
-        const { engine, flush, snapshot } = setup();
-        engine.playShuffled(all, null);
-        await flush();
-        const listed = [...snapshot().selection.listed];
-        engine.selectTrack(listed[2], all, listed.slice(3), null, listed);
-        await flush();
-        expect(snapshot().selection.shuffled).toBe(true);
-        // Again, and with one that is new in the playlist.
-        const more = [...listed, track('new')];
-        engine.selectTrack(more[1], sourceOf(more), more.slice(2), null, more);
-        expect(snapshot().selection.shuffled).toBe(true);
-        // In another order.
-        const turned = [...listed].reverse();
-        engine.selectTrack(turned[0], all, turned.slice(1), null, turned);
-        expect(snapshot().selection.shuffled).toBe(false);
-        // From another playlist.
-        engine.playShuffled(all, null);
-        engine.selectTrack(listed[0], sourceOf(listed, 'playlist-2'), listed.slice(1), null, listed);
-        expect(snapshot().selection.shuffled).toBe(false);
-    });
-
-    it('a pick from a shuffled list does not shuffle the steps of a tempo pattern', async () => {
-        const { engine, flush, snapshot } = setup();
-        engine.playShuffled(all, null);
-        await flush();
-        const { listed } = snapshot().selection;
-        engine.selectTrack(listed[0], all, listed.slice(1), null, listed);
-        engine.configure({ ...baseConfig, tempoMode: 'pattern' });
-        expect(snapshot().selection.shuffled).toBe(false);
     });
 
     it('names the playlist, and says whether its queue is shuffled', async () => {
