@@ -16,7 +16,9 @@ import {
     SectionHeading,
     SkeletonRow,
     useFits,
+    useJustMoved,
     useLargeText,
+    useLowWindow,
 } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
@@ -78,6 +80,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
     // Both buttons with their longest names on one line, in points at normal text size.
     const oneLine = useFits(326, 2 * spacing.lg);
     const largeText = useLargeText();
+    const lowWindow = useLowWindow();
 
     const rows = useMemo<Row[]>(() => {
         if (pattern) {
@@ -98,6 +101,15 @@ export const TrackScreen = ({ route, navigation }: any) => {
         // New in the playlist, or its tempo was corrected into the window.
         return [...listed, ...[...missing.values()].map(track => ({ track, step: null }))];
     }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
+
+    const none = rows.length === 0;
+    // With no step of the pattern or no track in the window, the slider being
+    // dragged is still under the finger: nothing around it may move.
+    const settledNone = none && !pending;
+    const active = nowPlaying.status !== 'none';
+    const hasButtons = !connectionLost && !settledNone;
+    // They come where "Any tempo" and "Go to" were, and the mini-player moves them up.
+    const buttonsMoved = useJustMoved(status !== 'loaded' || tracks.length === 0 ? null : hasButtons ? `there ${active}` : 'gone');
 
     // Not after a correction: the row stays where it was.
     const sorted = useMemo(() => rows.every(({ track }, index) => (
@@ -212,8 +224,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
             {connectionLost && (
                 <Banner
                     title="Lost the connection to Spotify"
-                    // With large text it would leave no room for the list. The mini-player names the track.
-                    message={largeText ? undefined : `Playback has stopped. Reconnect to play ${nowPlaying.title}.`}
+                    // It would leave no room for the list then. The mini-player names the track.
+                    message={largeText || lowWindow ? undefined : `Playback has stopped. Reconnect to play ${nowPlaying.title}.`}
                     actionLabel="Reconnect"
                     onAction={retry}
                     actionLoading={retrying}
@@ -250,12 +262,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
         );
     }
 
-    const none = rows.length === 0;
     const total = countOf(tracks.length, 'track');
-    // With no step of the pattern or no track in the window, the slider being
-    // dragged is still under the finger: nothing around it may move.
-    const settledNone = none && !pending;
-    const active = nowPlaying.status !== 'none';
     const moving = nowPlaying.status === 'playing' || nowPlaying.status === 'starting';
     const standing = nowPlaying.status === 'paused' || nowPlaying.status === 'resting';
 
@@ -286,8 +293,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
 
     // Under the list, so that they are in reach wherever it is. Once something
     // is on, both of them take its place, and say so.
-    const footer = connectionLost || settledNone ? undefined : (
-        <View style={[styles.buttons, !oneLine && styles.stacked]}>
+    const footer = !hasButtons ? undefined : (
+        <View pointerEvents={buttonsMoved ? 'none' : 'auto'} style={[styles.buttons, !oneLine && styles.stacked]}>
             <Button title={active ? 'Play from top' : 'Play'} icon="play" size="compact" onPress={onPlay} disabled={none} accessibilityLabel="Play from top" style={styles.button} />
             <Button title={active ? 'Shuffle and restart' : 'Shuffle'} icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} disabled={none} style={styles.button} />
         </View>

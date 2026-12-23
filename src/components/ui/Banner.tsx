@@ -5,6 +5,7 @@ import { AppText } from './AppText';
 import { Button } from './Button';
 import { useAnnouncement } from './useAnnouncement';
 import { useLargeText } from './useLargeText';
+import { useLowWindow } from './useLowWindow';
 
 export interface BannerProps {
     title: string;
@@ -28,9 +29,11 @@ export interface BannerProps {
 
 /** Something that stays true until it is dealt with, with a way out. */
 export const Banner = ({ title, message, tone = 'warning', actionLabel, onAction, actionLoading, otherLabel, onOther, stacked: big = false, silent = false, style }: BannerProps) => {
-    // With large text the button goes under it instead of squeezing it.
+    // With large text the button goes under it instead of squeezing it. A
+    // phone on its side has the width for both, and not the height.
     const largeText = useLargeText();
-    const stacked = big || largeText;
+    const lowWindow = useLowWindow();
+    const stacked = big || (largeText && !lowWindow);
     const spoken = [title, message].filter(Boolean).join('. ');
     useAnnouncement(silent ? '' : spoken);
     return (

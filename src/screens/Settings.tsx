@@ -3,6 +3,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
+import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, SectionHeading, Stepper } from '../components/ui';
 import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
@@ -107,6 +108,9 @@ export const SettingScreen = ({ navigation }: any) => {
 const SpotifyAccount = () => {
     const { isConnected, remoteConnected, isPremium, user, authenticate, authenticating, disconnect, reconnect } = useContext(AppContext);
 
+    // The mini-player offers it then, and plays the track again too.
+    const connectionLost = useNowPlayingView().status === 'disconnected';
+
     const onDisconnect = () => {
         Alert.alert(
             'Disconnect Spotify?',
@@ -140,7 +144,7 @@ const SpotifyAccount = () => {
                         {remoteConnected ? `Connected${plan}` : `Signed in${plan}. The Spotify app is asleep.`}
                     </AppText>
                 </View>
-                {!remoteConnected && (
+                {!remoteConnected && !connectionLost && (
                     <Button
                         title="Reconnect"
                         variant="tonal"

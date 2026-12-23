@@ -12,7 +12,7 @@ import { PauseProgressBar } from './PauseProgressBar';
 import { PlayPauseButton } from './player/PlayPauseButton';
 import { useNowPlayingView } from './player/useNowPlayingView';
 import { useRetry } from './player/useRetry';
-import { AppText, Artwork, Button, IconButton, Reserved, Toast, useLargeText } from './ui';
+import { AppText, Artwork, Button, IconButton, Reserved, Toast, useFits, useJustMoved } from './ui';
 
 /** The mini-player, under every screen but the player itself. */
 export const NowPlayingBar = () => {
@@ -25,7 +25,10 @@ export const NowPlayingBar = () => {
     const route = useCurrentRoute();
     // Android, on its side: App only clears the bottom there.
     const { left, right } = useSafeAreaInsets();
-    const largeText = useLargeText();
+    // "No connection" and "Reconnect" on one line, also while that turns.
+    const beside = useFits(170, 147);
+    // It comes up where something else was pressed.
+    const justCame = useJustMoved(view.status === 'none' ? 'gone' : 'there');
 
     if (!isConnected || view.status === 'none' || route === 'Player') {
         return null;
@@ -36,7 +39,7 @@ export const NowPlayingBar = () => {
     const disconnected = status === 'disconnected';
     // The track list has a banner with it.
     const reconnect = disconnected && route !== 'Tracks'
-        ? <Button title="Reconnect" size="compact" onPress={retry} loading={retrying} style={largeText && styles.reconnectUnder} />
+        ? <Button title="Reconnect" size="compact" onPress={retry} loading={retrying} style={!beside && styles.reconnectUnder} />
         : null;
 
     const openPlayer = () => {
@@ -61,11 +64,11 @@ export const NowPlayingBar = () => {
         paused: `Paused · ${artist}`,
         resting: restStartsTrack ? `Next: ${title}` : `Then on with ${title}`,
         failed: `Couldn't play it · ${artist}`,
-        disconnected: `Stopped, no connection · ${artist}`,
+        disconnected: `No connection · ${artist}`,
     }[status];
 
     return (
-        <View style={[styles.container, { marginLeft: left, marginRight: right }]}>
+        <View pointerEvents={justCame ? 'none' : 'auto'} style={[styles.container, { marginLeft: left, marginRight: right }]}>
             {status === 'failed' && (
                 <Toast
                     message={retrying ? `Trying ${title} again` : `Couldn't play ${title}`}
@@ -102,7 +105,7 @@ export const NowPlayingBar = () => {
                             <AppText variant="secondary" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={1.5}>{secondLine}</AppText>
                         </View>
                     </Pressable>
-                    {!largeText && reconnect}
+                    {beside && reconnect}
                     {!disconnected && (
                         <>
                             {resting
@@ -115,7 +118,7 @@ export const NowPlayingBar = () => {
                         </>
                     )}
                 </View>
-                {largeText && reconnect}
+                {!beside && reconnect}
             </View>
         </View>
     );

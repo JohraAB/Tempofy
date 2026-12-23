@@ -640,6 +640,32 @@ describe('the mini-player', () => {
         expect(screen.queryByRole('button')).toBeNull();
     });
 
+    it('takes no press in the moment it comes up, where Play or a row was pressed', async () => {
+        const { player: spotify, advance } = await bar();
+        await play();
+        await press('Next track');
+        await press('Pause');
+        await advance(0);
+        expect(spotify.callsOf('pause')).toHaveLength(0);
+        expect(screen.getByText('Track a')).toBeTruthy();
+        await advance(500);
+        await press('Pause');
+        await advance(0);
+        expect(spotify.callsOf('pause')).toHaveLength(1);
+    });
+
+    it.each([[390, 1, true], [320, 1, true], [390, 1.3, true], [360, 1.4, false], [390, 2, false]])('has Reconnect beside what happened where both fit (%s wide, text %s)', async (width, fontScale, beside) => {
+        const { player: spotify, setApp } = await bar({ fontScale });
+        spotify.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+        setWindow({ width, fontScale });
+        await play();
+        await setApp({ remoteConnected: false });
+        // Beside it, both are in the row.
+        const row = button(/^Open the player/).parent!;
+        expect(within(row).queryAllByRole('button', { name: 'Reconnect' })).toHaveLength(beside ? 1 : 0);
+        expect(button('Reconnect')).toBeTruthy();
+    });
+
     it('is hidden while the player is open', async () => {
         mockRoute = 'Player';
         await bar();
@@ -671,6 +697,7 @@ describe('the mini-player', () => {
     it('goes to the next track', async () => {
         const { advance, settle } = await bar();
         await play();
+        await advance(500);
         await press('Next track');
         await settle();
         await advance(100);
@@ -697,6 +724,7 @@ describe('the mini-player', () => {
         const { player: spotify, advance } = await bar();
         spotify.fail('playUri', new Error('Track is not available'));
         await play();
+        await advance(500);
         expect(screen.getByText("Couldn't play Track a")).toBeTruthy();
         spotify.succeed('playUri');
         await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Try again'));
@@ -715,7 +743,8 @@ describe('the mini-player', () => {
         spotify.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
         await play();
         await setApp({ remoteConnected: false });
-        expect(screen.getByText(/^Stopped, no connection/)).toBeTruthy();
+        await advance(500);
+        expect(screen.getByText(/^No connection/)).toBeTruthy();
         expect(screen.queryAllByRole('button', { name: 'Reconnect' })).toHaveLength(times);
         if (times === 0) return;
         spotify.succeed('playUri');
@@ -725,9 +754,28 @@ describe('the mini-player', () => {
         expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
     });
 
+    it('says that it is reconnecting', async () => {
+        const { player: spotify, advance, report, setApp } = await bar();
+        await play();
+        await advance(500);
+        spotify.state.isPaused = true;
+        await report(spotify.playerState());
+        spotify.fail('resume', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+        await press('Play');
+        await advance(0);
+        await setApp({ remoteConnected: false });
+        const release = spotify.hold('resume');
+        await press('Reconnect');
+        expect(button('Reconnect')).toBeBusy();
+        await act(async () => { release(); });
+        await advance(0);
+        expect(button('Reconnect')).toBeEnabled();
+    });
+
     it('says that it is trying again', async () => {
         const { player: spotify, advance, report } = await bar();
         await play();
+        await advance(500);
         spotify.state.isPaused = true;
         await report(spotify.playerState());
         spotify.fail('resume', new Error('No'));

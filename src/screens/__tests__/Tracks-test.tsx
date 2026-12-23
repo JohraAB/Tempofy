@@ -145,6 +145,7 @@ it('lists and plays by a tempo that is corrected while the playlist plays', asyn
     slow.tempo = 129;
     await setTempos({ slow: { tempo: 129 }, mid2: { tempo: 90 }, other: { tempo: 100 } } as never);
     expect(rows().sort()).toEqual(['mid', 'mid2', 'slow']);
+    await advance(500);
     await press(/^Play from/);
     await advance(0);
     expect(rows().sort()).toEqual(['mid', 'slow']);
@@ -255,7 +256,7 @@ describe('Play and Shuffle', () => {
         expect(inList('Shuffle and restart')).toBeNull();
     });
 
-    it.each([[390, 1, 'row'], [375, 1, 'row'], [320, 1, 'column'], [390, 1.6, 'column']])('keep their full names, and their place when something starts (%s wide, text %s)', async (width, fontScale, direction) => {
+    it.each([[390, 1, 'row'], [375, 1, 'row'], [320, 1, 'column'], [390, 1.6, 'column']])('keep their full names, on as many lines when something starts (%s wide, text %s)', async (width, fontScale, direction) => {
         const { advance, setSetting } = await open({ fontScale });
         setWindow({ width, fontScale });
         await setSetting('bpmRange', 6);
@@ -268,6 +269,42 @@ describe('Play and Shuffle', () => {
         expect(layout()).toBe(direction);
     });
 
+    it('take no press in the moment they come, where "Any tempo" was pressed', async () => {
+        const { player, advance } = await open();
+        await press(/^Track slow/);
+        await press('10 BPM faster');
+        await advance(500);
+        expect(screen.queryByRole('button', { name: 'Shuffle and restart' })).toBeNull();
+        const before = player.callsOf('play').length;
+        await press(/^Any tempo, all/);
+        await press('Shuffle and restart');
+        await press('Play from top');
+        await advance(499);
+        expect(player.callsOf('play')).toHaveLength(before);
+        await advance(1);
+        await press('Shuffle and restart');
+        await advance(0);
+        expect(player.callsOf('play')).toHaveLength(before + 1);
+    });
+
+    it('take no press in the moment the mini-player moves them up', async () => {
+        const { player, advance } = await open();
+        await press('Play from top');
+        await press('Shuffle and restart');
+        await advance(0);
+        expect(player.callsOf('play')).toHaveLength(1);
+    });
+
+    it('stay, but do nothing, while the slider is where no track is', async () => {
+        const { advance } = await open();
+        await press('10 BPM faster');
+        // Not settled yet.
+        expect(button('Shuffle')).toBeDisabled();
+        expect(button('Play from top')).toBeDisabled();
+        await advance(500);
+        expect(screen.queryByRole('button', { name: 'Shuffle' })).toBeNull();
+    });
+
     it('make room for what to do when no track has the tempo', async () => {
         await open({ settings: { tempoMode: 'pattern', tempoPattern: [70, 80] } });
         expect(screen.queryByRole('button', { name: 'Shuffle' })).toBeNull();
@@ -275,11 +312,25 @@ describe('Play and Shuffle', () => {
     });
 });
 
+it('says so when a new tempo shuffled the list after a pick', async () => {
+    const order = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const { advance, setSetting } = await open();
+    await press(/^Track slow/);
+    await advance(0);
+    expect(screen.getByText('5 tracks, slowest first')).toBeTruthy();
+    await setSetting('tempoMode', 'pattern');
+    await setSetting('tempoMode', 'single');
+    expect(rows()).not.toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
+    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
+    order.mockRestore();
+});
+
 it('still says that the tracks are shuffled after Play and after a pick', async () => {
     const order = jest.spyOn(Math, 'random').mockReturnValue(0);
     const { advance } = await open();
     await press('Shuffle');
     const shuffled = rows();
+    await advance(500);
     await press('Play from top');
     await advance(0);
     expect(rows()).toEqual(shuffled);
@@ -416,6 +467,7 @@ it('offers to reconnect in place of the controls when Spotify is lost', async ()
     // It is not playing, so no row says so.
     expect(screen.queryByRole('button', { name: /^Playing/ })).toBeNull();
     expect(screen.queryByText('Timer')).toBeNull();
+    expect(screen.getByText(/^Playback has stopped/)).toBeTruthy();
     // Outside the list, so that scrolling does not take it away.
     expect(within(screen.getByTestId('tracks')).queryByText('Reconnect')).toBeNull();
     expect(screen.getByTestId('tracks').props.stickyHeaderIndices).toEqual([0]);
@@ -424,9 +476,11 @@ it('offers to reconnect in place of the controls when Spotify is lost', async ()
     await press('Reconnect');
     await advance(0);
     expect(screen.getByText('Timer')).toBeTruthy();
+    // The controls come first again.
+    expect(screen.getByTestId('tracks').props.stickyHeaderIndices).toEqual([1]);
 });
 
-it.each([1, 1.6])('offers to reconnect also when the tracks cannot be loaded (text %s)', async (fontScale) => {
+it.each([[1, 844, 1], [1.6, 844, 0], [1, 390, 0]])('offers to reconnect also when the tracks cannot be loaded, in few words where there is little room (text %s, %s high)', async (fontScale, height, messages) => {
     mockedGet.mockRejectedValue(new Error('Network request failed'));
     let start = () => {};
     const WithPlayer = () => {
@@ -436,9 +490,11 @@ it.each([1, 1.6])('offers to reconnect also when the tracks cannot be loaded (te
     };
     const { player, advance, setApp } = await renderScreen(<WithPlayer />, { fontScale });
     player.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+    setWindow({ fontScale, height });
     await act(async () => start());
     await advance(0);
     await setApp({ remoteConnected: false });
     expect(screen.getByText("Couldn't load the tracks")).toBeTruthy();
     expect(button('Reconnect')).toBeTruthy();
+    expect(screen.queryAllByText(/^Playback has stopped/)).toHaveLength(messages);
 });

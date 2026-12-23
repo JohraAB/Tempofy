@@ -348,8 +348,8 @@ export class PlaybackEngine {
     private revision = 0;
     /** Whether the queue was last built shuffled; decides the order within a tempo step. */
     private shuffled = true;
-    /** Whether the track was picked from a list that was shuffled, and that is still in that order. */
-    private pickedFromShuffled = false;
+    /** Whether the list under one tempo is in a shuffled order, also when the queue was not built from it but from a pick. */
+    private singleListShuffled = false;
     private plan: TempoPlan | null = null;
 
     /**
@@ -587,7 +587,7 @@ export class PlaybackEngine {
         listed?: readonly TrackObject[],
         step: number | null = null,
     ): void {
-        this.pickedFromShuffled = this.config.tempoMode === 'single' && this.isListShuffled() && source.id === this.source?.id
+        this.singleListShuffled = this.config.tempoMode === 'single' && this.isListShuffled() && source.id === this.source?.id
             && listed !== undefined && inSameOrder(listed, this.listed);
         this.source = source;
         this.shuffled = false;
@@ -1890,7 +1890,7 @@ export class PlaybackEngine {
     }
 
     private isListShuffled(): boolean {
-        return this.shuffled || (this.pickedFromShuffled && this.config.tempoMode === 'single');
+        return this.shuffled || (this.singleListShuffled && this.config.tempoMode === 'single');
     }
 
     private mayBeQueued(uri: string): boolean {
@@ -2027,6 +2027,7 @@ export class PlaybackEngine {
                 random: this.random,
             });
             this.listed = selection.filtered;
+            this.singleListShuffled = true;
             if (selection.queue.length === 0) {
                 this.keepQueue();
                 return;

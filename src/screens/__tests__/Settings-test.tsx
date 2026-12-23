@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, screen, userEvent } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
+import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { ScreenOptions, blur, navigation, renderScreen } from '../testing/harness';
 import { RestPatternScreen } from '../RestPattern';
 import { SettingScreen } from '../Settings';
@@ -62,6 +63,23 @@ describe('Settings', () => {
         expect(disconnect).not.toHaveBeenCalled();
         await act(async () => alert.mock.calls[0][2]?.find(item => item.text === 'Disconnect')?.onPress?.());
         expect(disconnect).toHaveBeenCalled();
+    });
+
+    it('leaves it to the mini-player to reconnect when the music stopped', async () => {
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+        let start = () => {};
+        const WithPlayer = () => {
+            const { selectTrack } = React.useContext(NowPlayingContext);
+            start = () => selectTrack(track('a'), { id: 'p1', name: 'Spin', tracks: [] }, []);
+            return <SettingScreen navigation={navigation} />;
+        };
+        const { player, advance, setApp } = await renderScreen(<WithPlayer />);
+        player.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+        await act(async () => start());
+        await advance(0);
+        await setApp({ remoteConnected: false });
+        expect(screen.getByText(/The Spotify app is asleep/)).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
     });
 
     it('wakes Spotify when it is asleep, and connects when nobody is signed in', async () => {
