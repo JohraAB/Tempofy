@@ -1,180 +1,360 @@
-import React, { useState, useEffect, useContext, useMemo, useRef } from "react";
-import { FlatList, View, StyleSheet } from "react-native";
-import { Text } from '@rneui/themed';
-import { TrackListItem } from "../components/TrackListItem";
-import { AppContext} from '../context/SpotifyContext';
-import { TempoContext} from '../context/TempoContext';
-import { LoadingScreen } from "../components/Loading";
-import { ErrorScreen } from "../components/Error";
-import { getPlaylistTracks } from "../helpers/data";
-import { filterByTempo, queueAfter, sortByTempo } from "../helpers/trackSelection";
-import { TrackFilterHeader } from "../components/TrackFilterHeader";
-import { TrackObject } from "../helpers/types";
-import { NowPlayingContext } from "../context/NowPlayingContext";
-import { SettingsContext } from "../context/SettingsContext";
+import React, { useCallback, useContext, useMemo } from 'react';
+import { FlatList, StyleSheet, View } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
+import { TrackFilterHeader } from '../components/TrackFilterHeader';
+import { TrackListItem } from '../components/TrackListItem';
+import { useNowPlayingView } from '../components/player/useNowPlayingView';
+import { useRetry } from '../components/player/useRetry';
+import {
+    AppText,
+    Banner,
+    Button,
+    IconButton,
+    Message,
+    ScreenContainer,
+    ScreenHeader,
+    SectionHeading,
+    SkeletonRow,
+} from '../components/ui';
+import { NowPlayingContext } from '../context/NowPlayingContext';
+import { SettingsContext } from '../context/SettingsContext';
+import { TempoMode } from '../engine/patterns';
+import { planOrder } from '../engine/tempoPlan';
+import { countOf } from '../helpers/format';
+import { closestTempo, middleTempo, tempoLimits } from '../helpers/tempo';
+import { filterByTempo, queueAfter } from '../helpers/trackSelection';
+import { TrackObject } from '../helpers/types';
+import { useCurrentRoute } from '../navigation';
+import { usePlaylistTracks } from '../helpers/usePlaylistTracks';
+import { useTempoStepper } from '../helpers/useTempoStepper';
+import { colors, spacing } from '../theme';
+
+const SKELETON_WIDTHS = [160, 120, 180, 140, 170, 130, 150, 110];
+
+interface Row {
+    track: TrackObject;
+    /** The step of the tempo pattern it is played for; null under one tempo. */
+    step: number | null;
+}
+
+/** The list's first item: how many tracks there are, and Play and Shuffle. It stays in view while the rest scrolls. */
+const ACTIONS = 'actions';
 
 export const TrackScreen = ({ route, navigation }: any) => {
-    const { api } = useContext(AppContext);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | undefined>(undefined);
-    // Every track of the playlist, slowest first.
-    const [items, setItems] = useState<TrackObject[]>([]);
-    // The tracks on screen: `items` narrowed to the tempo, in playing order.
-    const [filteredItems, setFilteredItems] = useState<TrackObject[]>([]);
-    // The tempo chosen on this screen. None when the playlist opens, so it
-    // opens with all its tracks whatever was chosen in the last one.
-    const [tempo, setTempo] = useState<number | null>(null);
-    const { allTempos } = useContext(TempoContext);
+    const { id: playlistId, name }: { id: string; name: string } = route.params.parent;
+    const { status, message, tracks, reload } = usePlaylistTracks(playlistId);
     const { selectTrack, playShuffled, chooseTempo, selection } = useContext(NowPlayingContext);
-    const { bpmRange } = useContext(SettingsContext);
-    const [slideValue, setSlideValue] = useState<number | null>(null);
-    const playlistId: string = route.params.parent.id;
+    const { bpmRange, tempoMode, setTempoMode, tempoPattern } = useContext(SettingsContext);
+    const nowPlaying = useNowPlayingView();
+    const { retry, retrying } = useRetry();
+    const connectionLost = nowPlaying.status === 'disconnected';
+    const playerInFront = useCurrentRoute() === 'Player';
+
     // This playlist as the engine takes it: the queue is built from these
-    // tracks, and rebuilt from them when the tempo or the range changes,
-    // whether or not this screen is still open.
-    const source = useMemo(() => ({ id: playlistId, tracks: items }), [playlistId, items]);
-    // The engine's selection this screen last showed. It starts as whatever
-    // it is when the playlist opens, so opening a playlist changes neither
-    // the list nor the queue that is playing.
-    const shownRevisionRef = useRef(selection.revision);
+    // tracks, and built again from them when the tempo changes, whether or
+    // not this screen is still open.
+    const source = useMemo(() => ({ id: playlistId, name, tracks }), [playlistId, name, tracks]);
+    const pattern = tempoMode === 'pattern';
 
-    useEffect(() => {
-        navigation.setOptions({ title: route.params.parent.name })
-    }, [route, navigation]);
+    // While the queue comes from this playlist, its tempo and its list are the
+    // engine's, also when they were changed in the player or in Settings.
+    // Until then every track is listed, whatever another playlist plays at.
+    const own = selection.sourceId === playlistId;
+    const limits = useMemo(() => tempoLimits(tracks), [tracks]);
+    const middle = useMemo(() => middleTempo(tracks), [tracks]);
+    const stepper = useTempoStepper({
+        tempo: own ? selection.tempo : null,
+        fallback: middle,
+        ...limits,
+        onChoose: tempo => chooseTempo(tempo, source),
+    });
+    const { shown: tempo, pending, cancel, choose, flush } = stepper;
 
-    useEffect(() => {
-        const fetchItems = async () => {
-            setLoading(true);
-            setError(undefined);
-            try {
-                const result = await getPlaylistTracks(api, allTempos, playlistId);
-                const sortedItems = sortByTempo(result);
-                setItems(sortedItems);
-                setFilteredItems(sortedItems);
-            } catch (err: any) {
-                setError(err.message);
-            }
-            setLoading(false);
-        };
-        fetchItems();
-        // Once, when the playlist opens. Not again when the tempo data changes:
-        // that happens whenever anyone saves a tempo, and would reload the
-        // list under the user.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    // The engine built the queue again from this playlist: a tempo chosen
-    // here, the tempo stepped on the now-playing screen, the range changed in
-    // Settings, or a shuffle. Show the tracks it now plays from.
-    useEffect(() => {
-        if(shownRevisionRef.current === selection.revision) {
-            return;
+    const rows = useMemo<Row[]>(() => {
+        if (pattern) {
+            return planOrder(tracks, tempoPattern, bpmRange);
         }
-        shownRevisionRef.current = selection.revision;
-        if(selection.sourceId !== playlistId) {
-            return;
+        if (!own || pending) {
+            return filterByTempo(tracks, tempo, bpmRange).map(track => ({ track, step: null }));
         }
-        setTempo(selection.tempo);
-        setFilteredItems(selection.listed);
-    }, [selection, playlistId]);
+        // The engine's order, for as far as it knows the playlist: it can hold
+        // it from an earlier visit, and tracks come and go in Spotify.
+        const missing = new Map(filterByTempo(tracks, tempo, bpmRange).map(track => [track.id, track]));
+        const byId = new Map(tracks.map(track => [track.id, track]));
+        const listed = selection.listed.flatMap((track) => {
+            const loaded = byId.get(track.id);
+            missing.delete(track.id);
+            return loaded ? [{ track: loaded, step: null }] : [];
+        });
+        // New in the playlist, or its tempo was corrected into the window.
+        return [...listed, ...[...missing.values()].map(track => ({ track, step: null }))];
+    }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
 
-    const handleItemClick = async (item: TrackObject, index: number) => {
-        selectTrack(item, source, queueAfter(filteredItems, index), tempo, filteredItems);
-        logEvent(getAnalytics(),'click_track');
-    }
+    const data = useMemo<(Row | typeof ACTIONS)[]>(() => [ACTIONS, ...rows], [rows]);
 
-    const handleTempoClick = async (item: TrackObject, index: number) => {
-        navigation.navigate('Tempo', {parent: item});
-    }
+    const playFrom = useCallback((index: number) => {
+        const picked = rows[index];
+        if (!picked) return;
+        // A tempo that was pressed a moment ago is what these rows show; the
+        // pick takes it along.
+        cancel();
+        const listed = rows.map(row => row.track);
+        if (pattern) {
+            // The pattern goes on with the rows below, and then from the top.
+            const inPlan = new Set(listed.map(track => track.id));
+            const reordered = [
+                ...listed.slice(index),
+                ...listed.slice(0, index),
+                ...tracks.filter(track => !inPlan.has(track.id)),
+            ];
+            selectTrack(picked.track, { ...source, tracks: reordered }, [], own ? selection.tempo : null, listed, picked.step);
+        } else {
+            // A track whose tempo was corrected out of the window is still in the
+            // list while it is in the queue. It is not played from here again.
+            const fitting = new Set(filterByTempo(listed, tempo, bpmRange).concat(picked.track).map(track => track.id));
+            const queue = queueAfter(listed, index).filter(track => fitting.has(track.id));
+            selectTrack(picked.track, source, queue, tempo, listed.filter(track => fitting.has(track.id)));
+        }
+    }, [rows, cancel, pattern, tracks, selectTrack, source, own, selection.tempo, tempo, bpmRange]);
 
-    // "Play shuffle": shuffle what the chosen tempo gives, play the first
-    // track and queue the rest. With nothing to play, the queue is left alone.
-    const handleShuffle = () => {
+    const onPressTrack = useCallback((_track: TrackObject, index: number) => {
+        playFrom(index);
+        logEvent(getAnalytics(), 'click_track');
+    }, [playFrom]);
+
+    const onFixTempo = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
+
+    const onPlay = () => {
+        const fitting = pattern ? null : new Set(filterByTempo(rows.map(row => row.track), tempo, bpmRange));
+        playFrom(fitting ? Math.max(0, rows.findIndex(row => fitting.has(row.track))) : 0);
+        logEvent(getAnalytics(), 'play');
+    };
+
+    const onShuffle = () => {
+        cancel();
         playShuffled(source, tempo);
-        logEvent(getAnalytics(),'shuffle');
-    }
+        logEvent(getAnalytics(), 'shuffle');
+    };
 
-    // While the slider is dragged: show what the tempo would give. The queue
-    // is not touched until the tempo is chosen.
-    const handlePreviewTempo = (value: number) => {
-        setFilteredItems(filterByTempo(items, value, bpmRange));
-    }
+    const onSlideEnd = (value: number) => {
+        choose(value);
+        logEvent(getAnalytics(), 'set_tempo', { value });
+    };
 
-    // A tempo was chosen, with the slider or its plus and minus buttons: the
-    // matching tracks, shuffled, become the list and the queue. What is
-    // playing keeps playing.
-    const handleChooseTempo = (value: number) => {
-        if(value === tempo && selection.sourceId === playlistId && selection.tempo === value) {
-            // The slider was touched and let go where it was: nothing was
-            // chosen, so the queue and its history stay as they are. The list
-            // goes back from the preview to what the queue plays from.
-            setFilteredItems(selection.listed);
-            return;
-        }
-        chooseTempo(value, source);
-    }
+    const onChangeMode = (mode: TempoMode) => {
+        flush();
+        setTempoMode(mode);
+        logEvent(getAnalytics(), 'set_tempo_mode', { mode });
+    };
 
-    if(loading) {
-        return <LoadingScreen />
-    }
+    const onAnyTempo = () => {
+        cancel();
+        chooseTempo(null, source);
+    };
 
-    if(error) {
-        return <ErrorScreen message={error} />
-    }
+    const editTempos = () => navigation.navigate('TempoPattern', { tracks });
+    const editRests = () => navigation.navigate('RestPattern');
 
-    return (
-        <View style={styles.container}>
-            <FlatList
-                ListHeaderComponent={
-                    <TrackFilterHeader
-                        data={items}
-                        value={tempo}
-                        onValueChange={handlePreviewTempo}
-                        onSlidingComplete={handleChooseTempo}
-                        onShuffle={handleShuffle}
-                        onSlideValue={setSlideValue}
+    const header = (
+        <ScreenHeader
+            title={name}
+            variant="compact"
+            onBack={() => navigation.goBack()}
+            backLabel="Back to playlists"
+            actions={<IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />}
+        />
+    );
+
+    if (status !== 'loaded' || tracks.length === 0) {
+        return (
+            <ScreenContainer scroll={false} padded={false} header={header}>
+                {status === 'loading' ? (
+                    <View style={styles.skeleton}>
+                        <SectionHeading title="Loading the tracks from Spotify" />
+                        {SKELETON_WIDTHS.map((width, index) => (
+                            <SkeletonRow key={width} titleWidth={width} opacity={Math.max(0.2, 1 - index * 0.11)} />
+                        ))}
+                    </View>
+                ) : status === 'failed' ? (
+                    <Message icon="alert-outline" warning title="Couldn't load the tracks" text={message} action="Try again" onAction={reload} />
+                ) : (
+                    <Message
+                        icon="playlist-music-outline"
+                        title="No tracks here yet"
+                        text="Add tracks to this playlist in Spotify, then load it again."
+                        action="Load again"
+                        onAction={reload}
                     />
-                }
-                keyExtractor={(item: TrackObject) => item.id}
-                data={filteredItems}
-                renderItem={({ item, index, separators }) => <TrackListItem
-                    onPress={() => handleItemClick(item, index)}
-                    onPressTempo={() => handleTempoClick(item, index)}
-                    item={item}
-                />}
-            />
-            {slideValue !== null && (
-                <View style={styles.bubble} pointerEvents="none">
-                    <Text style={styles.bubbleValue}>{Math.round(slideValue)}</Text>
-                    <Text style={styles.bubbleUnit}>BPM</Text>
+                )}
+            </ScreenContainer>
+        );
+    }
+
+    const none = rows.length === 0;
+    const total = countOf(tracks.length, 'track');
+    // With no step of the pattern or no track in the window, the slider being
+    // dragged is still under the finger: nothing around it may move.
+    const settledNone = none && !pending;
+    const active = nowPlaying.status !== 'none';
+    const moving = nowPlaying.status === 'playing' || nowPlaying.status === 'starting';
+    const standing = nowPlaying.status === 'paused' || nowPlaying.status === 'resting';
+
+    const countText = () => {
+        if (pattern) {
+            const shuffled = own && selection.shuffled && nowPlaying.track !== undefined;
+            return `${rows.length} of ${total}, ${shuffled ? 'shuffled' : 'in pattern order'}`;
+        }
+        if (tempo === null) return total;
+        const range = connectionLost ? ` · ${tempo} to ${tempo + bpmRange} BPM` : '';
+        return `${rows.length} of ${total}${range}`;
+    };
+
+    const actions = (
+        <View style={styles.actions}>
+            <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.count}>{countText()}</AppText>
+            {!connectionLost && (
+                <View style={styles.buttons}>
+                    {!pattern && tempo !== null && !none && (
+                        <Button title="Any tempo" variant="quiet" size="compact" onPress={onAnyTempo} style={styles.any} />
+                    )}
+                    {!none && (
+                        <>
+                            <Button title="Play" icon="play" size="compact" onPress={onPlay} accessibilityLabel="Play from the top" />
+                            <Button title="Shuffle" icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} />
+                        </>
+                    )}
                 </View>
             )}
         </View>
-    )
+    );
+
+    return (
+        <ScreenContainer scroll={false} padded={false} header={header}>
+            <FlatList<Row | typeof ACTIONS>
+                testID="tracks"
+                data={data}
+                keyExtractor={item => (item === ACTIONS ? ACTIONS : item.track.id)}
+                // The header above the list is 0.
+                stickyHeaderIndices={[1]}
+                contentContainerStyle={styles.list}
+                ListHeaderComponent={connectionLost ? (
+                    <Banner
+                        title="Lost the connection to Spotify"
+                        message="Playback has stopped. Reconnect to carry on where you were."
+                        actionLabel="Reconnect"
+                        onAction={retry}
+                        actionLoading={retrying}
+                        // The player says it too.
+                        silent={playerInFront}
+                        style={styles.banner}
+                    />
+                ) : (
+                    <TrackFilterHeader
+                        stepper={stepper}
+                        limits={limits}
+                        onChangeMode={onChangeMode}
+                        onSlideEnd={onSlideEnd}
+                        onEditTempos={editTempos}
+                        onEditRests={editRests}
+                        showTimer={!settledNone}
+                    />
+                )}
+                renderItem={({ item, index }) => (item === ACTIONS ? actions : (
+                    <TrackListItem
+                        item={item.track}
+                        index={index - 1}
+                        step={item.step}
+                        playing={nowPlaying.uri === item.track.uri && moving}
+                        paused={nowPlaying.uri === item.track.uri && standing}
+                        onPress={onPressTrack}
+                        onFixTempo={onFixTempo}
+                    />
+                ))}
+                ListFooterComponent={none ? (
+                    <NoTracks
+                        tracks={tracks}
+                        tempo={pattern ? null : tempo}
+                        range={bpmRange}
+                        carriesOn={active}
+                        onGoTo={choose}
+                        onAny={onAnyTempo}
+                        onEditTempos={editTempos}
+                    />
+                ) : (
+                    <AppText variant="secondary" color="textMuted" align="center" style={styles.tip}>
+                        Wrong BPM on a track? Hold its row to fix it.
+                    </AppText>
+                )}
+            />
+        </ScreenContainer>
+    );
+};
+
+interface NoTracksProps {
+    tracks: TrackObject[];
+    /** The chosen tempo; null under a tempo pattern. */
+    tempo: number | null;
+    range: number;
+    /** Something is playing, and goes on. */
+    carriesOn: boolean;
+    onGoTo: (tempo: number) => void;
+    onAny: () => void;
+    onEditTempos: () => void;
 }
 
-const styles = StyleSheet.create({
-    container: {
-        flex: 1
-    },
-    bubble: {
-        position: 'absolute',
-        top: '50%',
-        alignSelf: 'center',
-        transform: [{ translateY: -70 }],
-        backgroundColor: 'rgba(0, 0, 0, 0.85)',
-        borderRadius: 16,
-        paddingVertical: 24,
-        paddingHorizontal: 40,
-        alignItems: 'center'
-    },
-    bubbleValue: {
-        fontSize: 64,
-        fontWeight: 'bold'
-    },
-    bubbleUnit: {
-        fontSize: 18,
-        opacity: 0.7
+/** No track has the chosen tempo: where to go instead. */
+const NoTracks = ({ tracks, tempo, range, carriesOn, onGoTo, onAny, onEditTempos }: NoTracksProps) => {
+    const closest = tempo === null ? null : closestTempo(tracks, tempo, range);
+    const goesOn = carriesOn ? ' What is playing now carries on.' : '';
+    if (tempo === null) {
+        return (
+            <View style={styles.none}>
+                <AppText variant="trackTitle" heading align="center">No tracks at these tempos</AppText>
+                <AppText variant="line" color="textMuted" align="center" style={styles.noneText}>
+                    {`No track in this playlist is at any tempo of the pattern.${goesOn}`}
+                </AppText>
+                <Button title="Edit the pattern" size="medium" onPress={onEditTempos} style={styles.noneAction} />
+            </View>
+        );
     }
+    return (
+        <View style={styles.none}>
+            <AppText variant="trackTitle" heading align="center" accessibilityLiveRegion="polite">
+                {`No tracks between ${tempo} and ${tempo + range} BPM`}
+            </AppText>
+            <AppText variant="line" color="textMuted" align="center" style={styles.noneText}>
+                {closest === null
+                    ? `No track in this playlist has a BPM yet.${goesOn}`
+                    : `The closest tempo in this playlist is ${closest} BPM.${goesOn}`}
+            </AppText>
+            {closest !== null && (
+                <Button title={`Go to ${closest} BPM`} size="medium" onPress={() => onGoTo(closest)} style={styles.noneAction} />
+            )}
+            <Button title={`Any tempo, all ${countOf(tracks.length, 'track')}`} variant="quiet" onPress={onAny} style={styles.noneSecond} />
+        </View>
+    );
+};
+
+const styles = StyleSheet.create({
+    list: { paddingBottom: spacing.sm },
+    skeleton: { flex: 1, overflow: 'hidden' },
+    banner: { marginHorizontal: spacing.lg, marginTop: spacing.sm },
+    actions: {
+        alignItems: 'center',
+        backgroundColor: colors.ground,
+        columnGap: 6,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        minHeight: 52,
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.xs,
+    },
+    count: { flexBasis: 80, flexGrow: 1, flexShrink: 1 },
+    buttons: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    any: { paddingHorizontal: spacing.sm },
+    tip: { paddingHorizontal: spacing.xl, paddingVertical: spacing.md },
+    none: { alignItems: 'center', paddingHorizontal: spacing.xxl, paddingTop: spacing.lg },
+    noneText: { lineHeight: 22, marginTop: spacing.sm },
+    noneAction: { marginTop: spacing.xl },
+    noneSecond: { marginTop: spacing.sm },
 });

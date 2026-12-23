@@ -2,16 +2,18 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { MIN_TOUCH_SIZE, colors, radii, spacing } from '../../theme';
 import { AppText } from './AppText';
+import { Icon, IconName } from './Icon';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'quiet';
-export type ButtonSize = 'large' | 'medium' | 'small';
+export type ButtonVariant = 'primary' | 'secondary' | 'tonal' | 'quiet';
+export type ButtonSize = 'large' | 'medium' | 'small' | 'compact';
 
 export interface ButtonProps {
     title: string;
     onPress: () => void;
-    /** primary: filled pink. secondary: outlined. quiet: underlined text. */
+    icon?: IconName;
+    /** primary: filled pink. secondary: outlined. tonal: filled grey. quiet: underlined text. */
     variant?: ButtonVariant;
-    /** 56, 52 or 48 px high. A quiet button is always 44. */
+    /** 56, 52, 48 or 44 px high. Compact is also narrow, for a few in a row. A quiet button is always 44. */
     size?: ButtonSize;
     disabled?: boolean;
     /** Shows a spinner, and cannot be pressed. */
@@ -22,10 +24,11 @@ export interface ButtonProps {
     style?: StyleProp<ViewStyle>;
 }
 
-const HEIGHTS: Record<ButtonSize, number> = { large: 56, medium: 52, small: 48 };
+const HEIGHTS: Record<ButtonSize, number> = { large: 56, medium: 52, small: 48, compact: MIN_TOUCH_SIZE };
 
 export const Button = ({
     title,
+    icon,
     onPress,
     variant = 'primary',
     size = 'large',
@@ -50,7 +53,9 @@ export const Button = ({
                 styles.base,
                 { minHeight: quiet ? MIN_TOUCH_SIZE : HEIGHTS[size] },
                 quiet ? styles.quiet : styles.solid,
+                size === 'compact' && styles.compact,
                 variant === 'primary' && styles.primary,
+                variant === 'tonal' && styles.tonal,
                 variant === 'secondary' && styles.secondary,
                 pressed && styles.pressed,
                 disabled && styles.disabled,
@@ -62,8 +67,13 @@ export const Button = ({
                     <ActivityIndicator color={colors[color]} />
                 </View>
             )}
+            {icon && !loading && (
+                <View style={styles.icon}>
+                    <Icon name={icon} size={18} color={color} />
+                </View>
+            )}
             <AppText
-                variant={quiet || size === 'small' ? 'rowTitle' : 'button'}
+                variant={size === 'compact' ? 'label' : quiet || size === 'small' ? 'rowTitle' : 'button'}
                 color={color}
                 align="center"
                 style={[styles.title, quiet && styles.underlined]}
@@ -89,10 +99,13 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.md,
         paddingVertical: spacing.sm,
     },
+    compact: { paddingHorizontal: spacing.md },
+    tonal: { backgroundColor: colors.border },
     primary: { backgroundColor: colors.primary },
     secondary: { borderColor: colors.textSubtle, borderWidth: 1.5 },
     pressed: { opacity: 0.75 },
     disabled: { opacity: 0.4 },
+    icon: { marginRight: 6 },
     spinner: { marginRight: spacing.sm },
     title: { flexShrink: 1 },
     underlined: { textDecorationLine: 'underline' },

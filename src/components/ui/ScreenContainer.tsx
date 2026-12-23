@@ -7,6 +7,8 @@ export interface ScreenContainerProps {
     children: React.ReactNode;
     /** Stays at the top while the content scrolls, such as a ScreenHeader. */
     header?: React.ReactNode;
+    /** Stays at the bottom while the content scrolls, such as the button that ends the screen. */
+    footer?: React.ReactNode;
     /**
      * Lets the content scroll when it does not fit, which it may not with
      * large text or in landscape. False for a screen that is a list.
@@ -24,6 +26,7 @@ const ALL_EDGES: readonly Edge[] = ['top', 'right', 'bottom', 'left'];
 export const ScreenContainer = ({
     children,
     header,
+    footer,
     scroll = true,
     padded = true,
     edges = ALL_EDGES,
@@ -40,6 +43,7 @@ export const ScreenContainer = ({
             ) : (
                 <View style={[styles.fill, content]}>{children}</View>
             )}
+            {footer}
         </SafeAreaView>
     );
 };

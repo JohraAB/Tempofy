@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
-import { Artwork, Banner, Button, HOLD_DELAY_MS, HOLD_REPEAT_MS, IconButton, ListRow, SearchField, SegmentedControl, SkeletonRow, SortChip, Stepper, StepperProps, Toast } from '..';
+import { Artwork, Banner, Button, HOLD_DELAY_MS, HOLD_REPEAT_MS, IconButton, ListRow, SearchField, SegmentedControl, SkeletonRow, Slider, SortChip, Stepper, StepperProps, Toast } from '..';
 import { MIN_TOUCH_SIZE, typography } from '../../../theme';
 
 const styleOf = (element: { props: Record<string, any> }) => StyleSheet.flatten(element.props.style);
@@ -256,5 +256,47 @@ describe('SkeletonRow', () => {
         await render(<SkeletonRow />);
         expect(screen.queryByTestId('skeleton-row')).toBeNull();
         expect(screen.getByTestId('skeleton-row', { includeHiddenElements: true })).toBeTruthy();
+    });
+});
+
+describe('Slider', () => {
+    const drag = (dx: number, touches = 1) => ({
+        nativeEvent: { touches: [], changedTouches: [] },
+        touchHistory: {
+            touchBank: [{ touchActive: true, startPageX: 0, startPageY: 0, startTimeStamp: 0, currentPageX: dx, currentPageY: 0, currentTimeStamp: 2, previousPageX: 0, previousPageY: 0, previousTimeStamp: 1 }],
+            numberActiveTouches: touches, indexOfSingleActiveTouch: 0, mostRecentTimeStamp: 2,
+        },
+    });
+    const setup = async () => {
+        const onSlide = jest.fn();
+        const onSlideEnd = jest.fn();
+        await render(<Slider label="Tempo" value={130} min={60} max={200} step={2} valueText="130 BPM" onSlide={onSlide} onSlideEnd={onSlideEnd} />);
+        const thumb = screen.getByTestId('slider-thumb');
+        await fireEvent(thumb.parent as never, 'layout', { nativeEvent: { layout: { width: 280 } } });
+        return { onSlide, onSlideEnd, thumb };
+    };
+
+    it('follows the thumb, and takes the number where it is let go', async () => {
+        const { onSlide, onSlideEnd, thumb } = await setup();
+        await fireEvent(thumb, 'responderGrant', drag(0));
+        await fireEvent(thumb, 'responderMove', drag(20));
+        expect(onSlide).toHaveBeenLastCalledWith(140);
+        expect(onSlideEnd).not.toHaveBeenCalled();
+        await fireEvent(thumb, 'responderRelease', drag(20));
+        expect(onSlideEnd).toHaveBeenLastCalledWith(140);
+    });
+
+    it('changes nothing when it is only touched', async () => {
+        const { onSlide, onSlideEnd, thumb } = await setup();
+        await fireEvent(thumb, 'responderGrant', drag(0));
+        await fireEvent(thumb, 'responderRelease', drag(0));
+        expect(onSlide).not.toHaveBeenCalled();
+        expect(onSlideEnd).not.toHaveBeenCalled();
+    });
+
+    it('moves a step at a time for a screen reader', async () => {
+        const { onSlideEnd } = await setup();
+        await fireEvent(screen.getByLabelText('Tempo'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+        expect(onSlideEnd).toHaveBeenLastCalledWith(132);
     });
 });

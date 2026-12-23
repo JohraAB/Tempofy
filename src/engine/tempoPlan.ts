@@ -21,6 +21,40 @@ export interface TempoPlanOptions {
     random?: () => number;
 }
 
+/**
+ * Every track that some step matches, once each, in the order a pattern played
+ * from its first step comes to them. For a list on screen. While playing, a
+ * step that has run out starts over, so its tracks come back sooner than here.
+ */
+export function planOrder(tracks: readonly TrackObject[], tempos: readonly number[], range: number): PlanEntry[] {
+    const pools = new Map<number, { tracks: TrackObject[]; next: number }>();
+    for (const tempo of tempos) {
+        if (!pools.has(tempo)) {
+            pools.set(tempo, { tracks: filterByTempo(tracks, tempo, range), next: 0 });
+        }
+    }
+    const taken = new Set<string>();
+    const order: PlanEntry[] = [];
+    let found = true;
+    while (found) {
+        found = false;
+        tempos.forEach((tempo, step) => {
+            const pool = pools.get(tempo);
+            if (!pool) return;
+            while (pool.next < pool.tracks.length && taken.has(pool.tracks[pool.next].uri)) {
+                pool.next++;
+            }
+            const track = pool.tracks[pool.next];
+            if (track) {
+                taken.add(track.uri);
+                order.push({ track, step });
+                found = true;
+            }
+        });
+    }
+    return order;
+}
+
 interface Step {
     tempo: number;
     /** Every track of the step, in the order the tracks came in. */

@@ -5,7 +5,7 @@ import { logEvent } from '@react-native-firebase/analytics';
 import { AppContext } from '../../context/SpotifyContext';
 import { AuthenticateScreen } from '../Authenticate';
 import { PremiumRequiredScreen } from '../PremiumRequired';
-import { WelcomeScreen } from '../Welcome';
+import { STARTING_MS, WelcomeScreen } from '../Welcome';
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
@@ -227,4 +227,21 @@ describe('PremiumRequiredScreen', () => {
         await userEvent.press(button('Back'));
         expect(screen.getByText('Spotify Premium is needed')).toBeTruthy();
     });
+});
+
+it('does not keep the connect screen away for long on a bad network', async () => {
+    jest.useFakeTimers();
+    await render(<Spotify restoring><WelcomeScreen navigation={navigation} /></Spotify>);
+    await act(async () => { jest.advanceTimersByTime(STARTING_MS); });
+    expect(screen.queryByLabelText('Starting Tempofy')).toBeNull();
+    expect(screen.getByRole('button', { name: /Connect/ })).toBeTruthy();
+    jest.useRealTimers();
+});
+
+it('waits with the connect screen until it is known whether somebody is signed in', async () => {
+    const { rerender } = await render(<Spotify restoring><WelcomeScreen navigation={navigation} /></Spotify>);
+    expect(screen.getByLabelText('Starting Tempofy')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Connect/ })).toBeNull();
+    await rerender(<Spotify restoring={false} isConnected user={{ display_name: 'Alex' }}><WelcomeScreen navigation={navigation} /></Spotify>);
+    expect(screen.getByText('Welcome, Alex')).toBeTruthy();
 });

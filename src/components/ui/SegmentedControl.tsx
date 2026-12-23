@@ -1,13 +1,22 @@
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { colors, radii, spacing } from '../../theme';
+import { ColorName, colors, radii, spacing } from '../../theme';
 import { AppText } from './AppText';
+
+type SegmentTone = 'primary' | 'info' | 'light' | 'neutral';
+
+const TONES: Record<SegmentTone, { fill: ColorName; text: ColorName }> = {
+    primary: { fill: 'primary', text: 'onPrimary' },
+    info: { fill: 'info', text: 'onLight' },
+    light: { fill: 'text', text: 'onLight' },
+    neutral: { fill: 'border', text: 'text' },
+};
 
 export interface SegmentOption<T extends string | number> {
     value: T;
     label: string;
-    /** The colour when it is chosen: pink, or blue for a rest. */
-    tone?: 'primary' | 'info';
+    /** The colour when it is chosen: pink, blue for a rest, light, or grey for "off". */
+    tone?: SegmentTone;
 }
 
 export interface SegmentedControlProps<T extends string | number> {
@@ -17,6 +26,8 @@ export interface SegmentedControlProps<T extends string | number> {
     value: T;
     onChange: (value: T) => void;
     disabled?: boolean;
+    /** It lies on a card, so its own ground is the darker one. */
+    onCard?: boolean;
     style?: StyleProp<ViewStyle>;
 }
 
@@ -27,12 +38,13 @@ export const SegmentedControl = <T extends string | number>({
     value,
     onChange,
     disabled = false,
+    onCard = false,
     style,
 }: SegmentedControlProps<T>) => (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.group, disabled && styles.disabled, style]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.group, onCard && styles.onCard, disabled && styles.disabled, style]}>
         {options.map((option) => {
             const selected = option.value === value;
-            const tone = option.tone ?? 'primary';
+            const tone = TONES[option.tone ?? 'primary'];
             return (
                 <Pressable
                     key={option.value}
@@ -45,14 +57,14 @@ export const SegmentedControl = <T extends string | number>({
                     accessibilityState={{ checked: selected, selected, disabled }}
                     style={({ pressed }) => [
                         styles.segment,
-                        selected && { backgroundColor: colors[tone] },
+                        selected && { backgroundColor: colors[tone.fill] },
                         pressed && !selected && styles.pressed,
                     ]}
                 >
                     <AppText
                         variant="label"
                         align="center"
-                        color={selected ? (tone === 'info' ? 'onLight' : 'onPrimary') : 'textMuted'}
+                        color={selected ? tone.text : 'textMuted'}
                     >
                         {option.label}
                     </AppText>
@@ -69,6 +81,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         padding: spacing.xs,
     },
+    onCard: { backgroundColor: colors.ground },
     segment: {
         alignItems: 'center',
         borderRadius: radii.artwork,

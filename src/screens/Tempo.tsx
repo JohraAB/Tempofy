@@ -6,7 +6,7 @@ import { AppContext } from '../context/SpotifyContext';
 import { TempoContext } from '../context/TempoContext';
 import { BpmCounter } from '../components/BpmCounter';
 import { TempoCounter } from '../components/TempoCounter';
-import { AppText, Artwork, Button, Icon, ScreenContainer, ScreenHeader, Toast, useOwnHeader } from '../components/ui';
+import { AppText, Artwork, Button, Icon, ScreenContainer, ScreenHeader, Toast } from '../components/ui';
 import { useTempoCounter } from '../helpers/hooks';
 import { MAX_TEMPO, MIN_TEMPO, isSavableTempo } from '../helpers/tempo';
 import { TrackObject } from '../helpers/types';
@@ -19,10 +19,9 @@ type SaveState = 'idle' | 'saving' | 'waiting' | 'failed';
 
 /** With a track: corrects its tempo. Without one: a counter that saves nothing. */
 export const TempoScreen = ({ route, navigation }: any) => {
-    useOwnHeader(navigation);
     const track: TrackObject | undefined = route.params?.parent;
     const goBack = () => navigation.goBack();
-    return track ? <TrackTempo track={track} goBack={goBack} /> : <BpmCounter onBack={goBack} />;
+    return track ? <TrackTempo key={track.id} track={track} goBack={goBack} /> : <BpmCounter onBack={goBack} />;
 };
 
 const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void }) => {
@@ -97,7 +96,7 @@ const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void 
 
     return (
         <ScreenContainer
-            header={<ScreenHeader title="Correct this track's BPM" variant="compact" onBack={goBack} backLabel="Back to tracks" />}
+            header={<ScreenHeader title="Correct this track's BPM" variant="compact" onBack={goBack} />}
             contentStyle={styles.content}
         >
             <View style={styles.track}>

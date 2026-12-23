@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleProp, StyleSheet, ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleProp, StyleSheet, ViewStyle } from 'react-native';
 import { ColorName, MIN_TOUCH_SIZE, colors, radii } from '../../theme';
 import { Icon, IconName } from './Icon';
 
@@ -12,9 +12,11 @@ export interface IconButtonProps {
     size?: number;
     iconSize?: number;
     color?: ColorName;
-    /** plain: the icon alone. filled: on a rounded square. solid: dark, on a light circle. */
-    variant?: 'plain' | 'filled' | 'solid';
+    /** plain: the icon alone. filled: on a rounded square. solid: dark, on a light circle. rest: dark, on a blue one. */
+    variant?: 'plain' | 'filled' | 'solid' | 'rest';
     disabled?: boolean;
+    /** Shows a spinner in place of the icon, and cannot be pressed. */
+    loading?: boolean;
     /** For a button that is on or off, such as a pin. */
     selected?: boolean;
     accessibilityHint?: string;
@@ -30,30 +32,33 @@ export const IconButton = ({
     color,
     variant = 'plain',
     disabled = false,
+    loading = false,
     selected,
     accessibilityHint,
     style,
 }: IconButtonProps) => {
     const side = Math.max(size, MIN_TOUCH_SIZE);
+    const tint = color ?? (variant === 'solid' || variant === 'rest' ? 'onLight' : 'text');
     return (
         <Pressable
             onPress={onPress}
-            disabled={disabled}
+            disabled={disabled || loading}
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityHint={accessibilityHint}
-            accessibilityState={{ disabled, selected }}
+            accessibilityState={{ disabled: disabled || loading, busy: loading, selected }}
             style={({ pressed }) => [
                 styles.base,
                 { width: side, height: side },
                 variant === 'filled' && styles.filled,
                 variant === 'solid' && styles.solid,
+                variant === 'rest' && styles.rest,
                 pressed && styles.pressed,
                 disabled && styles.disabled,
                 style,
             ]}
         >
-            <Icon name={icon} size={iconSize} color={color ?? (variant === 'solid' ? 'onLight' : 'text')} />
+            {loading ? <ActivityIndicator color={colors[tint]} /> : <Icon name={icon} size={iconSize} color={tint} />}
         </Pressable>
     );
 };
@@ -62,6 +67,7 @@ const styles = StyleSheet.create({
     base: { alignItems: 'center', flexShrink: 0, justifyContent: 'center' },
     filled: { backgroundColor: colors.border, borderRadius: radii.control },
     solid: { backgroundColor: colors.text, borderRadius: radii.full },
+    rest: { backgroundColor: colors.info, borderRadius: radii.full },
     pressed: { opacity: 0.6 },
     disabled: { opacity: 0.4 },
 });

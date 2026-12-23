@@ -183,7 +183,7 @@ describe('skip mode: rest, then the next track', () => {
 
         await advance(30000);
         phases.push(snapshot().phase);
-        expect(snapshot().rest).toEqual({ endsAt: Date.now() + 5000, total: 5000, index: 0, then: 'nextTrack', trackAfter: b });
+        expect(snapshot().rest).toEqual({ endsAt: Date.now() + 5000, total: 5000, index: 0, then: 'nextTrack', startsTrack: true, trackAfter: b });
         expect(snapshot().currentTrack).toBe(a);
         expect(snapshot().nextTrack).toBe(b);
 
@@ -483,7 +483,7 @@ describe('making a rest longer', () => {
 
         expect(snapshot().phase).toBe('resting');
         expect(snapshot().rest).toEqual({
-            endsAt: Date.now() + 3000 + 15000, total: 20000, index: 0, then: 'nextTrack', trackAfter: b,
+            endsAt: Date.now() + 3000 + 15000, total: 20000, index: 0, then: 'nextTrack', startsTrack: true, trackAfter: b,
         });
 
         await advance(17999);
@@ -3398,5 +3398,168 @@ describe('a rest in skip mode, as the app does it: the next track is cued first'
         await settleCue();
         expect(snapshot().phase).toBe('playing');
         expect(snapshot().currentTrack).toBe(c);
+    });
+});
+
+describe('what the screens show', () => {
+    it('says after a rest whether a new track starts or the same one goes on', async () => {
+        const { advance, settleCue, snapshot } = await playing({ config: { autoSkipMode: AutoSkipMode.Pause } });
+        await advance(30000);
+        await settleCue();
+        expect(snapshot().phase).toBe('resting');
+        expect(snapshot().rest).toMatchObject({ startsTrack: false, trackAfter: a });
+
+        const skipping = await playing();
+        await skipping.advance(30000);
+        await skipping.settleCue();
+        expect(skipping.snapshot().rest).toMatchObject({ startsTrack: true, trackAfter: b });
+    });
+
+    it('names the playlist, and says whether its queue is shuffled', async () => {
+        const { engine, flush, snapshot } = setup();
+        expect(snapshot().selection).toMatchObject({ sourceName: null, tracks: [] });
+        engine.selectTrack(a, { ...all, name: 'Spin' }, [b]);
+        await flush();
+        expect(snapshot().selection).toMatchObject({ sourceName: 'Spin', tracks: all.tracks, shuffled: false });
+        engine.playShuffled({ ...all, name: 'Spin' }, null);
+        await flush();
+        expect(snapshot().selection.shuffled).toBe(true);
+    });
+
+    it('knows how far the track has come', async () => {
+        const { engine, report, advance } = await playing();
+        report({ position: 4000 });
+        await advance(3000);
+        expect(engine.getPosition()).toBe(7000);
+        report({ isPaused: true, position: 7000 });
+        await advance(5000);
+        expect(engine.getPosition()).toBe(7000);
+        expect(setup().engine.getPosition()).toBeNull();
+    });
+
+    it('goes on from the step a track was picked for, when more than one holds it', async () => {
+        const both = track('both', 112);
+        const low = track('low', 109);
+        const high = track('high', 115);
+        const source = sourceOf([both, low, high]);
+        const config = { tempoMode: 'pattern', tempoPattern: [108, 112] } as const;
+
+        const first = setup({ config: { ...config, tempoPattern: [108, 112] } });
+        first.engine.selectTrack(both, source, [], null, source.tracks, 0);
+        await first.flush();
+        expect(first.snapshot().tempo.step).toBe(0);
+        expect(first.snapshot().nextTrack).toBe(high);
+
+        const second = setup({ config: { ...config, tempoPattern: [108, 112] } });
+        second.engine.selectTrack(both, source, [], null, source.tracks, 1);
+        await second.flush();
+        expect(second.snapshot().tempo.step).toBe(1);
+        expect(second.snapshot().nextTrack).toBe(low);
+    });
+});
+
+describe('a queued track that could not be played', () => {
+    const failing = async (config: object, picked = a, upcoming = [b, c]) => {
+        const ctx = setup({ config });
+        ctx.engine.selectTrack(picked, all, upcoming);
+        await ctx.flush();
+        ctx.report({ position: 4000 });
+        ctx.player.fail('playUri', new Error('No'));
+        ctx.engine.next();
+        await ctx.flush();
+        expect(ctx.snapshot().phase).toBe('error');
+        return ctx;
+    };
+
+    it('is passed over in what comes next, as Next does', async () => {
+        const { engine, snapshot, flush, player } = await failing({});
+        expect(snapshot().error?.track).toBe(b);
+        expect(snapshot().nextTrack).toBe(c);
+        expect(snapshot().canSkipNext).toBe(true);
+        engine.next();
+        await flush();
+        expect(player.callsOf('play').pop()).toBe('play c');
+        expect(snapshot().nextTrack).toBeUndefined();
+        expect(snapshot().canSkipNext).toBe(false);
+    });
+
+    it('has not come anywhere, also while the track before it plays on', async () => {
+        const { engine, advance } = await failing({});
+        expect(engine.getPosition()).toBeNull();
+        await advance(5000);
+        expect(engine.getPosition()).toBeNull();
+    });
+
+    it('shows its own step of the tempo pattern', async () => {
+        const quick = track('quick', 150);
+        const slow = track('slow', 110);
+        const { engine, player, flush, snapshot } = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+        engine.selectTrack(quick, sourceOf([quick, slow]), []);
+        await flush();
+        expect(snapshot().tempo).toMatchObject({ step: 0, current: 150, next: 110 });
+        player.fail('playUri', new Error('No'));
+        engine.next();
+        await flush();
+        expect(snapshot().tempo).toMatchObject({ step: 1, current: 110 });
+        expect(snapshot().canSkipNext).toBe(true);
+    });
+});
+
+describe('what comes next, for the screens', () => {
+    const quick = track('quick', 150);
+    const slow = track('slow', 110);
+    const patternOf = (tempoPattern: number[]) => ({ config: { tempoMode: 'pattern' as const, tempoPattern } });
+
+    it('is the same track again when a pattern comes back to it', async () => {
+        const { engine, player, flush, snapshot } = setup(patternOf([150, 110, 110]));
+        engine.selectTrack(slow, sourceOf([quick, slow]), [], null, undefined, 1);
+        await flush();
+        expect(snapshot().currentTrack).toBe(slow);
+        expect(snapshot().nextTrack).toBe(slow);
+        expect(snapshot().tempo).toMatchObject({ step: 1, nextStep: 2, next: 110 });
+        engine.next();
+        await flush();
+        expect(player.callsOf('play').pop()).toBe('play slow');
+    });
+
+    it('is the track that is left while Previous is under way', async () => {
+        const { engine, player, flush, snapshot } = setup();
+        engine.selectTrack(a, all, [b, c]);
+        await flush();
+        engine.next();
+        await flush();
+        const release = player.hold('playUri');
+        engine.previous();
+        await flush();
+        expect(snapshot().targetTrack).toBe(a);
+        expect(snapshot().nextTrack).toBe(b);
+        release();
+        await flush();
+        expect(snapshot().nextTrack).toBe(b);
+    });
+
+    it('goes with the step of a picked track that could not be played', async () => {
+        const { engine, player, flush, snapshot } = setup(patternOf([150, 110]));
+        engine.selectTrack(quick, sourceOf([quick, slow]), []);
+        await flush();
+        player.fail('playUri', new Error('No'));
+        engine.selectTrack(slow, sourceOf([quick, slow]), [], null, undefined, 1);
+        await flush();
+        expect(snapshot().phase).toBe('error');
+        expect(snapshot().tempo).toMatchObject({ step: 1, current: 110 });
+    });
+
+    it('has no step that the pattern does not have any more', async () => {
+        const { engine, player, flush, snapshot } = setup(patternOf([150, 150, 110]));
+        engine.selectTrack(quick, sourceOf([quick, slow]), [], null, undefined, 1);
+        await flush();
+        player.fail('playUri', new Error('No'));
+        engine.next();
+        await flush();
+        expect(snapshot().tempo).toMatchObject({ step: 2, current: 110 });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150, 110] });
+        expect(snapshot().tempo).toMatchObject({ stepCount: 2, step: 1, current: 110 });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150] });
+        expect(snapshot().tempo).toMatchObject({ stepCount: 1, step: null, current: null });
     });
 });

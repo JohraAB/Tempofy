@@ -1,7 +1,6 @@
 import React, { useContext } from 'react';
-import { Alert } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
-import { NowPlayingContext, NowPlayingContextProvider } from '../NowPlayingContext';
+import { NowPlayingContext, NowPlayingContextProvider, TimeLeftContext } from '../NowPlayingContext';
 import { QueueContext } from '../QueueContext';
 import { SettingsContext } from '../SettingsContext';
 import { AppContext } from '../SpotifyContext';
@@ -48,7 +47,7 @@ const setup = async (override: Partial<typeof defaultSettings> = {}) => {
         </AppContext.Provider>
     );
     const { result, rerender } = await renderHook(
-        () => ({ now: useContext(NowPlayingContext), queue: useContext(QueueContext) }),
+        () => ({ now: useContext(NowPlayingContext), time: useContext(TimeLeftContext), queue: useContext(QueueContext) }),
         { wrapper },
     );
     /** Spotify reports a state, or the session changes: the Spotify context re-renders. */
@@ -87,7 +86,7 @@ describe('NowPlayingContext', () => {
         const { result } = await mounted();
 
         expect(result.current.now.phase).toBe('idle');
-        expect(result.current.now.timeLeft).toBeNull();
+        expect(result.current.time.timeLeft).toBeNull();
         expect(result.current.now.isAutoPausing).toBe(false);
         expect(result.current.queue).toEqual({ queue: [], canSkipNext: false, canSkipPrevious: false, currentTrack: undefined });
     });
@@ -102,7 +101,7 @@ describe('NowPlayingContext', () => {
         expect(result.current.queue.queue).toEqual([b]);
         expect(result.current.queue.canSkipNext).toBe(true);
         expect(result.current.now.nextTrack).toBe(b);
-        expect(result.current.now.timeLeft).toBe(30000);
+        expect(result.current.time.timeLeft).toBe(30000);
         expect(result.current.now.countdownTotal).toBe(30000);
         expect(result.current.now.countdownEndsWith).toBe('nextTrack');
     });
@@ -136,7 +135,6 @@ describe('NowPlayingContext', () => {
             result.current.now.setSelectedTempo(150);
         });
 
-        expect(result.current.now.selectedTempo).toBe(150);
         expect(result.current.queue.queue).toEqual([fast]);
         expect(result.current.now.selection).toMatchObject({ sourceId: 'playlist-1', tempo: 150, listed: [fast] });
     });
@@ -163,13 +161,13 @@ describe('NowPlayingContext', () => {
 
         expect(result.current.now.trackAfterRest).toBe(b);
         expect(result.current.now.pauseTotal).toBe(5000);
-        expect(result.current.now.restTimeLeft).toBe(5000);
+        expect(result.current.time.restTimeLeft).toBe(5000);
 
         await act(async () => {
             result.current.now.extendRest(15000);
         });
         await waitFor(() => expect(result.current.now.pauseTotal).toBe(20000));
-        expect(result.current.now.restTimeLeft).toBe(20000);
+        expect(result.current.time.restTimeLeft).toBe(20000);
         expect(result.current.now.restPattern.lengths).toEqual([5000]);
 
         await act(async () => {
@@ -180,7 +178,6 @@ describe('NowPlayingContext', () => {
     });
 
     it('says when Spotify could not be reached', async () => {
-        jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
         jest.spyOn(console, 'log').mockImplementation(() => undefined);
         const { player, result } = await mounted();
         player.fail('playUri', Object.assign(new Error('Connection attempt failed.'), { code: 'CONNECTION_FAILED' }));
@@ -202,11 +199,10 @@ describe('NowPlayingContext', () => {
         expect(result.current.now.phase).toBe('idle');
         expect(result.current.queue.currentTrack).toBeUndefined();
         expect(result.current.queue.queue).toEqual([]);
-        expect(result.current.now.timeLeft).toBeNull();
+        expect(result.current.time.timeLeft).toBeNull();
     });
 
     it("says so when a track could not be played, and tries again when asked", async () => {
-        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
         // The engine logs the failure.
         jest.spyOn(console, 'log').mockImplementation(() => undefined);
         const { player, result } = await mounted();
@@ -219,16 +215,25 @@ describe('NowPlayingContext', () => {
 
         expect(result.current.now.error).toEqual({ track: a, message: 'Track is not available', connection: false });
         expect(result.current.now.connectionLost).toBe(false);
-        expect(alert).toHaveBeenCalledWith("Couldn't play Track a", 'Track is not available', expect.any(Array));
 
         player.succeed('playUri');
-        const buttons = alert.mock.calls[0][2] ?? [];
         await act(async () => {
-            buttons.find(button => button.text === 'Try again')?.onPress?.();
+            result.current.now.retry();
         });
         await waitFor(() => expect(result.current.now.phase).toBe('playing'));
 
         expect(result.current.now.error).toBeNull();
         expect(result.current.queue.currentTrack).toBe(a);
+    });
+
+    it('keeps what Spotify last said while the connection is down, and drops it at sign-out', async () => {
+        const { result, update } = await setup();
+        const playerState = { isPaused: false, playbackPosition: 0, track: { uri: 'spotify:track:x', name: 'x', duration: 1, artist: { name: 'y' } } };
+        await update({ playerState });
+        await update({ playerState: undefined });
+        expect(result.current.now.spotifyState).toEqual(playerState);
+        await update({ isConnected: false });
+        await update({ isConnected: true });
+        expect(result.current.now.spotifyState).toBeUndefined();
     });
 });

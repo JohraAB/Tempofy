@@ -4,24 +4,21 @@ import { PlaylistListItem } from '../components/PlaylistListItem';
 import {
     AppText,
     Button,
-    Icon,
     IconButton,
-    IconName,
+    Message,
     ScreenContainer,
     ScreenHeader,
     SearchField,
     SectionHeading,
     SkeletonRow,
     SortChip,
-    useOwnHeader,
 } from '../components/ui';
 import { AppContext } from '../context/SpotifyContext';
 import { getUserPlaylists } from '../helpers/data';
 import { Playlist, PlaylistSort, buildPlaylistSections } from '../helpers/playlists';
 import { usePinnedPlaylists } from '../helpers/usePinnedPlaylists';
-import { codeOf } from '../spotify/errors';
-import { statusOf } from '../spotify/webApi';
-import { colors, radii, spacing } from '../theme';
+import { describeLoadFailure } from '../spotify/webApi';
+import { spacing } from '../theme';
 
 const SORTS: { value: PlaylistSort; label: string }[] = [
     { value: 'spotify', label: 'Spotify order' },
@@ -36,25 +33,12 @@ type Load =
     | { status: 'failed'; message: string }
     | { status: 'loaded'; items: Playlist[] };
 
-/** What to tell the user. The connection is only blamed when Spotify and its sign-in were not reached at all. */
-const describeFailure = (err: unknown): string => {
-    const status = statusOf(err);
-    if (status !== undefined) {
-        return `Spotify answered with an error (${status}). Wait a moment and try again. You're still signed in to Spotify.`;
-    }
-    if (codeOf(err) === 'TOKEN_SWAP_FAILED') {
-        return "Tempofy couldn't renew its access to Spotify. Wait a moment and try again. You're still signed in to Spotify.";
-    }
-    return "Check your internet connection and try again. You're still signed in to Spotify.";
-};
-
 export const PlaylistScreen = ({ navigation }: any) => {
     const { isConnected, api, user, setUserPressedConnected } = useContext(AppContext);
     const [load, setLoad] = useState<Load>({ status: 'loading' });
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState<PlaylistSort>('spotify');
     const { pinnedIds, togglePin } = usePinnedPlaylists(user.id);
-    useOwnHeader(navigation);
 
     // The answer to an older request is dropped: another one was made since,
     // or the session it belongs to is over.
@@ -68,7 +52,7 @@ export const PlaylistScreen = ({ navigation }: any) => {
         try {
             result = { status: 'loaded', items: await getUserPlaylists(api) };
         } catch (err) {
-            result = { status: 'failed', message: describeFailure(err) };
+            result = { status: 'failed', message: describeLoadFailure(err) };
         }
         if (request === requestRef.current) {
             setLoad(result);
@@ -214,27 +198,6 @@ export const PlaylistScreen = ({ navigation }: any) => {
     );
 };
 
-interface MessageProps {
-    icon: IconName;
-    warning?: boolean;
-    title: string;
-    text: string;
-    action: string;
-    onAction: () => void;
-}
-
-/** One message in the middle of the screen, with one thing to do about it. */
-const Message = ({ icon, warning = false, title, text, action, onAction }: MessageProps) => (
-    <ScreenContainer edges={[]} contentStyle={styles.message}>
-        <View style={styles.messageIcon}>
-            <Icon name={icon} size={28} color={warning ? 'warning' : 'link'} />
-        </View>
-        <AppText variant="trackTitle" heading align="center" style={styles.messageTitle}>{title}</AppText>
-        <AppText variant="line" color="textMuted" align="center" style={styles.messageText}>{text}</AppText>
-        <Button title={action} size="medium" onPress={onAction} style={styles.messageAction} />
-    </ScreenContainer>
-);
-
 const styles = StyleSheet.create({
     search: { marginHorizontal: spacing.lg, marginTop: spacing.sm },
     sorts: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
@@ -242,16 +205,4 @@ const styles = StyleSheet.create({
     listContent: { paddingBottom: spacing.sm, paddingTop: spacing.xs },
     skeleton: { flex: 1, marginTop: spacing.md, overflow: 'hidden' },
     noMatch: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl },
-    message: { alignItems: 'center', justifyContent: 'center', paddingBottom: 80, paddingHorizontal: spacing.xxl },
-    messageIcon: {
-        alignItems: 'center',
-        backgroundColor: colors.raised,
-        borderRadius: radii.card,
-        height: 56,
-        justifyContent: 'center',
-        width: 56,
-    },
-    messageTitle: { marginTop: 20 },
-    messageText: { lineHeight: 22, marginTop: spacing.sm },
-    messageAction: { marginTop: spacing.xl },
 });

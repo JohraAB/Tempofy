@@ -96,8 +96,3 @@ export function tempoBounds(tracks: readonly TrackObject[]): TempoBounds | null 
     }
     return bounds;
 }
-
-/** Keeps a tempo within the bounds. */
-export function clampTempo(value: number, bounds: TempoBounds): number {
-    return Math.min(Math.max(value, bounds.min), bounds.max);
-}

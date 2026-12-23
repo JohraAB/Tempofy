@@ -1,111 +1,124 @@
-import React, { useContext, useEffect, useState } from "react";
-import { TouchableOpacity, View } from "react-native";
-import { AppContext } from "../context/SpotifyContext";
-import { Icon, makeStyles, Text } from '@rneui/themed';
-import { FullScreen } from "./FullScreen";
-import { NowPlayingContext } from "../context/NowPlayingContext";
-import { PauseProgressBar } from "./PauseProgressBar";
+import React, { useContext } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
-import { PlayerState } from "../helpers/types";
+import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
+import { QueueContext } from '../context/QueueContext';
+import { AppContext } from '../context/SpotifyContext';
+import { formatClock } from '../helpers/format';
+import { navigationRef, useCurrentRoute } from '../navigation';
+import { colors, radii, spacing } from '../theme';
+import { PauseProgressBar } from './PauseProgressBar';
+import { PlayPauseButton } from './player/PlayPauseButton';
+import { useNowPlayingView } from './player/useNowPlayingView';
+import { useRetry } from './player/useRetry';
+import { AppText, Artwork, IconButton, Toast } from './ui';
 
+/** The mini-player, under every screen but the player itself. */
 export const NowPlayingBar = () => {
-    const { isConnected, playerState } = useContext(AppContext);
-    const { timeLeft, isAutoPausing, togglePlayPause } = useContext(NowPlayingContext);
-    const styles = useStyles();
+    const { isConnected } = useContext(AppContext);
+    const { nextTrack, countdownEndsWith, restStartsTrack, skipToNext, skipRest } = useContext(NowPlayingContext);
+    const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
+    const { canSkipNext } = useContext(QueueContext);
+    const { retry, retrying } = useRetry();
+    const view = useNowPlayingView();
+    const route = useCurrentRoute();
+    // Android, on its side: App only clears the bottom there.
+    const { left, right } = useSafeAreaInsets();
 
-    const [modalVisible, setModalVisible] = useState(false);
-    // Retain the most recent player state so a transient Spotify App Remote drop
-    // (which clears playerState to undefined) doesn't unmount and close the
-    // fullscreen. The modal stays open and recovers when the connection returns.
-    const [lastPlayerState, setLastPlayerState] = useState<PlayerState | undefined>(undefined);
-    const secondsLeft = timeLeft ? Math.floor(timeLeft / 1000) : null;
-
-    useEffect(() => {
-        if(playerState) {
-            setLastPlayerState(playerState);
-        }
-    },[playerState])
-
-    useEffect(() => {
-        if(modalVisible) {
-            logEvent(getAnalytics(),'show_fullscreen');
-        }
-    },[modalVisible])
-
-    if(!isConnected) {
+    if (!isConnected || view.status === 'none' || route === 'Player') {
         return null;
     }
 
-    // During the rest the button shows as playing; a tap then keeps the music
-    // paused, so the instructor stays in control (the engine decides).
-    const onTogglePlayPause = () => {
-        togglePlayPause();
-        logEvent(getAnalytics(),'toggle_play_pause');
-    }
+    const { status, title, artist } = view;
+    const resting = status === 'resting';
+    const disconnected = status === 'disconnected';
 
-    const getValidTimeLeft = (value: number | null) => {
-        return value && value > 0 ? (value+'s') : '-'
-    }
+    const openPlayer = () => {
+        if (navigationRef.isReady()) navigationRef.navigate('Player');
+        logEvent(getAnalytics(), 'show_fullscreen');
+    };
 
-    // Fall back to the last known state so the bar and fullscreen stay put
-    // through a transient Spotify drop instead of vanishing.
-    const displayState = playerState ?? lastPlayerState;
+    /** What the timer is about to do, in a few words. */
+    const timer = () => {
+        if (timeLeft === null || countdownEndsWith === null || countdownEndsWith === 'repeat') return null;
+        return `${countdownEndsWith === 'rest' || nextTrack ? 'Rest' : 'Stops'} in ${formatClock(timeLeft)}`;
+    };
 
-    if(!displayState) {
-        return null;
-    }
+    const firstLine = resting ? `Resting ${formatClock(restTimeLeft ?? 0)}` : title;
+    const secondLine = {
+        none: '',
+        starting: `Starting · ${artist}`,
+        playing: [timer(), artist].filter(Boolean).join(' · '),
+        paused: `Paused · ${artist}`,
+        resting: restStartsTrack ? `Next: ${title}` : `Then on with ${title}`,
+        failed: `Couldn't play it · ${artist}`,
+        disconnected: `Stopped, no connection · ${artist}`,
+    }[status];
 
     return (
-        <>
-            <TouchableOpacity style={styles.container} onPress={() => setModalVisible(!modalVisible)}>
-                <Icon name={'keyboard-arrow-up'}/>
-                <View style={styles.trackContainer}>
-                    <Text>{displayState.track.artist.name} - {displayState.track.name}</Text>
-                    <Text>{getValidTimeLeft(secondsLeft)}</Text>
-                </View>
-                <TouchableOpacity style={styles.controlIcon} onPress={() => onTogglePlayPause()}>
-                    <Icon raised name={(isAutoPausing || !displayState.isPaused) ? 'pause' : 'play-arrow'}/>
-                </TouchableOpacity>
-                <PauseProgressBar
-                    height={3}
-                    playColor={'#ffffff'}
-                    pauseColor={'#ffcf70'}
-                    trackColor={'rgba(0,0,0,0.2)'}
-                    style={styles.pauseBar}
+        <View style={[styles.container, { marginLeft: left, marginRight: right }]}>
+            {status === 'failed' && (
+                <Toast
+                    message={retrying ? `Trying ${title} again` : `Couldn't play ${title}`}
+                    actionLabel={retrying ? undefined : 'Try again'}
+                    onAction={retry}
+                    style={styles.toast}
                 />
-            </TouchableOpacity>
-            <FullScreen
-                playerState={displayState}
-                visible={modalVisible}
-                onRequestClose={() => {
-                    setModalVisible(false);
-                }}
-            />
-        </>
-    )
-}
+            )}
+            <View style={styles.bar}>
+                <PauseProgressBar height={3} style={styles.progress} />
+                <View style={styles.row}>
+                    <Pressable
+                        onPress={openPlayer}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open the player. ${firstLine}. ${secondLine}`}
+                        style={({ pressed }) => [styles.track, pressed && styles.pressed]}
+                    >
+                        <View style={(resting || disconnected) && styles.dimmed}>
+                            <Artwork title={title} size={44} />
+                        </View>
+                        <View style={styles.text}>
+                            {/* Beside the buttons there is no room for very large text, and the
+                                time left must never be what is cut off. */}
+                            <AppText
+                                variant={resting ? 'trackTitle' : 'rowTitle'}
+                                color={resting ? 'info' : 'text'}
+                                numberOfLines={1}
+                                maxFontSizeMultiplier={1.5}
+                                adjustsFontSizeToFit={resting}
+                                minimumFontScale={0.6}
+                            >
+                                {firstLine}
+                            </AppText>
+                            <AppText variant="secondary" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={1.5}>{secondLine}</AppText>
+                        </View>
+                    </Pressable>
+                    {resting && restStartsTrack ? (
+                        // One button: the next track is the one that waits.
+                        <IconButton icon="skip-next" label="Start the next track now" variant="rest" size={48} onPress={skipRest} />
+                    ) : !disconnected && (
+                        <>
+                            {resting
+                                ? <IconButton icon="play" label="End the rest now" variant="rest" onPress={skipRest} />
+                                : <PlayPauseButton status={status} size={44} iconSize={24} />}
+                            <IconButton icon="skip-next" label="Next track" iconSize={28} onPress={skipToNext} disabled={!canSkipNext} />
+                        </>
+                    )}
+                </View>
+            </View>
+        </View>
+    );
+};
 
-const useStyles = makeStyles((theme) => ({
-    container: {
-        backgroundColor: theme.colors.primary,
-        alignContent: 'space-between',
-        alignItems: 'center',
-        flexDirection: 'row'
-    },
-    trackContainer: {
-        flex: 1,
-        flexDirection: 'column',
-        padding: 10
-    },
-    controlIcon: {
-    },
-    pauseBar: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        width: undefined,
-        borderRadius: 0,
-    },
-}));
-  
+const styles = StyleSheet.create({
+    container: { backgroundColor: colors.ground, paddingBottom: spacing.xs, paddingHorizontal: spacing.sm, paddingTop: spacing.xs },
+    toast: { marginBottom: spacing.sm, marginHorizontal: spacing.sm },
+    bar: { backgroundColor: colors.border, borderRadius: radii.card, overflow: 'hidden' },
+    progress: { borderRadius: 0 },
+    row: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, minHeight: 64, paddingHorizontal: 10 },
+    track: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.md, minHeight: 64, paddingVertical: spacing.xs },
+    text: { flex: 1, minWidth: 0 },
+    dimmed: { opacity: 0.45 },
+    pressed: { opacity: 0.7 },
+});

@@ -1,6 +1,5 @@
 import {
     buildTrackSelection,
-    clampTempo,
     filterByTempo,
     matchesTempo,
     queueAfter,
@@ -224,7 +223,7 @@ describe('sortByTempo', () => {
     });
 });
 
-describe('tempoBounds and clampTempo', () => {
+describe('tempoBounds', () => {
     it('finds the slowest and fastest known tempo', () => {
         expect(tempoBounds(playlist)).toEqual({ min: 99, max: 106 });
         expect(tempoBounds([mid])).toEqual({ min: 103, max: 103 });
@@ -233,13 +232,5 @@ describe('tempoBounds and clampTempo', () => {
     it('has no bounds when no track has a tempo', () => {
         expect(tempoBounds([])).toBeNull();
         expect(tempoBounds([unknown, track('zero', 0)])).toBeNull();
-    });
-
-    it('keeps a tempo within the bounds', () => {
-        const bounds = { min: 99, max: 106 };
-
-        expect(clampTempo(98, bounds)).toBe(99);
-        expect(clampTempo(107, bounds)).toBe(106);
-        expect(clampTempo(102, bounds)).toBe(102);
     });
 });

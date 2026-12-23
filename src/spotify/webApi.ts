@@ -2,6 +2,8 @@
 // that is not about to expire, retried once after a 401 (with a refreshed
 // token) and once after a 429 (after the wait Spotify asks for).
 
+import { codeOf } from './errors';
+
 export interface ApiResponse<T> {
     body: T;
 }
@@ -125,3 +127,18 @@ export function createSpotifyDataApi(
         getAudioFeaturesForTracks: (trackIds) => run(() => raw.getAudioFeaturesForTracks(trackIds)),
     };
 }
+
+/**
+ * What to tell the user when something could not be loaded. The connection is
+ * only blamed when Spotify and its sign-in were not reached at all.
+ */
+export const describeLoadFailure = (err: unknown): string => {
+    const status = statusOf(err);
+    if (status !== undefined) {
+        return `Spotify answered with an error (${status}). Wait a moment and try again. You're still signed in to Spotify.`;
+    }
+    if (codeOf(err) === 'TOKEN_SWAP_FAILED') {
+        return "Tempofy couldn't renew its access to Spotify. Wait a moment and try again. You're still signed in to Spotify.";
+    }
+    return "Check your internet connection and try again. You're still signed in to Spotify.";
+};

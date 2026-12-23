@@ -18,6 +18,8 @@ interface SessionOptions {
 export interface SpotifySessionState {
     /** There is a session. Stays true while a token is refreshed, and when the app started offline. */
     isConnected: boolean;
+    /** True at launch, until it is known whether there is a session from last time. */
+    restoring: boolean;
     /** The current access token, or null while there is none. */
     accessToken: string | null;
     /** True while Spotify's sign-in is open. */
@@ -125,5 +127,5 @@ export function useSpotifySession({ manager, api, onProfileError }: SessionOptio
 
     const signOut = useCallback(() => manager.signOut(), [manager]);
 
-    return { isConnected, accessToken: snapshot.accessToken, authenticating, user, isPremium, signIn, cancelSignIn, signOut };
+    return { isConnected, restoring: snapshot.status === 'restoring', accessToken: snapshot.accessToken, authenticating, user, isPremium, signIn, cancelSignIn, signOut };
 }

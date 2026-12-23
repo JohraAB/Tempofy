@@ -80,6 +80,8 @@ interface SpotifyContextValue {
     cancelAuthenticate: () => void;
     remote: PlaybackControls;
     isConnected: boolean;
+    // True at launch, until it is known whether the user is still signed in.
+    restoring: boolean;
     remoteConnected: boolean;
     userPressedConnected: boolean;
     setUserPressedConnected: (value: boolean) => void;
@@ -112,6 +114,7 @@ const defaultValue: SpotifyContextValue = {
     cancelAuthenticate: () => {},
     remote: noopControls,
     isConnected: false,
+    restoring: false,
     remoteConnected: false,
     userPressedConnected: false,
     setUserPressedConnected: () => {},
@@ -191,6 +194,7 @@ export const AppContextProvider = (props: Props) => {
         cancelAuthenticate: session.cancelSignIn,
         remote: playerFacade,
         isConnected: session.isConnected,
+        restoring: session.restoring,
         remoteConnected: connection.remoteConnected,
         userPressedConnected,
         setUserPressedConnected,
@@ -208,6 +212,7 @@ export const AppContextProvider = (props: Props) => {
         session.authenticating,
         session.cancelSignIn,
         session.isConnected,
+        session.restoring,
         session.user,
         session.isPremium,
         connection.remoteConnected,

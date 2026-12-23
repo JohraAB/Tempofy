@@ -13,11 +13,14 @@ import { TempoScreen } from './src/screens/Tempo';
 import { SettingsContextProvider } from './src/context/SettingsContext';
 import { TempoContextProvider } from './src/context/TempoContext';
 import { NowPlayingContextProvider } from './src/context/NowPlayingContext';
-import { Icon, ThemeProvider } from '@rneui/themed';
-import { theme } from './src/helpers/theme';
+import { navigationRef } from './src/navigation';
+import { colors } from './src/theme';
 import { useAppFonts } from './src/theme/fonts';
 import { useKeepAwake } from 'expo-keep-awake';
-import { SettingScreen } from "./src/screens/Settings";
+import { SettingScreen } from './src/screens/Settings';
+import { PlayerScreen } from './src/screens/Player';
+import { RestPatternScreen } from './src/screens/RestPattern';
+import { TempoPatternScreen } from './src/screens/TempoPattern';
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
 
@@ -38,15 +41,14 @@ const NavigationTheme = {
     dark: true,
     colors: {
         ...DarkTheme.colors,
-        background: theme.darkColors?.background ? theme.darkColors.background : '',
-        card: theme.darkColors?.background ? theme.darkColors.background : '',
-        primary: theme.darkColors?.primary ? theme.darkColors.primary : ''
+        background: colors.ground,
+        card: colors.ground,
+        primary: colors.primary,
     },
 };
 
-// On Android the navigator's own bar already makes room for the status bar and
-// for what is at the sides, so only the bottom is cleared here; the screens
-// that draw their own header clear the rest.
+// On Android the screens clear the status bar and the sides themselves, so only
+// the bottom is cleared here.
 const SAFE_EDGES: readonly Edge[] = Platform.OS === 'android'
     ? ['bottom']
     : ['top', 'right', 'bottom', 'left'];
@@ -59,14 +61,15 @@ function App() {
         return null;
     }
 
-    // The safe area is cleared here for the screens and for the bar under them. The inner provider measures again inside it, so a screen
+    // The safe area is cleared here for the screens and for the mini-player
+    // under them. The inner provider measures again inside it, so a screen
     // that asks for the safe area does not add the same space twice.
     return (
         <SafeAreaProvider initialMetrics={initialWindowMetrics}>
             <SafeAreaView edges={SAFE_EDGES} style={styles.container}>
                 <SafeAreaProvider>
                     <Providers>
-                        <NavigationContainer theme={NavigationTheme}>
+                        <NavigationContainer ref={navigationRef} theme={NavigationTheme}>
                             <NavigationRoutes />
                         </NavigationContainer>
                         <NowPlayingBar />
@@ -84,7 +87,7 @@ export default Sentry.wrap(App);
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: theme.darkColors?.background
+        backgroundColor: colors.ground,
     }
 });
 
@@ -93,56 +96,28 @@ type Props = {
 }
 
 const Providers = (props: Props) => (
-    <ThemeProvider theme={theme}>
-        <AppContextProvider>
-            <SettingsContextProvider>
-                <TempoContextProvider>
-                    <NowPlayingContextProvider>
-                        {props.children}
-                    </NowPlayingContextProvider>
-                </TempoContextProvider>
-            </SettingsContextProvider>
-        </AppContextProvider>
-    </ThemeProvider>
+    <AppContextProvider>
+        <SettingsContextProvider>
+            <TempoContextProvider>
+                <NowPlayingContextProvider>
+                    {props.children}
+                </NowPlayingContextProvider>
+            </TempoContextProvider>
+        </SettingsContextProvider>
+    </AppContextProvider>
 )
 
+// Every screen draws its own header.
 const NavigationRoutes = () => (
-    <Stack.Navigator>
-        <Stack.Screen 
-            name="Home" 
-            component={WelcomeScreen}
-            options={({ navigation, route }) => ({
-                title: 'Tempofy'
-            })}
-        />
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="Home" component={WelcomeScreen} />
         <Stack.Screen name="Playlist" component={PlaylistScreen} />
-        <Stack.Screen
-            name="Tracks"
-            component={TrackScreen}
-            options={({ navigation, route }) => ({
-                // Disable swipe-back so dragging the full-width tempo slider near
-                // the screen edge doesn't get hijacked into a navigation pop.
-                gestureEnabled: false,
-                headerRight: () => (
-                    <Icon
-                        name='settings'
-                        onPress={() => navigation.navigate('Settings')}
-                    />
-                )
-            })}
-        />
-        <Stack.Screen 
-            name="Tempo" 
-            component={TempoScreen} 
-            options={({ navigation, route }) => ({
-                headerRight: () => (
-                    <Icon
-                        name='settings'
-                        onPress={() => navigation.navigate('Settings')}
-                    />
-                )
-            })}
-        />
+        {/* No swipe back: dragging the tempo slider near the edge of the screen would leave it. */}
+        <Stack.Screen name="Tracks" component={TrackScreen} options={{ gestureEnabled: false }} />
+        <Stack.Screen name="Player" component={PlayerScreen} options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="Tempo" component={TempoScreen} />
+        <Stack.Screen name="TempoPattern" component={TempoPatternScreen} />
+        <Stack.Screen name="RestPattern" component={RestPatternScreen} />
         <Stack.Screen name="Settings" component={SettingScreen} />
     </Stack.Navigator>
-)
+);
