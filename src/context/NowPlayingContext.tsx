@@ -65,8 +65,8 @@ const defaultValue: NowPlayingContext = {
 export const NowPlayingContext = createContext(defaultValue);
 
 export const NowPlayingContextProvider = (props: Props) => {
-    const { playerState, remote } = useContext(AppContext);
-    const { consumeNextInQueue, goPrevious, peekNext, peekPrevious, canSkipNext, currentTrack, setCurrentTrack } = useContext(QueueContext);
+    const { playerState, remote, isConnected } = useContext(AppContext);
+    const { consumeNextInQueue, goPrevious, peekNext, peekPrevious, canSkipNext, currentTrack, setCurrentTrack, setQueue } = useContext(QueueContext);
     const { introSkipTime, outroSkipTime, autoSkipMode, autoSkipTime, pauseTime } = useContext(SettingsContext);
     const [timeLeft, setTimeLeft] = useState<number | null>(autoSkipTime);
     const [waiting, setWaiting] = useState(false);
@@ -345,6 +345,34 @@ export const NowPlayingContextProvider = (props: Props) => {
             }
         }
     };
+
+    // The session ended (the user disconnected, or Spotify no longer accepts
+    // it): nothing of the old account's playback may be left behind. Stop the
+    // countdown and any rest gap, forget the track switch in progress, and
+    // empty the queue with its history and current track.
+    const wasConnectedRef = useRef(isConnected);
+    useEffect(() => {
+        const wasConnected = wasConnectedRef.current;
+        wasConnectedRef.current = isConnected;
+        if(!wasConnected || isConnected) {
+            return;
+        }
+        cancelPendingAutoAdvance();
+        isTransitioningRef.current = false;
+        targetUriRef.current = null;
+        transitionStartRef.current = 0;
+        countdownCappedRef.current = false;
+        seededNextUriRef.current = null;
+        lastPositionRef.current = 0;
+        lastPositionUriRef.current = null;
+        isPausedRef.current = false;
+        setCountdownTotal(null);
+        // Not null: a null timeLeft means "the countdown just finished".
+        setTimeLeft(autoSkipTime);
+        setWaiting(false);
+        setQueue([]);
+        setCurrentTrack(undefined);
+    },[isConnected]);
 
     // A skip (not a play) happened during the rest gap: end the gap and cancel
     // the scheduled resume, but DON'T re-pause — we want the skipped-to track to

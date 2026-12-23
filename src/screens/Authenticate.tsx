@@ -9,30 +9,36 @@ import { Background } from '../components/Background';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 
 export const AuthenticateScreen = () => {
-    const { isConnected, userPressedConnected, authenticate, error, errorKind, clearError, reconnect } = useContext(AppContext);
+    const { isConnected, userPressedConnected, setUserPressedConnected, authenticate, authenticating, cancelAuthenticate, error, errorKind, clearError, reconnect } = useContext(AppContext);
     const {loading} = useContext(TempoContext);
-    const [connecting, setConnecting] = useState(false);
     const [visible, setVisible] = useState(false);
     const alertVisibleRef = useRef(false);
 
+    // The button spins while Spotify's sign-in is open (`authenticating`), and
+    // stops however that ends: signed in, cancelled or failed.
     const handleClick = () => {
-        setConnecting(true);
         authenticate();
         logEvent(getAnalytics(),'connect_spotify');
     }
 
-    useEffect(() => {
-        if(isConnected) {
-            setConnecting(false);
+    // The way out: the user decided not to connect now. A sign-in that is
+    // still open is given up, so the button is not left spinning.
+    const handleClose = () => {
+        if(authenticating) {
+            cancelAuthenticate();
         }
-        setTimeout(() => {
+        setUserPressedConnected(false);
+    }
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
             setVisible(!isConnected && userPressedConnected);
         },500);
+        return () => clearTimeout(timer);
     },[isConnected, userPressedConnected])
 
     useEffect(() => {
         if(error && !alertVisibleRef.current) {
-            setConnecting(false);
             alertVisibleRef.current = true;
             const dismiss = () => {
                 alertVisibleRef.current = false;
@@ -56,6 +62,7 @@ export const AuthenticateScreen = () => {
             presentationStyle="overFullScreen"
             supportedOrientations={["portrait","landscape"]}
             visible={visible}
+            onRequestClose={handleClose}
         >
             <Background style={styles.container}>
                 <View style={styles.top}>
@@ -69,13 +76,21 @@ export const AuthenticateScreen = () => {
                     {!isConnected &&
                     <Button 
                         onPress={handleClick} 
-                        loading={connecting} 
+                        loading={authenticating} 
+                        disabled={authenticating} 
                         title="Connect to Spotify"
                         icon={{
                             name: 'spotify',
                             type: 'font-awesome'
                         }}
                         iconRight
+                    />
+                    }
+                    {!isConnected &&
+                    <Button
+                        onPress={handleClose}
+                        title="Not now"
+                        type="clear"
                     />
                     }
                     <Text>{loading ? "Downloading tempo..." : ""}</Text>

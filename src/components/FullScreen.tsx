@@ -32,7 +32,7 @@ export const FullScreen: React.FC<{ playerState: PlayerState, visible: boolean, 
     },[currentTrack])
 
     const toggleAutoSkipMode = () => {
-        setAutoSkipMode(autoSkipMode == 2 ? 0 : autoSkipMode+1);
+        setAutoSkipMode(autoSkipMode === 2 ? 0 : autoSkipMode+1);
     }
 
     const toggleAutoSkipTime = () => {
@@ -60,8 +60,17 @@ export const FullScreen: React.FC<{ playerState: PlayerState, visible: boolean, 
         skipToPrevious();
     }
 
+    // Steps the tempo from the number on screen: the chosen tempo once it has
+    // been stepped here, otherwise the tempo of the track that is playing (the
+    // chosen tempo may be left over from another playlist). With neither there
+    // is nothing to step from. The Tracks screen sees the new tempo and
+    // rebuilds its list and the queue from it.
     const onChangeTempo = (increment: number) => {
-        setSelectedTempo((tempo: number) => tempo+increment);
+        const base = (userChangedTempo ? selectedTempo : null) ?? currentTrack?.tempo ?? selectedTempo;
+        if(base === null || base === undefined) {
+            return;
+        }
+        setSelectedTempo(Math.max(base + increment, 1));
         setUserChangedTempo(true);
     }
 
@@ -119,8 +128,8 @@ export const FullScreen: React.FC<{ playerState: PlayerState, visible: boolean, 
                             <Text>sec</Text>
                         </View>
                         <TouchableOpacity style={styles.controlIcon} onPress={() => toggleAutoSkipMode()}>
-                            <Icon size={40} name={autoSkipMode > 0 ? (autoSkipMode == 1 ? 'timer' : 'pause') : 'timer-off'}/>
-                            <Text>{autoSkipMode > 0 ? (autoSkipMode == 1 ? 'Skip timer' : 'Pause timer') : 'Play track'}</Text>
+                            <Icon size={40} name={autoSkipMode > 0 ? (autoSkipMode === 1 ? 'timer' : 'pause') : 'timer-off'}/>
+                            <Text>{autoSkipMode > 0 ? (autoSkipMode === 1 ? 'Skip timer' : 'Pause timer') : 'Play track'}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={styles.controlIcon} onPress={() => toggleAutoSkipTime()}>
                             <View>

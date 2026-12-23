@@ -1,5 +1,15 @@
-export interface TrackObject extends SpotifyApi.TrackObjectSimplified {
-    tempo: number | null
+// A playlist track as Tempofy uses it: the fields the Web API is asked for (see
+// helpers/data.ts) plus the tempo.
+export interface TrackObject {
+    id: string;
+    uri: string;
+    name: string;
+    artists: { name: string }[];
+    /** Track length in ms. The outro skip needs it. */
+    duration_ms?: number;
+    is_playable?: boolean;
+    /** Beats per minute as a whole number, or null when unknown. */
+    tempo: number | null;
 }
 
 export enum AutoSkipMode {
@@ -38,3 +48,6 @@ export interface PlaybackControls {
     // playback otherwise leaves Spotify with nothing to skip to.
     queue: (uri: string) => Promise<unknown>;
 }
+
+/** The tempo data in Firebase, by Spotify track id. */
+export type TempoMap = Record<string, TempoData>;

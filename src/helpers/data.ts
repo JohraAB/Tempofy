@@ -1,96 +1,127 @@
-import SpotifyWebApi from "spotify-web-api-node";
-import { TrackObject } from "./types";
+import { SpotifyDataApi } from '../spotify/webApi';
+import { TempoMap, TrackObject } from './types';
 
-export const getUserPlaylists = async (api: any) => {
-    let requests = await createAllRequests(
-        api,
-        'getUserPlaylists',
-        undefined,
-        {},
-        'items(uri,id,name,description,images,owner(id,display_name),tracks(total),collaborative,public)'
-    );
-    const responses: any = await Promise.all(requests);
-    const itemMap = new Map<string, any>();
-    for (const response of responses) {
-        const items = response?.body?.items || [];
-        for (const item of items) {
-            if (item && item.id && !itemMap.has(item.id)) {
-                itemMap.set(item.id, item);
-            }
-        }
+// Everything the app reads of a playlist track. `duration_ms` is what the outro
+// skip measures against. `total` and `limit` drive the paging.
+const TRACK_FIELDS = 'total,limit,items(track(id,name,uri,is_playable,duration_ms,artists(name)))';
+// The most ids one audio-features request accepts.
+const AUDIO_FEATURES_BATCH = 100;
+// The largest page the playlists endpoint gives.
+const PLAYLIST_PAGE_SIZE = 50;
+
+type PlaylistTrack = NonNullable<SpotifyApi.PlaylistTrackObject['track']>;
+
+/** The offsets of the pages after the first one. */
+const remainingOffsets = (total: number, pageSize: number): number[] => {
+    const offsets: number[] = [];
+    if (!(pageSize > 0)) {
+        return offsets;
     }
-    return Array.from(itemMap.values());
-}
-
-export const getPlaylistTracks = async (api: SpotifyWebApi, allTempos: any, id: string) => {
-    let requests = await createAllRequests(api, 'getPlaylistTracks', id, {market:'from_token'},'items(track(id,name,uri,is_playable,artists(name)))', async (data: any) => {
-        const trackList = data.body.items.map((data:any) => data.track).filter((data:any) => data && data.id != null && data.is_playable);
-        const idList = trackList.map((item: any) => item.id);
-        const audioData = await api.getAudioFeaturesForTracks(idList);
-        const newItems: TrackObject[] = trackList.map((item_1: any, index: number) => {
-            const tempofyTempo = allTempos[item_1.id];
-            const tempo = tempofyTempo ? tempofyTempo.tempo : (audioData.body.audio_features[index] ? audioData.body.audio_features[index].tempo : null);
-            return {
-                ...item_1,
-                tempo: tempo ? parseInt(tempo.toString()) : null
-            };
-        });
-        return newItems;
-    } );
-    
-    const responses: any = await Promise.all(requests);
-    const itemMap = new Map<string, TrackObject>();
-    for (const items of responses) {
-        for (const item of (items || [])) {
-            if (item && item.id && !itemMap.has(item.id)) {
-                itemMap.set(item.id, item);
-            }
-        }
+    for (let offset = pageSize; offset < total; offset += pageSize) {
+        offsets.push(offset);
     }
-    return Array.from(itemMap.values());
-}
-
-const createAllRequests = async (api: any, request: string, args: any, input: any, fields?: string, onRequestComplete?: any) => {
-    const initialOptions = {
-        fields: 'total,limit'
-    };
-    const response: any = args === undefined
-        ? await api[request](initialOptions)
-        : await api[request](args, initialOptions);
-    var requests = [];
-    const numRequests = Math.ceil(response.body.total/response.body.limit);
-    
-    var count = 0;
-    do {
-        const options = {
-                offset: count*parseInt(response.body.limit),
-                limit: response.body.limit,
-                fields: fields,
-                ...input
-            };
-        const pagedRequest = args === undefined
-            ? api[request](options)
-            : api[request](args, options);
-        requests.push(pagedRequest.then(onRequestComplete))
-        count++
-    } while (count < numRequests)
-    return requests;
-}
-
-export function shuffle<T>(array: T[]): T[] {
-    let currentIndex = array.length,  randomIndex;
-
-    // While there remain elements to shuffle.
-    while (currentIndex != 0) {
-  
-      // Pick a remaining element.
-      randomIndex = Math.floor(Math.random() * currentIndex);
-      currentIndex--;
-  
-      // And swap it with the current element.
-      [array[currentIndex], array[randomIndex]] = [
-        array[randomIndex], array[currentIndex]];
-    }
-  
-    return array;
+    return offsets;
 };
+
+/** A whole, positive tempo, or null when the value is not one. */
+const wholeTempo = (value: unknown): number | null => {
+    const tempo = Math.trunc(Number(value));
+    return Number.isFinite(tempo) && tempo > 0 ? tempo : null;
+};
+
+export const getUserPlaylists = async (
+    api: Pick<SpotifyDataApi, 'getUserPlaylists'>,
+): Promise<SpotifyApi.PlaylistObjectSimplified[]> => {
+    const first = await api.getUserPlaylists({ limit: PLAYLIST_PAGE_SIZE, offset: 0 });
+    const pageSize = first.body.limit > 0 ? first.body.limit : PLAYLIST_PAGE_SIZE;
+    const rest = await Promise.all(
+        remainingOffsets(first.body.total, pageSize).map(offset => api.getUserPlaylists({ limit: pageSize, offset })),
+    );
+
+    const byId = new Map<string, SpotifyApi.PlaylistObjectSimplified>();
+    for (const response of [first, ...rest]) {
+        for (const item of response.body.items ?? []) {
+            if (item && item.id && !byId.has(item.id)) {
+                byId.set(item.id, item);
+            }
+        }
+    }
+    return Array.from(byId.values());
+}
+
+/**
+ * The tempo Spotify's audio analysis gives for each id. Tempofy can do without
+ * it (the tempo then comes from its own data, or is unknown), so a failed
+ * request gives no tempos instead of an error.
+ */
+const fetchAudioTempos = async (
+    api: Pick<SpotifyDataApi, 'getAudioFeaturesForTracks'>,
+    ids: string[],
+): Promise<Map<string, number>> => {
+    const tempos = new Map<string, number>();
+    try {
+        for (let start = 0; start < ids.length; start += AUDIO_FEATURES_BATCH) {
+            const response = await api.getAudioFeaturesForTracks(ids.slice(start, start + AUDIO_FEATURES_BATCH));
+            for (const features of response.body.audio_features ?? []) {
+                if (features && typeof features.tempo === 'number') {
+                    tempos.set(features.id, features.tempo);
+                }
+            }
+        }
+    } catch (err) {
+        console.log('audio features unavailable', err instanceof Error ? err.message : err);
+    }
+    return tempos;
+};
+
+/**
+ * The playable tracks of a playlist, each with its tempo: Tempofy's own tempo
+ * for the track where there is one, otherwise Spotify's, otherwise null.
+ */
+export const getPlaylistTracks = async (
+    api: Pick<SpotifyDataApi, 'getPlaylistTracks' | 'getAudioFeaturesForTracks'>,
+    allTempos: TempoMap | null | undefined,
+    playlistId: string,
+): Promise<TrackObject[]> => {
+    const knownTempos: TempoMap = allTempos ?? {};
+
+    const toTracks = async (page: SpotifyApi.PlaylistTrackResponse): Promise<TrackObject[]> => {
+        const playable = (page.items ?? [])
+            .map(item => item?.track)
+            .filter((track): track is PlaylistTrack => !!track && track.id != null && track.is_playable !== false);
+        const audioTempos = await fetchAudioTempos(
+            api,
+            playable.filter(track => wholeTempo(knownTempos[track.id]?.tempo) === null).map(track => track.id),
+        );
+        return playable.map(track => ({
+            id: track.id,
+            uri: track.uri,
+            name: track.name,
+            artists: (track.artists ?? []).map(artist => ({ name: artist.name })),
+            duration_ms: track.duration_ms,
+            is_playable: track.is_playable,
+            tempo: wholeTempo(knownTempos[track.id]?.tempo) ?? wholeTempo(audioTempos.get(track.id)),
+        }));
+    };
+
+    const options = { market: 'from_token', fields: TRACK_FIELDS };
+    // The first page is asked for without a limit, so Spotify answers with its
+    // own page size; the other pages are then fetched side by side.
+    const first = await api.getPlaylistTracks(playlistId, options);
+    const pageSize = first.body.limit > 0 ? first.body.limit : (first.body.items ?? []).length;
+    const pages = await Promise.all([
+        toTracks(first.body),
+        ...remainingOffsets(first.body.total, pageSize).map(async (offset) => {
+            const response = await api.getPlaylistTracks(playlistId, { ...options, offset, limit: pageSize });
+            return toTracks(response.body);
+        }),
+    ]);
+
+    const byId = new Map<string, TrackObject>();
+    for (const track of pages.flat()) {
+        if (!byId.has(track.id)) {
+            byId.set(track.id, track);
+        }
+    }
+    return Array.from(byId.values());
+}

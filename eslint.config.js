@@ -15,7 +15,6 @@ module.exports = defineConfig([
         rules: {
             'no-var': 'warn',
             'react/no-unescaped-entities': 'warn',
-            'react-hooks/rules-of-hooks': 'warn',
             'react-hooks/immutability': 'warn',
             'react-hooks/refs': 'warn',
             'react-hooks/set-state-in-effect': 'warn',

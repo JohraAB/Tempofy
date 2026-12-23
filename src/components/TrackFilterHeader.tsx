@@ -1,13 +1,28 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { TouchableOpacity, View } from "react-native";
 import { Slider, Icon, Text, makeStyles } from '@rneui/themed';
 import { TrackObject } from "../helpers/types";
+import { clampTempo, tempoBounds } from "../helpers/trackSelection";
 import { SettingsContext } from "../context/SettingsContext";
 import { Background } from "./Background";
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 
-export const TrackFilterHeader: React.FC<{ data: TrackObject[], onValueChange: (value: number) => void, onSlidingComplete: (value: number) => void, onShuffle: () => void, onSlideValue?: (value: number | null) => void }> = ({
+// With no track tempos to go by, the slider runs over this.
+const DEFAULT_BOUNDS = { min: 0, max: 100 };
+
+export const TrackFilterHeader: React.FC<{
+    data: TrackObject[],
+    // The chosen tempo, or null when none is: the slider then rests in the middle.
+    value: number | null,
+    // The slider is being dragged over this tempo.
+    onValueChange: (value: number) => void,
+    // This tempo was chosen: the slider was let go, or plus or minus was pressed.
+    onSlidingComplete: (value: number) => void,
+    onShuffle: () => void,
+    onSlideValue?: (value: number | null) => void
+}> = ({
     data,
+    value,
     onValueChange,
     onSlidingComplete,
     onShuffle,
@@ -15,9 +30,13 @@ export const TrackFilterHeader: React.FC<{ data: TrackObject[], onValueChange: (
   }) => {
     const { autoSkipMode, setAutoSkipMode, autoSkipTime, setAutoSkipTime } = useContext(SettingsContext);
     const styles = useStyles();
-    const [currentValue, setCurrentValue] = useState<number>(50);
-    const [min, setMin] = useState<number>(0);
-    const [max, setMax] = useState<number>(100);
+    // The slider runs from the slowest to the fastest track of the playlist.
+    const knownBounds = useMemo(() => tempoBounds(data), [data]);
+    const bounds = knownBounds ?? DEFAULT_BOUNDS;
+    const { min, max } = bounds;
+    // Where the thumb is while it is being dragged; null when it is not.
+    const [dragValue, setDragValue] = useState<number | null>(null);
+    const currentValue = dragValue ?? (value === null ? Math.floor((min + max) / 2) : clampTempo(value, bounds));
     // Hides the floating value bubble a moment after a +/- press (a button has
     // no "sliding complete" event to hide it).
     const hideBubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -30,22 +49,19 @@ export const TrackFilterHeader: React.FC<{ data: TrackObject[], onValueChange: (
         };
     }, []);
 
-    useEffect(() => {
-        const allTempos: number[] = data.map(item => item.tempo ? item.tempo : 0).filter(tempo => tempo > 0);
-        if(allTempos.length > 0) {
-          const foundMin: number = Math.min(...allTempos);
-          const foundMax: number = Math.max(...allTempos);
-          const average: number = ((foundMin+foundMax)/2);
-          setMin(foundMin);
-          setMax(foundMax);
-          setCurrentValue(Math.floor(average));
-        }
-    },[data]);
-
+    // Plus and minus choose a tempo the same way letting go of the slider
+    // does, so the queue follows; they stop at the ends of the slider.
     const incrementValue = (increment: number) => {
-        const newValue = currentValue + increment;
-        onValueChange(newValue);
-        setCurrentValue(newValue);
+        if(knownBounds === null) {
+            // No track has a tempo: there is nothing to choose between.
+            return;
+        }
+        const newValue = clampTempo(currentValue + increment, bounds);
+        if(newValue === currentValue && value !== null) {
+            // Already at the end of the slider.
+            return;
+        }
+        onSlidingComplete(newValue);
         // Show the same floating value bubble dragging shows, so the user sees
         // what they're setting, then hide it shortly after.
         if(onSlideValue) {
@@ -59,7 +75,7 @@ export const TrackFilterHeader: React.FC<{ data: TrackObject[], onValueChange: (
     }
 
     const toggleAutoSkipMode = () => {
-        setAutoSkipMode(autoSkipMode == 2 ? 0 : autoSkipMode+1);
+        setAutoSkipMode(autoSkipMode === 2 ? 0 : autoSkipMode+1);
         logEvent(getAnalytics(),'toggle_auto_skip_mode');
     }
 
@@ -79,10 +95,10 @@ export const TrackFilterHeader: React.FC<{ data: TrackObject[], onValueChange: (
             <Slider
                 maximumValue={max}
                 minimumValue={min}
-                onValueChange={value => {
-                    onValueChange(value);
-                    setCurrentValue(value);
-                    onSlideValue && onSlideValue(value);
+                onValueChange={newValue => {
+                    onValueChange(newValue);
+                    setDragValue(newValue);
+                    onSlideValue && onSlideValue(newValue);
                 }}
                 onSlidingStart={() => {
                     if(hideBubbleTimer.current) {
@@ -90,11 +106,11 @@ export const TrackFilterHeader: React.FC<{ data: TrackObject[], onValueChange: (
                     }
                     onSlideValue && onSlideValue(currentValue);
                 }}
-                onSlidingComplete={value => {
-                    onSlidingComplete(value);
-                    setCurrentValue(value);
+                onSlidingComplete={newValue => {
+                    onSlidingComplete(newValue);
+                    setDragValue(null);
                     onSlideValue && onSlideValue(null);
-                    logEvent(getAnalytics(),'set_tempo', {value: value});
+                    logEvent(getAnalytics(),'set_tempo', {value: newValue});
                 }}
                 orientation="horizontal"
                 step={1}
@@ -122,8 +138,8 @@ export const TrackFilterHeader: React.FC<{ data: TrackObject[], onValueChange: (
         <View style={styles.actions}>
             <TouchableOpacity style={styles.button} onPress={() => toggleAutoSkipMode()}>
                 <View>
-                <Icon size={30} name={autoSkipMode > 0 ? (autoSkipMode == 1 ? 'timer' : 'pause') : 'timer-off'}/>
-                <Text>{autoSkipMode > 0 ? (autoSkipMode == 1 ? 'Skip' : 'Pause') : 'Play'}</Text>
+                <Icon size={30} name={autoSkipMode > 0 ? (autoSkipMode === 1 ? 'timer' : 'pause') : 'timer-off'}/>
+                <Text>{autoSkipMode > 0 ? (autoSkipMode === 1 ? 'Skip' : 'Pause') : 'Play'}</Text>
                 </View>
             </TouchableOpacity>
             <TouchableOpacity style={styles.shuffle} onPress={onShuffle}>

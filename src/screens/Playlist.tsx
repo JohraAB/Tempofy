@@ -45,6 +45,16 @@ export const PlaylistScreen = ({ navigation }: any) => {
         }
     }, [isConnected]);
 
+    // A session that started offline is signed in before Spotify can be
+    // reached, and the first fetch fails. The profile arriving means requests
+    // work again, so a failed fetch is tried again then.
+    useEffect(() => {
+        if (user.id && error !== undefined) {
+            fetchItems();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [user.id]);
+
     useEffect(() => {
         AsyncStorage.getItem(pinStorageKey(user.id))
             .then((saved) => setPinnedIds(saved ? JSON.parse(saved) : []))
