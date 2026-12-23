@@ -1,6 +1,6 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as ReactNative from 'react-native';
+import { useWindowDimensions } from 'react-native';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { AppContext } from '../../context/SpotifyContext';
 import { getUserPlaylists } from '../../helpers/data';
@@ -9,6 +9,7 @@ import { PlaylistScreen } from '../Playlist';
 jest.mock('@react-native-async-storage/async-storage', () => (
     jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock')
 ));
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
 jest.mock('../../helpers/data', () => ({ getUserPlaylists: jest.fn() }));
 
@@ -34,7 +35,7 @@ const rows = () => screen.queryAllByRole('button', { name: /, \d+ tracks$/ }).ma
 
 // Jest's own window has text twice the normal size.
 const useWindow = (window: object = {}) => {
-    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1, ...window });
+    (useWindowDimensions as jest.Mock).mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1, ...window });
 };
 
 beforeEach(async () => {
