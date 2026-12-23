@@ -1,58 +1,63 @@
 import React, { useContext } from 'react';
-import { StyleSheet } from 'react-native';
-import { Text, Button } from '@rneui/themed';
-import { AppContext } from '../context/SpotifyContext';
-import { Background } from '../components/Background';
+import { StyleSheet, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
-import { TempoCounter } from '../components/TempoCounter';
+import { AppContext } from '../context/SpotifyContext';
+import { Brand } from '../components/connect/Brand';
+import { ConnectView } from '../components/connect/ConnectView';
+import { ConnectingView } from '../components/connect/ConnectingView';
+import { useSpotifySignIn } from '../components/connect/useSpotifySignIn';
+import { AppText, Button, IconButton, ScreenContainer, useOwnHeader } from '../components/ui';
+import { spacing } from '../theme';
 
 export const WelcomeScreen = ({ navigation }: any) => {
-  const { isConnected, user, setUserPressedConnected } = useContext(AppContext);
+    const { isConnected, user } = useContext(AppContext);
+    const { connecting, connect, openAgain, cancel } = useSpotifySignIn();
+    useOwnHeader(navigation);
 
-  const onReadMore = () => {
-    Linking.openURL('https://www.patreon.com/tempofy');
-    logEvent(getAnalytics(),'read_more');
-  }
+    const onTapTempo = () => navigation.navigate('Tempo');
 
-  const handleClick = () => {
-    setUserPressedConnected(true);
-  }
-  
-  return (
-    <Background style={styles.container}>
-      <TempoCounter />
-      {isConnected ? (
-        <>
-          <Text h3>Welcome {user.display_name}</Text>
-          <Text>Tempofy is free to use and has been from the start. We get by from our amazing community to keep the lights on. If you love our product, please consider joining the cause!</Text>
-          <Button
-              title="Read more"
-              type="clear"
-              onPress={onReadMore}
-            />
-          <Button title="Show my playlists" onPress={() => navigation.navigate('Playlist')}/>
-        </>
-      ):(
-        <Button 
-            onPress={handleClick} 
-            title="View Spotify platlists"
-            icon={{
-                name: 'spotify',
-                type: 'font-awesome'
-            }}
-            iconRight
-        />
-      )}
-      
-    </Background>
-  );
-}
+    const onReadMore = () => {
+        Linking.openURL('https://www.patreon.com/tempofy').catch(() => {});
+        logEvent(getAnalytics(), 'read_more');
+    };
+
+    if (!isConnected) {
+        return connecting
+            ? <ConnectingView onOpenAgain={openAgain} onCancel={cancel} />
+            : <ConnectView onConnect={connect} onTapTempo={onTapTempo} />;
+    }
+
+    return (
+        <ScreenContainer contentStyle={styles.content}>
+            <View style={styles.top}>
+                <Brand />
+                <IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />
+            </View>
+
+            <AppText variant="hero" heading style={styles.title}>
+                {user.display_name ? `Welcome, ${user.display_name}` : 'Welcome'}
+            </AppText>
+            <AppText color="textMuted" style={styles.text}>
+                Tempofy is free to use and has been from the start. Our community keeps the lights on. If you
+                love Tempofy, please consider joining the cause.
+            </AppText>
+            <Button title="Read more" variant="quiet" onPress={onReadMore} style={styles.readMore} />
+
+            <View style={styles.spacer} />
+
+            <Button title="Show my playlists" onPress={() => navigation.navigate('Playlist')} />
+            <Button title="Tap a tempo" variant="secondary" onPress={onTapTempo} style={styles.second} />
+        </ScreenContainer>
+    );
+};
 
 const styles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    padding: 50,
-    justifyContent: 'space-evenly'
-  },
+    content: { paddingTop: spacing.xxl },
+    top: { alignItems: 'center', flexDirection: 'row' },
+    title: { marginTop: spacing.xxl },
+    text: { marginTop: spacing.md },
+    readMore: { alignSelf: 'flex-start', marginTop: spacing.sm, paddingHorizontal: 0 },
+    spacer: { flexGrow: 1, minHeight: spacing.xl },
+    second: { marginTop: spacing.md },
 });
