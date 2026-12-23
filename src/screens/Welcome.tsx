@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { ActivityIndicator, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Text, Button } from '@rneui/themed';
 import { AppContext } from '../context/SpotifyContext';
 import { Background } from '../components/Background';
