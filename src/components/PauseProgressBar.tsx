@@ -1,7 +1,6 @@
 import React, { useContext, useEffect, useRef } from "react";
 import { Animated, Easing, StyleSheet, View, ViewStyle } from "react-native";
 import { NowPlayingContext } from "../context/NowPlayingContext";
-import { SettingsContext } from "../context/SettingsContext";
 
 // A single bar that drains across both phases of a cycle:
 //  - while playing, over the countdown to the next skip/pause (countdownEndsAt)
@@ -23,15 +22,14 @@ export const PauseProgressBar: React.FC<{
     trackColor = 'rgba(255,255,255,0.15)',
     style,
 }) => {
-    const { isAutoPausing, pauseEndsAt, countdownEndsAt, countdownTotal } = useContext(NowPlayingContext);
-    const { pauseTime } = useContext(SettingsContext);
+    const { isAutoPausing, pauseEndsAt, pauseTotal, countdownEndsAt, countdownTotal } = useContext(NowPlayingContext);
     const progress = useRef(new Animated.Value(0)).current;
 
     // Pause takes precedence over the play countdown (the countdown is parked
     // while paused anyway). Each phase supplies its own end time and total.
     const pausing = isAutoPausing;
     const endsAt = pausing ? pauseEndsAt : countdownEndsAt;
-    const total = pausing ? pauseTime : countdownTotal;
+    const total = pausing ? pauseTotal : countdownTotal;
     const active = endsAt != null && total != null && total > 0;
 
     useEffect(() => {

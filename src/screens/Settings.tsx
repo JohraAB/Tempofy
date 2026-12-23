@@ -3,12 +3,13 @@ import { FlatList, View, Alert } from "react-native";
 import { ListItem, Button } from '@rneui/themed';
 import { SettingsContext } from "../context/SettingsContext";
 import { AppContext } from "../context/SpotifyContext";
+import { snapRestLength } from "../engine/patterns";
 
 export const SettingScreen = () => {
     const {
         introSkipTime, setIntroSkipTime,
         outroSkipTime, setOutroSkipTime,
-        pauseTime, setPauseTime,
+        restPattern, setRestPattern,
         bpmRange, setBpmRange
     } = useContext(SettingsContext);
     const { isConnected, remoteConnected, authenticate, disconnect, reconnect } = useContext(AppContext);
@@ -49,10 +50,14 @@ export const SettingScreen = () => {
             min: 0
         },
         {
+            // One rest length, used every time. The rest pattern can hold up
+            // to six; its editor comes with the rebuilt screens. A rest is 5
+            // to 300 s in steps of 5, so what is typed is taken to the
+            // nearest such length.
             key: 'pauseTime',
             name: 'Pause time',
-            value: pauseTime,
-            dispatch: setPauseTime,
+            value: restPattern[0],
+            dispatch: (value: number) => setRestPattern([snapRestLength(value)]),
             scale: 1000,
             unit: 'sec',
             min: 0

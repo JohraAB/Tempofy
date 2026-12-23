@@ -3,10 +3,8 @@ import { Modal, View, StyleSheet, SafeAreaView, TouchableOpacity, Dimensions } f
 import { Icon, Text } from '@rneui/themed';
 import { PlayerState } from "../helpers/types";
 import { SettingsContext } from "../context/SettingsContext";
-import { AppContext } from "../context/SpotifyContext";
 import { QueueContext } from "../context/QueueContext";
 import { NowPlayingContext } from "../context/NowPlayingContext";
-import { TempoContext } from "../context/TempoContext";
 import { Background } from "./Background";
 import { PauseProgressBar } from "./PauseProgressBar";
 
@@ -17,10 +15,10 @@ export const FullScreen: React.FC<{ playerState: PlayerState, visible: boolean, 
   }) => {
     
     const { autoSkipMode, setAutoSkipMode, autoSkipTime, setAutoSkipTime } = useContext(SettingsContext);
-    const { remote } = useContext(AppContext);
     const { canSkipNext, canSkipPrevious, currentTrack } = useContext(QueueContext);
-    const { skipToNext, skipToPrevious, timeLeft, isAutoPausing, cancelAutoResume } = useContext(NowPlayingContext);
-    const { selectedTempo, setSelectedTempo } = useContext(TempoContext);
+    const {
+        skipToNext, skipToPrevious, togglePlayPause, timeLeft, isAutoPausing, selectedTempo, setSelectedTempo,
+    } = useContext(NowPlayingContext);
     const [userChangedTempo, setUserChangedTempo] = useState(false);
 
     const secondsLeft = timeLeft ? Math.floor(timeLeft / 1000) : null;
@@ -41,18 +39,6 @@ export const FullScreen: React.FC<{ playerState: PlayerState, visible: boolean, 
         setAutoSkipTime(newValue > 120000 ? step : newValue);
     }
 
-    const togglePlayPause = () => {
-        if(isAutoPausing) {
-            // Button shows as playing during the rest gap; a tap keeps it paused
-            // (blocks the auto-resume) so the instructor stays in control.
-            cancelAutoResume();
-        } else if(playerState.isPaused) {
-            remote.resume();
-        } else {
-            remote.pause();
-        }
-    }
-
     const onSkipPrevious = () => {
         // App-driven previous through our own history, so it reliably goes back a
         // track instead of restarting the current one (Spotify's skip-previous
@@ -63,8 +49,8 @@ export const FullScreen: React.FC<{ playerState: PlayerState, visible: boolean, 
     // Steps the tempo from the number on screen: the chosen tempo once it has
     // been stepped here, otherwise the tempo of the track that is playing (the
     // chosen tempo may be left over from another playlist). With neither there
-    // is nothing to step from. The Tracks screen sees the new tempo and
-    // rebuilds its list and the queue from it.
+    // is nothing to step from. The engine rebuilds the queue from the playlist
+    // it came from, whether or not that playlist is open on screen.
     const onChangeTempo = (increment: number) => {
         const base = (userChangedTempo ? selectedTempo : null) ?? currentTrack?.tempo ?? selectedTempo;
         if(base === null || base === undefined) {

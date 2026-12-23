@@ -1,6 +1,7 @@
 import React, { createContext, useEffect, useMemo, useReducer } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AutoSkipMode } from '../helpers/types';
+import { TempoMode } from '../engine/patterns';
 import {
     Settings,
     SettingKey,
@@ -20,8 +21,12 @@ interface SettingsSetters {
     setOutroSkipTime: (value: number) => void,
     setAutoSkipTime: (value: number) => void,
     setAutoSkipMode: (value: AutoSkipMode) => void,
-    setPauseTime: (value: number) => void,
+    /** The rests, in ms, in the order they are taken: 1 to 6 of them, each 5 to 300 s in steps of 5. */
+    setRestPattern: (value: number[]) => void,
     setBpmRange: (value: number) => void,
+    setTempoMode: (value: TempoMode) => void,
+    /** The tempo of each step, in BPM: 2 to 6 steps. */
+    setTempoPattern: (value: number[]) => void,
 }
 
 type SettingsContextValue = Settings & SettingsSetters;
@@ -34,8 +39,10 @@ const defaults: SettingsContextValue = {
     setOutroSkipTime: noop,
     setAutoSkipTime: noop,
     setAutoSkipMode: noop,
-    setPauseTime: noop,
+    setRestPattern: noop,
     setBpmRange: noop,
+    setTempoMode: noop,
+    setTempoPattern: noop,
 }
 
 export const SettingsContext = createContext<SettingsContextValue>(defaults);
@@ -58,7 +65,7 @@ export const SettingsContextProvider = (props: Props) => {
     const setters = useMemo<SettingsSetters>(() => {
         // The reducer and the store apply the same check, so a value the
         // reducer refuses is not written either.
-        const setter = (key: SettingKey) => (value: number) => {
+        const setter = <K extends SettingKey>(key: K) => (value: Settings[K]) => {
             dispatch({ type: 'set', key, value });
             storeSetting(AsyncStorage, key, value);
         };
@@ -67,8 +74,10 @@ export const SettingsContextProvider = (props: Props) => {
             setOutroSkipTime: setter('outroSkipTime'),
             setAutoSkipTime: setter('autoSkipTime'),
             setAutoSkipMode: setter('autoSkipMode'),
-            setPauseTime: setter('pauseTime'),
+            setRestPattern: setter('restPattern'),
             setBpmRange: setter('bpmRange'),
+            setTempoMode: setter('tempoMode'),
+            setTempoPattern: setter('tempoPattern'),
         };
     }, []);
 
