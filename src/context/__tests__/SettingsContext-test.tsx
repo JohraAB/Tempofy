@@ -3,10 +3,16 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SettingsContext, SettingsContextProvider } from '../SettingsContext';
 import { defaultSettings } from '../../helpers/settings';
+import { storageAge } from '../../helpers/storageAge';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
     jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+
+jest.mock('../../helpers/storageAge', () => ({ storageAge: jest.fn() }));
+
+const mockedAge = jest.mocked(storageAge);
+const DAY = 24 * 60 * 60 * 1000;
 
 // Every setting, the single rest length from before the rest
 // pattern, and the timer from before Auto-skip without a rest.
@@ -23,6 +29,8 @@ describe('SettingsContext', () => {
     beforeEach(async () => {
         await AsyncStorage.clear();
         jest.clearAllMocks();
+        // The app has been here before.
+        mockedAge.mockReturnValue(300 * DAY);
     });
 
     it('gives the defaults when nothing is stored', async () => {
@@ -32,6 +40,126 @@ describe('SettingsContext', () => {
         expect(result.current.introSkipTime).toBe(defaultSettings.introSkipTime);
         expect(result.current).toMatchObject({ timerMode: 'rest', afterRest: 'nextTrack' });
         expect(result.current.bpmRange).toBe(defaultSettings.bpmRange);
+    });
+
+    describe('what the timer does when nobody chose it', () => {
+        const loaded = () => waitFor(() => expect(AsyncStorage.getAllKeys).toHaveBeenCalled())
+            .then(() => act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); }));
+
+        it('is off for somebody who starts the app for the first time, and stays so', async () => {
+            mockedAge.mockReturnValue(120);
+            const first = await setup();
+            await waitFor(() => expect(first.result.current.timerMode).toBe('off'));
+            expect(first.result.current).toMatchObject({ ...defaultSettings, timerMode: 'off' });
+            expect(await AsyncStorage.getItem('timerMode')).toBe('off');
+            await first.unmount();
+
+            // They have signed in since, and it is a day later.
+            await AsyncStorage.setItem('@spotify:refreshToken', 'token');
+            mockedAge.mockReturnValue(DAY);
+            const second = await setup();
+            await waitFor(() => expect(second.result.current.timerMode).toBe('off'));
+        });
+
+        it.each([
+            ['introSkipTime', '10000'],
+            ['outroSkipTime', '10000'],
+            ['autoSkipTime', '45000'],
+            ['afterRest', 'nextTrack'],
+            ['restPattern', '[20000]'],
+            ['bpmRange', '3'],
+            ['tempoMode', 'single'],
+            ['tempoPattern', '[150,110]'],
+            ['autoSkipMode', 'not a number'],
+            ['timerMode', 'not a mode'],
+            ['pauseTime', '20000'],
+            ['fadeTime', '0'],
+            ['waitDuringPause', '1'],
+            ['accessToken', 'token'],
+            ['@spotify:refreshToken', 'token'],
+            ['@spotify:switchAccount', '1'],
+            ['@tempofy:pinned-playlists:somebody', '[]'],
+        ])('stays what it was for somebody who has %s stored', async (key, value) => {
+            await AsyncStorage.setItem(key, value);
+            // Also when the age of the storage says nothing.
+            for (const age of [120, 300 * DAY, null]) {
+                mockedAge.mockReturnValue(age);
+                jest.mocked(AsyncStorage.setItem).mockClear();
+                const { result, unmount } = await setup();
+                await loaded();
+                expect(result.current).toMatchObject({ timerMode: 'rest', afterRest: 'nextTrack' });
+                expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+                await unmount();
+            }
+        });
+
+        it.each([
+            ['0', { timerMode: 'off' }],
+            ['1', { timerMode: 'rest', afterRest: 'nextTrack' }],
+            ['2', { timerMode: 'rest', afterRest: 'sameTrack' }],
+        ])('stays what the old number %s did', async (value, expected) => {
+            await AsyncStorage.setItem('autoSkipMode', value);
+            mockedAge.mockReturnValue(120);
+            const { result } = await setup();
+            await loaded();
+            expect(result.current).toMatchObject(expected);
+        });
+
+        it.each([
+            ['the app was used before, and stored nothing', 300 * DAY],
+            ['it was started a few minutes ago already', 5 * 60 * 1000],
+            ['the clock has been set back since', -DAY],
+            ['it cannot be told', null],
+        ])('stays what it was when %s', async (_why, age) => {
+            mockedAge.mockReturnValue(age);
+            const { result } = await setup();
+            await loaded();
+            expect(result.current).toMatchObject({ timerMode: 'rest', afterRest: 'nextTrack' });
+            expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+        });
+
+        it('stays what it was when the storage cannot be read', async () => {
+            mockedAge.mockReturnValue(120);
+            jest.mocked(AsyncStorage.getAllKeys).mockRejectedValueOnce(new Error('No'));
+            const { result } = await setup();
+            await loaded();
+            expect(result.current.timerMode).toBe('rest');
+            expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+        });
+
+        it('is off for a new user also when that cannot be stored', async () => {
+            mockedAge.mockReturnValue(120);
+            jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('Full'));
+            const { result } = await setup();
+            await waitFor(() => expect(result.current.timerMode).toBe('off'));
+        });
+
+        it('is Auto-rest when a new user chose that before the settings had loaded, though it was shown already', async () => {
+            mockedAge.mockReturnValue(120);
+            let release = () => {};
+            const gate = new Promise<void>((resolve) => { release = resolve; });
+            jest.mocked(AsyncStorage.getAllKeys).mockImplementationOnce(async () => {
+                await gate;
+                return [];
+            });
+            const { result } = await setup();
+            await act(async () => result.current.setTimerMode('rest'));
+            release();
+            await loaded();
+            expect(result.current.timerMode).toBe('rest');
+            expect(await AsyncStorage.getItem('timerMode')).toBe('rest');
+        });
+
+        it('is what a new user chose before the settings had loaded', async () => {
+            mockedAge.mockReturnValue(120);
+            const { result } = await setup();
+            await act(async () => {
+                result.current.setTimerMode('skip');
+            });
+            await loaded();
+            expect(result.current.timerMode).toBe('skip');
+            expect(await AsyncStorage.getItem('timerMode')).toBe('skip');
+        });
     });
 
     it('picks up the values an existing user has stored', async () => {

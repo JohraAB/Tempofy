@@ -86,6 +86,39 @@ export const defaultSettings: Settings = {
     tempoPattern: [...DEFAULT_TEMPO_PATTERN],
 };
 
+/**
+ * What the timer does for somebody who is new: nothing until they choose it.
+ * `defaultSettings` stays what it was before that, for everybody who has the
+ * app already and has never chosen.
+ */
+export const NEW_USER_TIMER: TimerMode = 'off';
+
+/** The first start of the app is this short ago at most when it is the one that is going on. */
+const FIRST_START_MS = 60000;
+
+/**
+ * Whether this is the first time the app is started here. Anything that is
+ * stored says no: a setting in its old or new form, a session, a pinned
+ * playlist. So does a storage that was made before this start. When it cannot
+ * be told the answer is no, as nobody's timer may do something else after an
+ * update. Asked before anything is written.
+ */
+export async function isFirstStart(
+    storage: { getAllKeys: () => Promise<readonly string[]> },
+    storageAge: () => number | null,
+): Promise<boolean> {
+    try {
+        if ((await storage.getAllKeys()).length > 0) {
+            return false;
+        }
+        const age = storageAge();
+        // Below zero the clock was set back since, whenever that was.
+        return age !== null && age >= 0 && age < FIRST_START_MS;
+    } catch {
+        return false;
+    }
+}
+
 export interface SettingsState {
     values: Settings;
     /** True once the stored values have been read. */
@@ -149,7 +182,12 @@ export function settingsReducer(state: SettingsState, action: SettingsAction): S
             return { values, hydrated: true, changed: [] };
         }
         case 'set': {
-            if (!isValidSetting(action.key, action.value) || sameValue(state.values[action.key], action.value)) {
+            if (!isValidSetting(action.key, action.value)) {
+                return state;
+            }
+            // Choosing what is shown already counts too while the stored
+            // values are on their way: they may be something else.
+            if (sameValue(state.values[action.key], action.value) && (state.hydrated || state.changed.includes(action.key))) {
                 return state;
             }
             return {
