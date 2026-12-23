@@ -2785,3 +2785,97 @@ describe('turning the timer on in the middle of a track', () => {
         expect(snapshot().phase).toBe('resting');
     });
 });
+
+describe('settings at their limits', () => {
+    const takeFromQueue = (ctx: ReturnType<typeof setup>) => {
+        const uri = ctx.player.queued.shift();
+        if (uri) {
+            ctx.report({ uri, isPaused: false, position: 0 });
+        }
+    };
+
+    for (const [name, autoSkipMode] of [['skip', AutoSkipMode.Skip], ['rest', AutoSkipMode.Pause]] as const) {
+        it(`${name} mode with no outro: every track that plays out is followed by a rest`, async () => {
+            const [x, y, z] = ['x', 'y', 'z'].map(id => track(id, 120, 40000));
+            const ctx = setup({ config: { outroSkipTime: 0, autoSkipTime: 60000, autoSkipMode } });
+            ctx.player.state.duration = 40000;
+            ctx.engine.selectTrack(x, sourceOf([x, y, z]), [y, z]);
+            await ctx.flush();
+            ctx.report();
+            await ctx.advance(39950);
+            // x ended a moment before the countdown, and Spotify took y.
+            takeFromQueue(ctx);
+            await ctx.flush();
+            expect(ctx.snapshot().phase).toBe('resting');
+            expect(ctx.player.state.isPaused).toBe(true);
+            await ctx.advance(5000);
+            await ctx.settleCue();
+            expect(ctx.snapshot().currentTrack).toBe(y);
+            expect(ctx.snapshot().phase).toBe('playing');
+            ctx.report();
+
+            // y is in Spotify's queue again and starts over at its end.
+            ctx.player.queued.unshift(...(ctx.player.queued.includes(y.uri) ? [] : [y.uri]));
+            await ctx.advance(24950);
+            takeFromQueue(ctx);
+            await ctx.flush();
+            expect(ctx.snapshot().phase).toBe('resting');
+            await ctx.advance(5000);
+            await ctx.settleCue();
+            expect(ctx.snapshot().currentTrack).toBe(z);
+        });
+    }
+
+    it.each([2000, 6000])('with no intro, next on a remote %i ms into a track works on the second press at the latest', async (at) => {
+        const ctx = setup({ config: { introSkipTime: 0 } });
+        ctx.engine.selectTrack(a, all, [b, c, d]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(35000);
+        await ctx.settleCue();
+        ctx.report();
+        expect(ctx.snapshot().currentTrack).toBe(b);
+        await ctx.advance(at);
+        takeFromQueue(ctx);
+        await ctx.advance(1000);
+        takeFromQueue(ctx);
+        await ctx.advance(1000);
+        expect(ctx.snapshot().currentTrack).toBe(c);
+        expect(ctx.player.queued).toEqual([d.uri]);
+    });
+
+    it('a track reported as stopped at its end means that the queue is used up', async () => {
+        const ctx = setup();
+        ctx.engine.selectTrack(a, all, [b, c, d]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(35000);
+        await ctx.settleCue();
+        ctx.report();
+        await ctx.advance(10000);
+        jest.setSystemTime(Date.now() + 900000);
+        ctx.player.queued.shift();
+        ctx.report({ isPaused: true, position: 0 });
+        ctx.engine.next();
+        await ctx.settleCue();
+        expect(ctx.snapshot().currentTrack).toBe(c);
+        expect(ctx.player.queued).toEqual([d.uri]);
+    });
+
+    it('the timer turned on while paused late in a track counts to the outro', async () => {
+        const ctx = setup({ config: { autoSkipMode: AutoSkipMode.Off } });
+        ctx.engine.selectTrack(a, all, [b, c]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(183000);
+        ctx.engine.togglePlayPause();
+        await ctx.flush();
+        ctx.report({ position: 183000 });
+        ctx.engine.configure(baseConfig);
+        expect(ctx.snapshot().countdown).toMatchObject({ endsAt: null, remaining: 12000, endsWith: 'outro' });
+        ctx.engine.togglePlayPause();
+        await ctx.flush();
+        await ctx.advance(12000);
+        expect(ctx.snapshot().phase).toBe('resting');
+    });
+});

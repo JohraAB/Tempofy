@@ -220,6 +220,8 @@ export const REMOTE_PREVIOUS_JUMP_MS = 3000;
  * loads is also reported twice near its start.
  */
 export const RESTART_ESTIMATE_MS = 10000;
+/** The same, for a restart that is only suspected and leads to no skip. */
+const EARLY_RESTART_MS = 1000;
 /**
  * How long a new command waits for a player call of the command it cancelled
  * before going ahead without it.
@@ -400,24 +402,30 @@ export class PlaybackEngine {
     }
 
     private timerModeChanged(previous: AutoSkipMode): void {
-        if (this.phase !== 'playing' || this.deaf || !this.current) {
+        const playing = this.phase === 'playing';
+        if ((!playing && this.phase !== 'paused') || this.deaf || !this.current) {
             return;
         }
-        const { endsAt } = this.countdown;
-        if (endsAt === null) {
-            // The queue had run out and the track played on without a countdown.
-            this.resumeCountdown();
+        const { endsAt, remaining } = this.countdown;
+        const left = endsAt !== null ? endsAt - this.clock.now() : remaining;
+        if (left === null) {
+            if (playing) {
+                // The queue had run out and the track played on without a countdown.
+                this.resumeCountdown();
+            }
         } else if (previous === AutoSkipMode.Off) {
             // With the timer off the countdown does not look at the outro.
             const position = this.estimatePosition();
             const duration = this.currentDuration();
-            if (duration - this.config.outroSkipTime - position < endsAt - this.clock.now()) {
-                this.setCountdown(position, duration, true);
+            if (duration - this.config.outroSkipTime - position < left) {
+                this.setCountdown(position, duration, playing);
             }
         }
         this.publish();
-        this.armCountdownTimer();
-        this.seedSoon();
+        if (playing) {
+            this.armCountdownTimer();
+            this.seedSoon();
+        }
     }
 
     // ---- The track list and the tempo filter --------------------------------
@@ -835,15 +843,21 @@ export class PlaybackEngine {
             state.playbackPosition < before.position - REMOTE_PREVIOUS_JUMP_MS
             || (reached >= RESTART_ESTIMATE_MS && state.playbackPosition < reached - REMOTE_PREVIOUS_JUMP_MS)
         );
-        if (sameTrackBefore && !state.isPaused && !wentBack && this.mayBeQueued(uri)
-            && state.playbackPosition < reached - REMOTE_PREVIOUS_JUMP_MS) {
+        const atStart = state.playbackPosition < REMOTE_PREVIOUS_JUMP_MS;
+        if (sameTrackBefore && atStart && state.isPaused && wentBack) {
+            // The track played out and Spotify stopped: its queue is empty.
+            this.doubtSeeds();
+        }
+        const maybeRestarted = sameTrackBefore && atStart && !state.isPaused && !before.isPaused && !wentBack
+            && this.mayBeQueued(uri) && state.playbackPosition < reached - EARLY_RESTART_MS;
+        if (maybeRestarted) {
             // Early in the track, so it is either loading slowly or was taken
             // from the queue.
             this.doubtSeeds();
         }
         // To the start, that is: somebody moving back within the track in
         // Spotify is not a restart.
-        let jumpedBack = wentBack && state.playbackPosition < REMOTE_PREVIOUS_JUMP_MS;
+        let jumpedBack = wentBack && atStart;
         if (wentBack && this.ownJump) {
             // The engine started the same track again, or moved back to its
             // intro. Counted also while a command runs, so that it covers one
@@ -859,7 +873,7 @@ export class PlaybackEngine {
             this.missed = true;
             return;
         }
-        if (this.noticeOtherTrack() || !current || this.phase === 'idle' || this.phase === 'error'
+        if (this.noticeOtherTrack(reached) || !current || this.phase === 'idle' || this.phase === 'error'
             || uri !== current.track.uri) {
             return;
         }
@@ -883,8 +897,17 @@ export class PlaybackEngine {
                 this.seedSoon();
             }
         }
+        if (maybeRestarted && this.phase === 'playing') {
+            // So that the next press has somewhere to go.
+            this.seedSoon();
+        }
         // A track that stops at its end is also reported at its start, but paused.
         if (jumpedBack && !state.isPaused) {
+            if (this.endedAtCountdown(reached)) {
+                this.takeSeed(uri);
+                this.run(flow => this.countdownReached(flow));
+                return;
+            }
             const atItsEnd = reached >= this.currentDuration() - REMOTE_PREVIOUS_JUMP_MS;
             if (this.takeSeed(uri)) {
                 // This very track was also the one of ours in Spotify's queue
@@ -914,9 +937,10 @@ export class PlaybackEngine {
      * a report comes in, and when a command stops driving the player and one
      * came in meanwhile.
      *
+     * @param reached how far the track before had come, when known
      * @returns whether Spotify is on another track
      */
-    private noticeOtherTrack(): boolean {
+    private noticeOtherTrack(reached = 0): boolean {
         this.missed = false;
         const { observed, current } = this;
         if (!observed || !current || this.phase === 'idle' || this.phase === 'error' || observed.uri === current.track.uri) {
@@ -929,7 +953,10 @@ export class PlaybackEngine {
             }
             this.guard = null;
         }
-        if (this.phase !== 'resting') {
+        if (this.endedAtCountdown(reached)) {
+            this.takeSeed(observed.uri);
+            this.run(flow => this.countdownReached(flow));
+        } else if (this.phase !== 'resting') {
             this.followOutsideChange(observed.uri, observed.isPaused);
         } else if (observed.isPaused) {
             this.wentOnBeforeRest(observed.uri);
@@ -937,6 +964,17 @@ export class PlaybackEngine {
             this.checkRest(false);
         }
         return true;
+    }
+
+    /**
+     * The track played out just as its countdown was to end (with no outro to
+     * skip the two come together), and Spotify was first: what the countdown
+     * leads to, a rest, still has to come.
+     */
+    private endedAtCountdown(reached: number): boolean {
+        return this.phase === 'playing' && this.countdown.endsAt !== null && this.countdown.capped
+            && this.config.autoSkipMode !== AutoSkipMode.Off
+            && reached >= this.currentDuration() - REMOTE_PREVIOUS_JUMP_MS;
     }
 
     /**
