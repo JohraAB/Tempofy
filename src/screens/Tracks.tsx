@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from "react";
+import React, { useState, useEffect, useContext, useRef, useCallback } from "react";
 import { FlatList, View, StyleSheet } from "react-native";
 import { Text } from '@rneui/themed';
 import { TrackListItem } from "../components/TrackListItem";
@@ -6,7 +6,8 @@ import { AppContext} from '../context/SpotifyContext';
 import { TempoContext} from '../context/TempoContext';
 import { LoadingScreen } from "../components/Loading";
 import { ErrorScreen } from "../components/Error";
-import { getPlaylistTracks, shuffle} from "../helpers/data";
+import { getPlaylistTracks } from "../helpers/data";
+import { buildTrackSelection, filterByTempo, queueAfter, sortByTempo } from "../helpers/trackSelection";
 import { TrackFilterHeader } from "../components/TrackFilterHeader";
 import { TrackObject } from "../helpers/types";
 import { QueueContext } from "../context/QueueContext";
@@ -15,52 +16,82 @@ import { SettingsContext } from "../context/SettingsContext";
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 
 export const TrackScreen = ({ route, navigation }: any) => {
-    const { api, remote } = useContext(AppContext);
+    const { api } = useContext(AppContext);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | undefined>(undefined);
+    // Every track of the playlist, slowest first.
     const [items, setItems] = useState<TrackObject[]>([]);
+    // The tracks on screen: `items` narrowed to the tempo, in playing order.
     const [filteredItems, setFilteredItems] = useState<TrackObject[]>([]);
+    // The tempo chosen on this screen. None when the playlist opens, so it
+    // opens with all its tracks whatever was chosen in the last one.
+    const [tempo, setTempo] = useState<number | null>(null);
     const { allTempos, selectedTempo, setSelectedTempo } = useContext(TempoContext);
     const { setQueue, } = useContext(QueueContext);
     const { userSelectedTrack } = useContext(NowPlayingContext);
     const { bpmRange } = useContext(SettingsContext);
     const [slideValue, setSlideValue] = useState<number | null>(null);
+    // The shared tempo and the range this screen last acted on. They start as
+    // whatever they are when the playlist opens, so opening a playlist changes
+    // neither the list nor the queue that is playing.
+    const appliedRef = useRef({ tempo: selectedTempo, range: bpmRange });
 
     useEffect(() => {
         navigation.setOptions({ title: route.params.parent.name })
-    }, [route]);
+    }, [route, navigation]);
 
     useEffect(() => {
+        const fetchItems = async () => {
+            setLoading(true);
+            setError(undefined);
+            try {
+                const result = await getPlaylistTracks(api, allTempos, route.params.parent.id);
+                const sortedItems = sortByTempo(result);
+                setItems(sortedItems);
+                setFilteredItems(sortedItems);
+            } catch (err: any) {
+                setError(err.message);
+            }
+            setLoading(false);
+        };
         fetchItems();
+        // Once, when the playlist opens. Not again when the tempo data changes:
+        // that happens whenever anyone saves a tempo, and would reload the
+        // list under the user.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    useEffect(() => {
-        if(selectedTempo) {
-            handleFilterTracks(selectedTempo);
-            handleShuffle(false);
-        }
-        // bpmRange is a dependency so changing the range in Settings re-filters
-        // (and re-shuffles the queue) against the same selected tempo.
-    }, [selectedTempo, bpmRange]);
+    // Narrows the list to a tempo, shuffles it, and makes it the queue. What
+    // is playing keeps playing; the tracks after it now come from this list.
+    const applySelection = useCallback((value: number) => {
+        const selection = buildTrackSelection({ tracks: items, tempo: value, range: bpmRange, shuffle: true });
+        setTempo(value);
+        setFilteredItems(selection.filtered);
+        setQueue(selection.queue);
+    }, [items, bpmRange, setQueue]);
 
-    const fetchItems = async () => {
-        setLoading(true);
-        setError(undefined);
-        try {
-            const result = await getPlaylistTracks(api, allTempos, route.params.parent.id);
-            const sortedItems = [...result].sort((a,b) => (a.tempo ? a.tempo : 0) - (b.tempo ? b.tempo : 0));
-            setItems(sortedItems);
-            setFilteredItems(sortedItems);
-        } catch (err: any) {
-            setError(err.message);
+    // The tempo was stepped on the now-playing screen, or the range was
+    // changed in Settings, while this playlist is open: narrow the list again
+    // and rebuild the queue, from the full list of tracks.
+    useEffect(() => {
+        const applied = appliedRef.current;
+        if(applied.tempo === selectedTempo && applied.range === bpmRange) {
+            return;
         }
-        setLoading(false);
-    };
+        appliedRef.current = { tempo: selectedTempo, range: bpmRange };
+        // A new shared tempo becomes this screen's tempo. A new range applies
+        // to the tempo already chosen here; with none chosen every track is
+        // listed and there is nothing to narrow.
+        const nextTempo = applied.tempo !== selectedTempo ? selectedTempo : tempo;
+        if(nextTempo === null || items.length === 0) {
+            return;
+        }
+        applySelection(nextTempo);
+    }, [selectedTempo, bpmRange, tempo, items, applySelection]);
 
     const handleItemClick = async (item: TrackObject, index: number) => {
         userSelectedTrack(item);
-        const nextItems = filteredItems.filter((a,trackIndex) => trackIndex > index);
-        setQueue(nextItems);
+        setQueue(queueAfter(filteredItems, index));
         logEvent(getAnalytics(),'click_track');
     }
 
@@ -68,28 +99,30 @@ export const TrackScreen = ({ route, navigation }: any) => {
         navigation.navigate('Tempo', {parent: item});
     }
 
-    const handleShuffle = (play: boolean) => {
-        const shuffled = shuffle([...filteredItems]);
-        setFilteredItems(shuffled);
-        if(play) {
-            const [firstItem, ...rest] = shuffled;
-            if(firstItem) {
-                userSelectedTrack(firstItem);
-            }
+    // "Play shuffle": shuffle what the chosen tempo gives, play the first
+    // track and queue the rest. With nothing to play, the queue is left alone.
+    const handleShuffle = () => {
+        const selection = buildTrackSelection({ tracks: items, tempo, range: bpmRange, shuffle: true });
+        setFilteredItems(selection.filtered);
+        const [firstItem, ...rest] = selection.queue;
+        if(firstItem) {
+            userSelectedTrack(firstItem);
             setQueue(rest);
-        } else {
-            setQueue(shuffled);
         }
         logEvent(getAnalytics(),'shuffle');
     }
 
-    const handleFilterTracks = (value: number) => {
-        const newFilteredTracks = items.filter(track => {
-            const minTempo = value;
-            const maxTempo = minTempo + bpmRange;
-            return track.tempo && (track.tempo > minTempo) && (track.tempo < maxTempo)
-        });
-        setFilteredItems(newFilteredTracks);
+    // While the slider is dragged: show what the tempo would give. The queue
+    // is not touched until the tempo is chosen.
+    const handlePreviewTempo = (value: number) => {
+        setFilteredItems(filterByTempo(items, value, bpmRange));
+    }
+
+    // A tempo was chosen, with the slider or its plus and minus buttons.
+    const handleChooseTempo = (value: number) => {
+        appliedRef.current = { tempo: value, range: bpmRange };
+        applySelection(value);
+        setSelectedTempo(value);
     }
 
     if(loading) {
@@ -106,9 +139,10 @@ export const TrackScreen = ({ route, navigation }: any) => {
                 ListHeaderComponent={
                     <TrackFilterHeader
                         data={items}
-                        onValueChange={handleFilterTracks}
-                        onSlidingComplete={setSelectedTempo}
-                        onShuffle={() => handleShuffle(true)}
+                        value={tempo}
+                        onValueChange={handlePreviewTempo}
+                        onSlidingComplete={handleChooseTempo}
+                        onShuffle={handleShuffle}
                         onSlideValue={setSlideValue}
                     />
                 }
