@@ -1,12 +1,13 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { track } from '../../engine/testing/harness';
 import { readCommand, watchState, watchTempoChoices } from '../protocol';
 
 // The watch app is Swift, and no test here can run it. This one reads its
 // source, so that a field or a word that is changed on one side only is noticed.
 
-const swift = readFileSync(join(__dirname, '../../../targets/watch/Protocol.swift'), 'utf8');
+// The app has no types for Node, and should not get them for one test.
+const { readFileSync } = jest.requireActual<{ readFileSync: (path: string, encoding: 'utf8') => string }>('fs');
+const root = expect.getState().testPath?.split('/src/watch/')[0];
+const swift = readFileSync(`${root}/targets/watch/Protocol.swift`, 'utf8');
 
 /** The stored properties of a Swift struct, and which of them can be missing or null. */
 const fieldsOf = (struct: string) => {
