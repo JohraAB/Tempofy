@@ -25,8 +25,8 @@ interface Step {
     tempo: number;
     /** Every track of the step, in the order the tracks came in. */
     all: TrackObject[];
-    /** The tracks still to play in this round of the step. */
-    remaining: TrackObject[];
+    /** The tracks still to play in this round. Steps of the same tempo share one. */
+    pool: { remaining: TrackObject[] };
 }
 
 export class TempoPlan {
@@ -44,9 +44,11 @@ export class TempoPlan {
      */
     constructor(tracks: readonly TrackObject[], tempos: readonly number[], range: number, options: TempoPlanOptions) {
         this.options = options;
-        this.steps = tempos.map((tempo) => {
-            const all = filterByTempo(tracks, tempo, range);
-            return { tempo, all, remaining: this.inOrder(all) };
+        this.steps = [];
+        tempos.forEach((tempo) => {
+            const twin = this.steps.find(step => step.tempo === tempo);
+            const all = twin?.all ?? filterByTempo(tracks, tempo, range);
+            this.steps.push({ tempo, all, pool: twin?.pool ?? { remaining: this.inOrder(all) } });
         });
     }
 
@@ -59,9 +61,16 @@ export class TempoPlan {
         return this.steps.map(step => step.all.length);
     }
 
-    /** The first step whose window holds the track, or null when none does. */
-    stepOf(track: TrackObject): number | null {
-        const index = this.steps.findIndex(step => step.all.some(candidate => candidate.uri === track.uri));
+    /**
+     * The step whose window holds the track, or null when none does. When
+     * several do it is `preferred` if that is one of them, else the first.
+     */
+    stepOf(track: TrackObject, preferred: number | null = null): number | null {
+        const holds = (step: Step | undefined) => step?.all.some(candidate => candidate.uri === track.uri) ?? false;
+        if (preferred !== null && holds(this.steps[preferred])) {
+            return preferred;
+        }
+        const index = this.steps.findIndex(holds);
         return index === -1 ? null : index;
     }
 
@@ -70,12 +79,11 @@ export class TempoPlan {
         return tracks.filter(track => this.stepOf(track) !== null);
     }
 
-    /** The track is playing or was just played: its step does not give it again this round. */
+    /** The track is playing or was just played: no step gives it again this round. */
     markPlayed(track: TrackObject): void {
-        const step = this.stepOf(track);
-        if (step !== null) {
-            this.steps[step].remaining = this.steps[step].remaining.filter(candidate => candidate.uri !== track.uri);
-        }
+        this.steps.forEach(({ pool }) => {
+            pool.remaining = pool.remaining.filter(candidate => candidate.uri !== track.uri);
+        });
     }
 
     /** Continues the pattern after `step`; null starts it from the first step. */
@@ -96,14 +104,14 @@ export class TempoPlan {
             if (step.all.length === 0) {
                 continue;
             }
-            if (step.remaining.length === 0) {
+            if (step.pool.remaining.length === 0) {
                 if (!this.options.restartExhaustedStep) {
                     continue;
                 }
-                step.remaining = this.inOrder(step.all);
+                step.pool.remaining = this.inOrder(step.all);
             }
-            const other = step.remaining.findIndex(track => track.uri !== avoidUri);
-            const [track] = step.remaining.splice(other === -1 ? 0 : other, 1);
+            const track = step.pool.remaining.find(candidate => candidate.uri !== avoidUri) ?? step.pool.remaining[0];
+            this.markPlayed(track);
             this.cursor = (index + 1) % count;
             return { track, step: index };
         }

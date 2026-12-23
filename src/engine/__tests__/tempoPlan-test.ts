@@ -75,7 +75,14 @@ describe('TempoPlan', () => {
         // Two steps with the same tempo share their tracks.
         const plan = new TempoPlan([f1, f2], [150, 150], 5, inOrder);
 
-        expect(take(plan, 4)).toEqual(['0:f1', '1:f2', '0:f2', '1:f1']);
+        expect(take(plan, 4)).toEqual(['0:f1', '1:f2', '0:f1', '1:f2']);
+    });
+
+    it('steps of the same tempo go through their tracks together, none twice before all are played', () => {
+        const f3 = { ...f2, id: 'f3', uri: 'spotify:track:f3' };
+        const plan = new TempoPlan([s1, f1, f2, f3], [150, 110, 150], 5, inOrder);
+
+        expect(take(plan, 5)).toEqual(['0:f1', '1:s1', '2:f2', '0:f3', '1:s1']);
     });
 
     it('gives the same track again when it is the only one there is', () => {
