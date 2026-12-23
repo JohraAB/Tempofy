@@ -110,8 +110,7 @@ export const PlayerScreen = ({ navigation }: any) => {
     // While the next track waits for the rest to end, that one is the next up.
     // Nothing follows a track that Spotify plays by itself.
     const showNext = nextTrack !== undefined && track !== undefined && !waiting;
-    // With the timer off the music stops after this track.
-    const nextCaption = timerMode === 'off' && !disconnected ? 'Plays when you press Next' : tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
+    const nextCaption = tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
         ? `Next up, tempo ${tempo.nextStep + 1}: ${tempo.next} to ${tempo.next + bpmRange}`
         : 'Next up';
 

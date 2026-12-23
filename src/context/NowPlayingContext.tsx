@@ -5,6 +5,7 @@ import { DeadlineTicker } from '../engine/deadlineTicker';
 import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
 import { PlayerState, TrackObject } from '../helpers/types';
+import { readQueued, rememberQueued } from '../helpers/queueMemory';
 import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
@@ -161,6 +162,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             clock: systemClock,
             config,
             log: (message, detail) => console.log(message, detail),
+            onQueued: rememberQueued,
         });
         return {
             engine: created,
@@ -184,6 +186,19 @@ export const NowPlayingContextProvider = (props: Props) => {
         engine.configure(config);
     }, [engine, config]);
 
+    // The app may have been closed while Spotify had tracks of ours waiting.
+    useEffect(() => {
+        let isCurrent = true;
+        readQueued().then((uris) => {
+            if (isCurrent && uris.length > 0) {
+                engine.restoreQueued(uris);
+            }
+        });
+        return () => {
+            isCurrent = false;
+        };
+    }, [engine]);
+
     // The saved tempos can come after the music has started.
     useEffect(() => {
         engine.updateTracks(tracks => withSavedTempos(tracks, allTempos));
@@ -203,13 +218,16 @@ export const NowPlayingContextProvider = (props: Props) => {
         }
     }, [engine, isConnected]);
 
-    // Back from the background: whatever came due meanwhile happens now.
+    // Back from the background: whatever came due meanwhile happens now. On
+    // the way there Spotify gets what it needs to go on by itself.
     useEffect(() => {
         const subscription = AppState.addEventListener('change', (state) => {
             if (state === 'active') {
                 engine.sync();
                 countdownTicker.refresh();
                 restTicker.refresh();
+            } else if (state === 'background') {
+                engine.leave();
             }
         });
         return () => subscription.remove();

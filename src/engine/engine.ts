@@ -36,6 +36,16 @@ import { PlanEntry, TempoPlan } from './tempoPlan';
 // After its last track a list starts over, in the same order, so there is
 // always a next track, also when that is the same one again.
 //
+// With the timer off
+//
+// Nothing is skipped, so Spotify makes the change itself, without a gap: our
+// next track is put in its queue shortly before the end of the one that is on,
+// and the engine follows. Not earlier, as that queue cannot be edited and the
+// next track may still change with the tempo. When the app leaves the screen
+// several are put there at once, as nothing here runs while the phone is
+// locked. When what waits there is not what should follow, the engine starts
+// the right track itself just before the end.
+//
 // Deadlines, not ticks
 //
 // A countdown and a rest are each one point in time. Timers only wake the
@@ -208,6 +218,8 @@ export interface EngineDeps {
     /** Stands in for Math.random when shuffling. */
     random?: () => number;
     log?: (message: string, detail?: unknown) => void;
+    /** Told each time the tracks of ours that Spotify's queue may hold are others, so that the next session can know. */
+    onQueued?: (uris: readonly string[]) => void;
 }
 
 /** After play, the device refuses a seek for a moment. */
@@ -251,8 +263,30 @@ const SHORTEST_PART_MS = 5000;
  */
 export const CALL_ABANDON_MS = 4000;
 
-/** How many tracks of ours in Spotify's queue are kept in mind; more than one only when unsure. */
-const MAX_SEEDS = 3;
+/** How many tracks of ours in Spotify's queue are kept in mind. */
+const MAX_SEEDS = 30;
+
+/** With the timer off, the next track goes into Spotify's queue this long before the end of the one that is on. */
+export const QUEUE_BEFORE_END_MS = 20000;
+/** So much music of ours waits in Spotify's queue while the app is not on the screen, */
+export const QUEUE_AHEAD_MS = 45 * 60 * 1000;
+/** in this many tracks at most. */
+export const QUEUE_AHEAD = 15;
+/** Spotify can fade two tracks into each other for up to 12 s: it goes on that much before the end. */
+const CROSSFADE_MS = 13000;
+/** Spotify is asked again when it does not take a track while the app leaves the screen, or does not skip one, but not forever. */
+const MAX_REFUSALS = 3;
+const ASK_AGAIN_MS = 300;
+/** What Spotify said while the engine skipped past tracks in its queue can come this much later. */
+const PASSED_MS = 2000;
+/** How long the connection to Spotify may take to come back when the app is opened, and how often it is tried. */
+const RECONNECT_MS = 5000;
+const RECONNECT_CHECK_MS = 500;
+/** The engine changes track itself this long before the end, when Spotify would go to the wrong one. */
+export const CHANGE_BEFORE_END_MS = 1000;
+/** A track that should have ended this long ago, with no word from Spotify, is asked about. */
+const CHECK_AFTER_END_MS = 2000;
+const CHECK_AGAIN_MS = 10000;
 
 class Cancelled extends Error {
     constructor() {
@@ -283,6 +317,12 @@ interface Countdown {
     capped: boolean;
 }
 
+/** A track of ours in Spotify's own queue. */
+interface Seed {
+    uri: string;
+    doubtful: boolean;
+}
+
 interface Rest {
     endsAt: number;
     total: number;
@@ -309,6 +349,7 @@ export class PlaybackEngine {
     private readonly options: EngineOptions;
     private readonly random: (() => number) | undefined;
     private readonly log: (message: string, detail?: unknown) => void;
+    private readonly onQueued: (uris: readonly string[]) => void;
     private config: EngineConfig;
 
     private phase: EnginePhase = 'idle';
@@ -356,11 +397,23 @@ export class PlaybackEngine {
      * without the engine seeing it is doubtful: another may then be queued
      * after it. Normally there is one entry at most.
      */
-    private seeds: { uri: string; doubtful: boolean }[] = [];
+    private get seeds(): readonly Seed[] {
+        return this.seedList;
+    }
+
+    private set seeds(seeds: readonly Seed[]) {
+        const isSame = seeds.length === this.seedList.length && seeds.every(({ uri }, index) => uri === this.seedList[index].uri);
+        this.seedList = seeds;
+        if (!isSame) {
+            this.onQueued(seeds.map(({ uri }) => uri));
+        }
+    }
+
+    private seedList: readonly Seed[] = [];
     /** The track that was playing before the current one. */
     private leftUri: string | null = null;
     /** What Spotify last reported. */
-    private observed: { uri: string; isPaused: boolean; position: number; at: number } | null = null;
+    private observed: { uri: string; isPaused: boolean; position: number; at: number; passed?: boolean } | null = null;
     private guard: { uri: string; until: number } | null = null;
     /** The track the engine has just told Spotify to play, and whether Spotify has reported it since. */
     private awaited: { uri: string; arrived: boolean } | null = null;
@@ -386,6 +439,20 @@ export class PlaybackEngine {
     /** True while a command is driving the player: what Spotify reports then is the command's own doing. */
     private deaf = false;
     private countdownTimer: unknown = null;
+    /** With the timer off: wakes the engine around the end of the track. */
+    private endTimer: unknown = null;
+    /** The entry near the end of which the next one was put in Spotify's queue, or could not be. */
+    private queuedAfter: PlanEntry | undefined;
+    /** The app is not on the screen. */
+    private isAway = false;
+    /** How many times in a row Spotify did not take a track since the app left the screen. */
+    private refusals = 0;
+    /** The entry that has played to its end with nothing after it, so that Play goes on with the next one. */
+    private finished: PlanEntry | undefined;
+    /** The tracks in Spotify's queue that the engine skips past and Spotify has not reported yet, and until when it may. */
+    private passed: { uris: readonly string[]; until: number } = { uris: [], until: 0 };
+    /** Pause was pressed while the engine skips past them: the track is started, and paused. */
+    private pauseWhenStarted = false;
 
     private snapshot: EngineSnapshot;
     private readonly listeners = new Set<() => void>();
@@ -397,6 +464,7 @@ export class PlaybackEngine {
         this.options = { ...DEFAULT_ENGINE_OPTIONS, ...deps.options };
         this.random = deps.random;
         this.log = deps.log ?? (() => undefined);
+        this.onQueued = deps.onQueued ?? (() => undefined);
         this.snapshot = this.buildSnapshot();
     }
 
@@ -807,6 +875,9 @@ export class PlaybackEngine {
                 // to stop anyway: it stays paused, as during the rest itself.
                 if (this.cueBeforeRest) {
                     this.cueBeforeRest.then = this.cueBeforeRest.then === 'hold' ? 'rest' : 'hold';
+                } else if (this.clock.now() < this.passed.until) {
+                    // Unless there are old tracks to skip past first: that can take seconds.
+                    this.pauseWhenStarted = !this.pauseWhenStarted;
                 }
                 return;
         }
@@ -967,7 +1038,8 @@ export class PlaybackEngine {
         this.round = NO_TRACKS;
         this.revision++;
         this.plan = null;
-        this.seeds = [];
+        // They are still there.
+        this.doubtSeeds();
         this.leftUri = null;
         this.observed = null;
         this.guard = null;
@@ -977,11 +1049,28 @@ export class PlaybackEngine {
         this.publish();
     }
 
+    /** The tracks that a session before this one left in Spotify's queue, as `onQueued` told. */
+    restoreQueued(uris: readonly string[]): void {
+        // Not told on: it is known, and as old as it was.
+        this.seedList = [...uris.map(uri => ({ uri, doubtful: true })), ...this.seeds].slice(-MAX_SEEDS);
+    }
+
     /** The app is in front again: whatever came due while it was away happens now. */
     sync(): void {
+        this.isAway = false;
         this.recheckWait?.();
         if (!this.deaf) {
             this.armCountdownTimer();
+        }
+    }
+
+    /** The app leaves the screen. Soon nothing here runs any more, so with the timer off Spotify gets the tracks to go on with. */
+    leave(): void {
+        this.isAway = true;
+        this.refusals = 0;
+        if (this.config.timerMode === 'off') {
+            // A command that is running does it when it is done.
+            this.seedSoon();
         }
     }
 
@@ -993,12 +1082,17 @@ export class PlaybackEngine {
         const uri = state.track.uri;
         // Worked out before the new report takes the place of the old one.
         const reached = this.reachedPosition();
-        this.observed = { uri, isPaused: state.isPaused, position: state.playbackPosition, at: this.clock.now() };
+        const passed = this.takePassed(uri);
+        this.observed = { uri, isPaused: state.isPaused, position: state.playbackPosition, at: this.clock.now(), passed };
         const current = this.current;
+        if (!state.isPaused) {
+            this.finished = undefined;
+        }
         if (this.awaited?.uri === uri) {
             this.awaited.arrived = true;
         }
-        if (uri !== current?.track.uri && uri !== this.target?.track.uri && uri !== this.leftUri && !this.mayBeQueued(uri)) {
+        if (uri !== current?.track.uri && uri !== this.target?.track.uri && uri !== this.leftUri && !this.mayBeQueued(uri)
+            && !passed) {
             // Spotify plays its queue before anything else, so ours may be
             // used up by now. Or this was ahead of it, or picked by hand.
             this.doubtSeeds();
@@ -1036,11 +1130,17 @@ export class PlaybackEngine {
         }
         if (this.deaf) {
             this.missed = true;
-            if (jumpedBack && !state.isPaused) {
-                this.takeSeed(uri);
+            if (jumpedBack && !state.isPaused && !passed) {
+                this.takeRestarted(uri);
             }
             return;
         }
+        if (current && before?.uri === current.track.uri && !this.guard && this.phase === 'playing' && this.config.timerMode === 'off'
+            && this.hasPlayedOut(state, reached)) {
+            this.run(flow => this.goOnAfterEnd(flow, state, reached));
+            return;
+        }
+        this.armEndTimer();
         if (this.noticeOtherTrack(reached) || !current || this.phase === 'idle' || this.phase === 'error'
             || uri !== current.track.uri) {
             return;
@@ -1080,13 +1180,19 @@ export class PlaybackEngine {
                 this.run(flow => this.countdownReached(flow));
                 return;
             }
-            if (this.takeSeed(uri)) {
+            if (this.takeRestarted(uri)) {
                 // This very track was also the one of ours in Spotify's queue
                 // (the engine reached it by itself, and the queue cannot be
                 // edited). Spotify starting it from the top is then what
                 // "next" on a remote does, and cannot be told from "previous":
                 // it is taken for the far more common "next".
-                this.next();
+                const next = this.upcoming[0];
+                if (this.config.timerMode === 'off' && next?.track.uri === uri) {
+                    // It is the next one already.
+                    this.run(flow => this.land(flow, next, 'forward', false));
+                } else {
+                    this.next();
+                }
             } else if (reached < this.currentDuration() - REMOTE_PREVIOUS_JUMP_MS) {
                 // Spotify restarted the track: "previous" on a remote. Spotify
                 // cannot go back from a track played on its own, so go back
@@ -1116,6 +1222,10 @@ export class PlaybackEngine {
                 return true;
             }
             this.guard = null;
+        }
+        if (observed.passed) {
+            // The engine skipped past it on its way here, and the report comes late.
+            return true;
         }
         if (this.endedAtCountdown(reached) || this.partIsOverdue(observed)) {
             this.takeSeed(observed.uri);
@@ -1246,6 +1356,10 @@ export class PlaybackEngine {
                     if (generation === this.generation) {
                         // Unless the line above gave a new command.
                         this.armCountdownTimer();
+                        if (this.isAway && this.config.timerMode === 'off') {
+                            // What ran may have cut short the queueing, or come just before it.
+                            this.seedSoon();
+                        }
                     }
                 }
             }
@@ -1399,43 +1513,49 @@ export class PlaybackEngine {
 
     // ---- Flows --------------------------------------------------------------
 
-    /** Starts a track the user picked, from its beginning. */
-    private async start(flow: Flow, entry: PlanEntry): Promise<void> {
+    /** Starts a track from its beginning: one the user picked, or the next one of ours with the timer off. */
+    private async start(flow: Flow, entry: PlanEntry, direction: Direction = 'start'): Promise<void> {
         this.announce('starting', entry);
         this.expectJumpTo(entry.track.uri, 0);
         this.awaited = { uri: entry.track.uri, arrived: false };
         try {
-            await flow.call(() => this.player.playUri(entry.track.uri));
+            await this.moveTo(flow, entry, direction);
         } catch (err) {
             this.rethrowCancelled(err);
-            this.fail(entry, err, next => this.start(next, entry));
+            this.fail(entry, err, next => this.start(next, entry, direction), direction === 'forward');
             await this.attempt(flow.call(() => this.player.pause()), 'pause after a failed play');
             return;
         }
-        this.commit(entry, 'start', this.awaited?.arrived);
+        this.commit(entry, direction, this.awaited?.arrived);
         this.target = undefined;
-        this.setCountdown(0, entry.track.duration_ms, true);
-        this.phase = 'playing';
+        const isPaused = this.pauseWhenStarted;
+        if (isPaused) {
+            await this.attempt(flow.call(() => this.player.pause()), 'pause');
+        }
+        this.setCountdown(0, entry.track.duration_ms, !isPaused);
+        this.phase = isPaused ? 'paused' : 'playing';
         this.publish();
-        this.armCountdownTimer();
-        await this.seed(flow);
+        if (!isPaused) {
+            this.armCountdownTimer();
+            await this.seed(flow);
+        }
     }
 
     /**
      * Moves to a track and cues it past its intro. Spotify can only start a
      * track playing from its beginning, so: play, pause at once, seek to the
-     * intro while it is silent, and resume. With `resume` false the track is
+     * intro while it is silent, and resume. With `goOn` false the track is
      * left paused at its intro.
      *
      * @returns whether the track was started
      */
-    private async cue(flow: Flow, entry: PlanEntry, direction: Direction, resume: boolean, intoRest = false): Promise<boolean> {
+    private async cue(flow: Flow, entry: PlanEntry, direction: Direction, goOn: boolean, intoRest = false): Promise<boolean> {
         const again: FlowBody = next => this.cue(next, entry, direction, true).then(() => undefined);
         this.announce('introSkip', entry);
         this.expectJumpTo(entry.track.uri, 0);
         this.awaited = { uri: entry.track.uri, arrived: false };
         try {
-            await flow.call(() => this.player.playUri(entry.track.uri));
+            await this.moveTo(flow, entry, direction);
         } catch (err) {
             this.rethrowCancelled(err);
             this.fail(entry, err, again, direction === 'forward');
@@ -1443,6 +1563,7 @@ export class PlaybackEngine {
             return false;
         }
         this.commit(entry, direction, this.awaited?.arrived);
+        const resume = goOn && !this.pauseWhenStarted;
         await this.attempt(flow.call(() => this.player.pause()), 'pause to cue');
         await flow.sleepUntil(this.clock.now() + SEEK_SETTLE_MS);
         await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
@@ -1470,11 +1591,288 @@ export class PlaybackEngine {
         return true;
     }
 
+    /**
+     * Makes Spotify play a track. With the timer off, what waits in Spotify's
+     * queue is played after it, and the only way to take something out of
+     * there is to skip past it. So the track is taken from the queue when it
+     * waits there, and tracks that should not follow it any more are skipped.
+     */
+    private async moveTo(flow: Flow, entry: PlanEntry, direction: Direction): Promise<void> {
+        const { count, arrives } = this.config.timerMode === 'off' && direction !== 'back'
+            ? this.skipsTo(entry)
+            : { count: 0, arrives: false };
+        this.pauseWhenStarted = false;
+        this.passed = { uris: [], until: 0 };
+        let failures = 0;
+        for (let left = count; left > 0 && this.seeds.length > 0 && failures < MAX_REFUSALS;) {
+            const after = await this.skipSeed(flow, left);
+            failures += after === left ? 1 : 0;
+            left = after ?? 0;
+        }
+        if (arrives) {
+            const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+            if (state?.track.uri === entry.track.uri && !state.isPaused) {
+                return;
+            }
+            this.doubtSeeds();
+        }
+        // It may have been one of those that were skipped, and reported as such.
+        this.awaited = { uri: entry.track.uri, arrived: false };
+        await flow.call(() => this.player.playUri(entry.track.uri));
+    }
+
+    /** Skips to the first track in Spotify's queue, of `count` to skip. Returns how many are left of those: all of them when it failed, null when Spotify cannot be reached. */
+    private async skipSeed(flow: Flow, count: number): Promise<number | null> {
+        const before = this.seeds;
+        const isUnsure = before.slice(0, count).some(({ doubtful }) => doubtful);
+        const passed = this.passed.uris;
+        this.passed = { uris: [...passed, before[0].uri], until: this.clock.now() + PASSED_MS };
+        try {
+            await flow.call(() => {
+                this.seeds = before.slice(1);
+                return this.player.skipToNext();
+            });
+        } catch (err) {
+            this.rethrowCancelled(err);
+            this.log('could not skip a queued track', err);
+            this.seeds = before;
+            this.doubtSeeds();
+            this.passed = { ...this.passed, uris: passed };
+            return isConnectionError(err) ? null : count;
+        }
+        this.passed = { ...this.passed, until: this.clock.now() + PASSED_MS };
+        const state = isUnsure
+            ? await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player')
+            : undefined;
+        if (!state) {
+            return count - 1;
+        }
+        // Some may have been played already. When it is on none of them, nothing of ours is left.
+        const at = before.findIndex(({ uri }) => uri === state.track.uri);
+        this.seeds = at === -1 ? [] : before.slice(at + 1);
+        if (at > 0 && this.observed?.uri !== state.track.uri) {
+            // That is the one that will be reported.
+            this.passed = { ...this.passed, uris: [...passed, state.track.uri] };
+        }
+        return at === -1 ? 0 : Math.max(count - at - 1, 0);
+    }
+
+    /** Whether a report of `uri` is of a track the engine skips past. Each of those is reported once. */
+    private takePassed(uri: string): boolean {
+        const { uris, until } = this.passed;
+        const at = this.clock.now() < until ? uris.indexOf(uri) : -1;
+        if (at !== -1) {
+            this.passed = { uris: uris.slice(at + 1), until };
+        }
+        return at !== -1;
+    }
+
+    /** How many tracks in Spotify's queue to skip before `entry` is played, and whether the last skip leads to it. */
+    private skipsTo(entry: PlanEntry): { count: number; arrives: boolean } {
+        const { seeds } = this;
+        this.fillQueue(entry, seeds.length + 1);
+        const after = this.upcoming[0]?.track.uri === entry.track.uri ? this.upcoming.slice(1) : this.upcoming;
+        /** Whether what waits from there on is what should come after `entry`. */
+        const fits = (from: number) => seeds.slice(from).every((seed, index) => !seed.doubtful && seed.uri === after[index]?.track.uri);
+        const at = seeds.findIndex((seed, index) => !seed.doubtful && seed.uri === entry.track.uri && fits(index + 1));
+        if (at !== -1) {
+            return { count: at + 1, arrives: true };
+        }
+        return { count: fits(0) ? 0 : seeds.length, arrives: false };
+    }
+
+    // ---- With the timer off -------------------------------------------------
+
+    /** Whether the track that was on has come to its end, going by what Spotify says now. `reached` is how far it should have come. */
+    private hasPlayedOut(state: PlayerState, reached: number): boolean {
+        const { isPaused, playbackPosition, track: { uri } } = state;
+        const isQueued = !isPaused && this.findSeed(uri, reached) !== -1;
+        // One that should not come any more can be faded to as well.
+        const isFadedTo = isQueued || (!isPaused && uri !== this.current?.track.uri && this.mayBeQueued(uri));
+        if (reached < this.currentDuration() - (isFadedTo ? CROSSFADE_MS : REMOTE_PREVIOUS_JUMP_MS)) {
+            return false;
+        }
+        // On the same track, time alone says nothing: it may have been paused
+        // or moved back while the app was away.
+        return uri !== this.current?.track.uri
+            || (playbackPosition < reached - REMOTE_PREVIOUS_JUMP_MS && (isQueued || playbackPosition < REMOTE_PREVIOUS_JUMP_MS));
+    }
+
+    /** The track has played to its end. Spotify is on the next one of ours already, or the engine starts that. */
+    private async goOnAfterEnd(flow: Flow, state: PlayerState, reached: number): Promise<void> {
+        const { isPaused, playbackPosition, track: { uri } } = state;
+        const stopped = isPaused && uri === this.current?.track.uri;
+        const seed = stopped ? -1 : this.findSeed(uri, reached);
+        if (seed !== -1) {
+            // Back at the start of the last one that waited: that has played too.
+            const isFinished = isPaused && seed === this.seeds.length - 1 && playbackPosition < REMOTE_PREVIOUS_JUMP_MS;
+            await this.followSeed(flow, seed, isPaused, true);
+            if (isFinished) {
+                this.finished = this.current;
+            }
+            return;
+        }
+        this.doubtSeeds();
+        const next = this.upcoming[0];
+        if (!next || (isPaused && (!stopped || reached - this.currentDuration() >= LATE_COUNTDOWN_MS))) {
+            // It has been silent for a while: nothing starts by itself when
+            // the app is opened again.
+            if (stopped) {
+                this.finished = this.current;
+            }
+            this.freezeCountdown();
+            this.phase = 'paused';
+            this.publish();
+        } else if (!isPaused && uri === next.track.uri) {
+            await this.land(flow, next, 'forward', false, true);
+        } else {
+            await this.start(flow, next, 'forward');
+        }
+    }
+
+    /** Which of our upcoming tracks each track in Spotify's queue is; null for one that should not come any more. */
+    private seedPlaces(): (number | null)[] {
+        let place = 0;
+        return this.seeds.map(({ uri, doubtful }) => (
+            !doubtful && this.upcoming[place]?.track.uri === uri ? place++ : null
+        ));
+    }
+
+    /** Whether Spotify goes to our next track by itself. */
+    private isNextQueued(): boolean {
+        return this.seedPlaces()[0] === 0;
+    }
+
+    /**
+     * Where in Spotify's queue the track it went on to was, when that is one
+     * that should come. In a short list the same track is there several times:
+     * the time that has passed tells which it is.
+     */
+    private findSeed(uri: string, reached: number): number {
+        const places = this.seedPlaces();
+        let expected = 0;
+        let left = reached - this.currentDuration();
+        for (const { track } of this.upcoming) {
+            const length = track.duration_ms || Infinity;
+            if (left < length) {
+                break;
+            }
+            left -= length;
+            expected++;
+        }
+        const far = (at: number) => Math.abs((places[at] ?? 0) - expected);
+        return places.reduce<number>((best, place, at) => (
+            place !== null && this.seeds[at].uri === uri && (best === -1 || far(at) < far(best)) ? at : best
+        ), -1);
+    }
+
+    /** Spotify went on to a track of ours in its queue, past the ones before it. */
+    private async followSeed(flow: Flow, seed: number, isPaused: boolean, whole: boolean): Promise<void> {
+        const place = this.seedPlaces()[seed] ?? 0;
+        this.seeds = this.seeds.slice(seed + 1);
+        for (let passed = 0; passed < place; passed++) {
+            this.commit(this.upcoming[0], 'forward', true);
+        }
+        await this.land(flow, this.upcoming[0], 'forward', isPaused, whole);
+    }
+
+    /**
+     * Wakes the engine when something is to be done around the end of the
+     * track: queue the next one, start it when Spotify would go to another,
+     * and ask when Spotify has not said that it went on.
+     */
+    private armEndTimer(): void {
+        this.stopEndTimer();
+        const left = this.currentDuration() - this.estimatePosition();
+        if (this.phase !== 'playing' || this.config.timerMode !== 'off' || !Number.isFinite(left)) {
+            return;
+        }
+        const wait = [QUEUE_BEFORE_END_MS, CHANGE_BEFORE_END_MS, -CHECK_AFTER_END_MS]
+            .map(before => left - before)
+            .find(ms => ms > 0);
+        this.endTimer = this.clock.setTimeout(this.onEndTimer, this.shouldQueueNow(left) ? 0 : wait ?? CHECK_AGAIN_MS);
+    }
+
+    /** Once for each time a track plays: what could not be queued is started by the engine. */
+    private shouldQueueNow(left: number): boolean {
+        return left <= QUEUE_BEFORE_END_MS && left > CHANGE_BEFORE_END_MS && this.seeds.length === 0 && this.queuedAfter !== this.current;
+    }
+
+    private stopEndTimer(): void {
+        if (this.endTimer !== null) {
+            this.clock.clearTimeout(this.endTimer);
+            this.endTimer = null;
+        }
+    }
+
+    private onEndTimer = (): void => {
+        this.endTimer = null;
+        if (this.phase !== 'playing' || this.config.timerMode !== 'off' || this.deaf) {
+            // What is running sets it again.
+            return;
+        }
+        const left = this.currentDuration() - this.estimatePosition();
+        const next = this.upcoming[0];
+        if (left <= -CHECK_AFTER_END_MS) {
+            this.run(async (flow) => {
+                if (!await this.lookPastEnd(flow) && this.observed?.isPaused) {
+                    this.freezeCountdown();
+                    this.phase = 'paused';
+                    this.publish();
+                }
+            });
+        } else if (left > 0 && left <= CHANGE_BEFORE_END_MS && next && !this.isNextQueued()) {
+            this.run(flow => this.start(flow, next, 'forward'));
+        } else if (this.shouldQueueNow(left)) {
+            this.queuedAfter = this.current;
+            this.seedSoon();
+        } else {
+            this.armEndTimer();
+        }
+    };
+
+    /**
+     * The track should have ended by now. Spotify is asked what it is on.
+     *
+     * @returns whether that led to something
+     */
+    private async lookPastEnd(flow: Flow): Promise<boolean> {
+        const reachedBy = this.clock.now();
+        const position = this.estimatePosition();
+        let state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+        while (!state && this.clock.now() - reachedBy < RECONNECT_MS) {
+            // The app has just been opened, and the connection is on its way
+            // back. No answer does not mean that the music stopped.
+            await flow.sleepUntil(this.clock.now() + RECONNECT_CHECK_MS);
+            state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+        }
+        if (!state || this.config.timerMode !== 'off') {
+            return false;
+        }
+        const reached = position + this.clock.now() - reachedBy;
+        // As good as a report, which may never come.
+        this.observed = { uri: state.track.uri, isPaused: state.isPaused, position: state.playbackPosition, at: this.clock.now() };
+        if (this.hasPlayedOut(state, reached)) {
+            await this.goOnAfterEnd(flow, state, reached);
+            return true;
+        }
+        // Not over yet, wherever the time went.
+        if (state.track.uri !== this.current?.track.uri) {
+            // Looked at when this is done.
+            this.missed = true;
+        }
+        return false;
+    }
+
     /** Resumes the current track: the play button, and a retry of a resume that failed. */
     private async resumeCurrent(flow: Flow): Promise<void> {
         const current = this.current;
         if (!current) {
             this.stabilise();
+            return;
+        }
+        if (this.finished === current && this.upcoming[0]) {
+            await this.start(flow, this.upcoming[0], 'forward');
             return;
         }
         let state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
@@ -1508,7 +1906,14 @@ export class PlaybackEngine {
         if (this.phase !== 'playing') {
             return;
         }
-        if (this.reachedPosition() >= this.currentDuration()) {
+        const isOver = this.reachedPosition() >= this.currentDuration();
+        if (this.config.timerMode === 'off') {
+            // Without a report of this track it is not known where it is.
+            const isUnheard = this.observed?.uri !== this.current?.track.uri;
+            if ((isUnheard || this.estimatePosition() >= this.currentDuration()) && await this.lookPastEnd(flow)) {
+                return;
+            }
+        } else if (isOver) {
             // The app was away for so long that the track has ended: Spotify
             // went on with its queue.
             this.doubtSeeds();
@@ -1749,6 +2154,14 @@ export class PlaybackEngine {
         // Spotify took the track the engine had put in its queue: "next" on a
         // remote. When that track is no longer our next one, it is not a step
         // back either, even if it happens to be the track played before.
+        const position = this.observed?.uri === uri ? this.observed.position : 0;
+        const seed = this.config.timerMode === 'off' ? this.findSeed(uri, 0) : -1;
+        if (seed !== -1) {
+            // Not from the intro when it has been on for a while: Next was
+            // pressed while the app was away.
+            this.run(flow => this.followSeed(flow, seed, isPaused, position >= REMOTE_PREVIOUS_JUMP_MS));
+            return;
+        }
         const wasSeeded = this.takeSeed(uri);
         const next = this.upcoming[0];
         const previous = this.history[this.history.length - 1];
@@ -1770,20 +2183,22 @@ export class PlaybackEngine {
         }
     }
 
-    /** Takes over a track Spotify already moved to: skip its intro and start the countdown. */
-    private async land(flow: Flow, entry: PlanEntry, direction: Direction, wasPaused: boolean): Promise<void> {
+    /** Takes over a track Spotify already moved to: skip its intro, unless it is played whole, and start the countdown. */
+    private async land(flow: Flow, entry: PlanEntry, direction: Direction, wasPaused: boolean, whole = false): Promise<void> {
         this.rest = null;
         this.clearError();
         this.countdown = NO_COUNTDOWN;
         this.commit(entry, direction, true);
-        this.phase = 'introSkip';
-        this.publish();
-        this.expectJumpTo(entry.track.uri, this.config.introSkipTime);
-        await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
+        if (!whole) {
+            this.phase = 'introSkip';
+            this.publish();
+            this.expectJumpTo(entry.track.uri, this.config.introSkipTime);
+            await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
+        }
         // The engine did not play or pause anything here, so the latest report
         // tells whether the music is on.
         const paused = this.observed?.uri === entry.track.uri ? this.observed.isPaused : wasPaused;
-        this.setCountdown(this.config.introSkipTime, entry.track.duration_ms, !paused);
+        this.setCountdown(whole ? this.estimatePosition() : this.config.introSkipTime, entry.track.duration_ms, !paused);
         this.phase = paused ? 'paused' : 'playing';
         this.publish();
         if (!paused) {
@@ -1829,34 +2244,64 @@ export class PlaybackEngine {
      * or headset has somewhere to go: a track played on its own leaves Spotify
      * with nothing to skip to. Spotify's queue cannot be emptied or edited from
      * here, so at most one track of ours is in it at a time: another is added
-     * only once Spotify has taken that one, or may have. Not with the timer off, where a
-     * queued track would play on after the current one ends.
+     * only once Spotify has taken that one, or may have. With the timer off
+     * the next track is only added near the end of the one that is on, and
+     * more of them when the app leaves the screen.
      */
     private async seed(flow: Flow): Promise<void> {
-        const next = this.upcoming[0];
-        if (this.config.timerMode === 'off' || this.seeds.some(seed => !seed.doubtful) || !next) {
-            return;
+        let uri = this.nextToSeed();
+        while (uri !== null) {
+            const isTaken = await this.addSeed(flow, uri);
+            if (!this.isAway || this.config.timerMode !== 'off') {
+                return;
+            }
+            if (!isTaken && this.refusals < MAX_REFUSALS) {
+                await flow.sleepUntil(this.clock.now() + ASK_AGAIN_MS);
+            }
+            uri = this.nextToSeed();
         }
-        const uri = next.track.uri;
+    }
+
+    /** The track that should go into Spotify's queue now. */
+    private nextToSeed(): string | null {
+        if (this.config.timerMode !== 'off') {
+            return this.seeds.some(seed => !seed.doubtful) ? null : this.upcoming[0]?.track.uri ?? null;
+        }
+        if (this.isAway) {
+            const waiting = this.seedPlaces().filter(place => place !== null).length;
+            this.fillQueue(this.current, QUEUE_AHEAD);
+            const length = this.upcoming.slice(0, waiting).reduce((sum, { track }) => sum + (track.duration_ms ?? 0), 0);
+            const isEnough = waiting >= QUEUE_AHEAD || length >= QUEUE_AHEAD_MS || this.seeds.length >= MAX_SEEDS;
+            return isEnough || this.refusals >= MAX_REFUSALS ? null : this.upcoming[waiting]?.track.uri ?? null;
+        }
+        // With another one waiting there, the engine makes the change itself.
+        const isNearEnd = this.currentDuration() - this.estimatePosition() <= QUEUE_BEFORE_END_MS;
+        return isNearEnd && this.seeds.length === 0 ? this.upcoming[0]?.track.uri ?? null : null;
+    }
+
+    private async addSeed(flow: Flow, uri: string): Promise<boolean> {
         try {
             await flow.listening(() => flow.call(() => {
                 this.seeds = [...this.seeds, { uri, doubtful: false }].slice(-MAX_SEEDS);
                 return this.player.queue(uri);
             }));
+            this.refusals = 0;
+            return true;
         } catch (err) {
             // Cancelled midway: the track may well be queued, so it stays counted.
             this.rethrowCancelled(err);
             this.seeds = this.seeds.slice(0, -1);
             this.log('queue next failed', err);
+            this.refusals++;
+            return false;
         }
     }
 
     /** Puts the next track in Spotify's queue when the music is on and no command is running that would. */
     private seedSoon(): void {
-        if (this.phase !== 'playing' || this.deaf) {
-            return;
-        }
-        if (this.config.timerMode === 'off' || this.seeds.some(seed => !seed.doubtful) || this.upcoming.length === 0) {
+        // Paused music may be started from the lock screen.
+        const canPlay = this.phase === 'playing' || (this.phase === 'paused' && this.isAway && this.config.timerMode === 'off');
+        if (!canPlay || this.deaf || this.nextToSeed() === null) {
             return;
         }
         this.run(async (flow) => {
@@ -1880,6 +2325,22 @@ export class PlaybackEngine {
         const at = this.seeds.map(seed => seed.uri).lastIndexOf(uri);
         this.seeds = this.seeds.slice(at + 1);
         return at !== -1;
+    }
+
+    /**
+     * Spotify started the current track over. Whether it took it from its
+     * queue. With the timer off several wait there, and in a short list the
+     * same track is one of them: only the first can have been taken.
+     */
+    private takeRestarted(uri: string): boolean {
+        if (this.config.timerMode !== 'off') {
+            return this.takeSeed(uri);
+        }
+        const isFirst = this.seeds[0]?.uri === uri;
+        if (isFirst) {
+            this.seeds = this.seeds.slice(1);
+        }
+        return isFirst;
     }
 
     private doubtSeeds(): void {
@@ -1936,9 +2397,9 @@ export class PlaybackEngine {
      * a tempo pattern the queue is kept a round ahead; under one tempo the list
      * starts over. `on` is the track that is on, or on its way.
      */
-    private fillQueue(on = this.current): void {
+    private fillQueue(on = this.current, atLeast = 2): void {
         const plan = this.plan;
-        const ahead = Math.max(2, plan?.stepCount ?? 0);
+        const ahead = Math.max(atLeast, plan?.stepCount ?? 0);
         while (plan && this.upcoming.length < ahead) {
             const before = this.upcoming[this.upcoming.length - 1] ?? on;
             const entry = plan.take(before?.track.uri);
@@ -1947,7 +2408,7 @@ export class PlaybackEngine {
             }
             this.upcoming.push(entry);
         }
-        if (this.upcoming.length >= 2) {
+        if (this.upcoming.length >= atLeast) {
             return;
         }
         if (!plan && this.config.tempoMode === 'single' && this.listed.length > 0) {
@@ -1962,7 +2423,7 @@ export class PlaybackEngine {
                 this.round = fitting;
             }
         }
-        while (this.upcoming.length < 2 && this.round.length > 0) {
+        while (this.upcoming.length < atLeast && this.round.length > 0) {
             this.upcoming.push(...this.round.map(track => ({ track, step: null })));
         }
     }
@@ -2122,10 +2583,12 @@ export class PlaybackEngine {
             this.clock.clearTimeout(this.countdownTimer);
             this.countdownTimer = null;
         }
+        this.stopEndTimer();
     }
 
     private armCountdownTimer(): void {
         this.stopCountdownTimer();
+        this.armEndTimer();
         const { endsAt } = this.countdown;
         if (this.phase !== 'playing' || endsAt === null) {
             return;

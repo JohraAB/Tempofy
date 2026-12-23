@@ -447,7 +447,7 @@ it('leaves the list alone once the user has moved it', async () => {
 describe('the timer', () => {
     it('is set here: the kind, how long it plays, and one rest', async () => {
         const { changed } = await open({ settings: { timerMode: 'off' } });
-        expect(screen.getByText('Plays the track to the end, then stops.')).toBeTruthy();
+        expect(screen.getByText('Plays each track to its end,\nthen the next track.')).toBeTruthy();
         await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Auto-rest'));
         expect(changed).toHaveBeenCalledWith('timerMode', 'rest');
         expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the next track.')).toBeTruthy();

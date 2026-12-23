@@ -25,7 +25,7 @@ const AFTER_REST: SegmentOption<AfterRest>[] = [
     { value: 'sameTrack', label: 'Same track', tone: 'light' },
 ];
 
-export const TIMER_OFF = 'Plays the track to the end, then stops.';
+export const TIMER_OFF = 'Plays each track to its end,\nthen the next track.';
 
 /** What the timer does, in one sentence. The line break keeps it still while the times change. */
 const timerSentence = (mode: TimerMode, afterRest: AfterRest, playTime: number, rests: readonly number[]): string => {

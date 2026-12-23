@@ -312,12 +312,11 @@ describe('the player', () => {
         expect(screen.getByText('Plays 60 s,\nthen the next track.')).toBeTruthy();
     });
 
-    it('does not promise a next track with the timer off', async () => {
+    it('says what comes next with the timer off too', async () => {
         await player({ settings: { timerMode: 'off' } });
         await play();
-        expect(screen.getByText('Plays the track to the end, then stops.')).toBeTruthy();
-        expect(screen.queryByText('Next up')).toBeNull();
-        expect(screen.getByLabelText('Plays when you press Next: Track b')).toBeTruthy();
+        expect(screen.getByText('Plays each track to its end,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByLabelText('Next up: Track b')).toBeTruthy();
     });
 
     it('says from when a tempo counts that was chosen while a track plays', async () => {
