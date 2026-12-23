@@ -23,8 +23,18 @@ interface NowPlayingContextValue {
     skipToPrevious: () => void;
     /** The one play and pause button. */
     togglePlayPause: () => void;
-    /** Plays a track picked from a playlist; `upcoming` is what plays after it under one tempo. */
-    selectTrack: (track: TrackObject, source: TrackSource, upcoming: readonly TrackObject[]) => void;
+    /**
+     * Plays a track picked from a playlist; `upcoming` is what plays after it
+     * under one tempo. `tempo` and `listed` say what the playlist was narrowed
+     * to when the track was picked (null and the whole list when it was not).
+     */
+    selectTrack: (
+        track: TrackObject,
+        source: TrackSource,
+        upcoming: readonly TrackObject[],
+        tempo?: number | null,
+        listed?: readonly TrackObject[],
+    ) => void;
     /** "Play shuffle" for a playlist narrowed to `tempo` (null for every track). */
     playShuffled: (source: TrackSource, tempo: number | null) => void;
     /** A tempo was chosen on a playlist: its matching tracks become the queue. */
@@ -53,8 +63,12 @@ interface NowPlayingContextValue {
     countdownEndsWith: EngineSnapshot['countdown']['endsWith'];
     /** During a rest: keep the music paused when the rest ends. */
     cancelAutoResume: () => void;
-    /** During a rest: end it now. */
+    /** During a rest: end it now and go on with the music. */
     skipRest: () => void;
+    /** During a rest: make this rest longer by `ms`. The rest pattern is not changed. */
+    extendRest: (ms: number) => void;
+    /** The track that plays when the rest is over; undefined outside a rest. */
+    trackAfterRest: TrackObject | undefined;
     nextTrack: TrackObject | undefined;
     /** The rest pattern, and which rest comes next. */
     restPattern: EngineSnapshot['restPattern'];
@@ -62,6 +76,8 @@ interface NowPlayingContextValue {
     tempo: EngineSnapshot['tempo'];
     /** The track that could not be played, and why; null when all is well. */
     error: EngineSnapshot['error'];
+    /** The engine stopped because Spotify could not be reached; `retry` tries again. */
+    connectionLost: boolean;
     retry: () => void;
 }
 
@@ -88,10 +104,13 @@ const defaultValue: NowPlayingContextValue = {
     countdownEndsWith: null,
     cancelAutoResume: noop,
     skipRest: noop,
+    extendRest: noop,
+    trackAfterRest: undefined,
     nextTrack: undefined,
     restPattern: { lengths: [], nextIndex: 0, nextLength: 0 },
     tempo: { mode: 'single', selected: null, stepCount: 0, step: null, current: null, nextStep: null, next: null },
     error: null,
+    connectionLost: false,
     retry: noop,
 };
 
@@ -176,12 +195,19 @@ export const NowPlayingContextProvider = (props: Props) => {
         skipToNext: () => engine.next(),
         skipToPrevious: () => engine.previous(),
         togglePlayPause: () => engine.togglePlayPause(),
-        selectTrack: (track: TrackObject, source: TrackSource, upcoming: readonly TrackObject[]) => engine.selectTrack(track, source, upcoming),
+        selectTrack: (
+            track: TrackObject,
+            source: TrackSource,
+            upcoming: readonly TrackObject[],
+            tempo: number | null = null,
+            listed?: readonly TrackObject[],
+        ) => engine.selectTrack(track, source, upcoming, tempo, listed),
         playShuffled: (source: TrackSource, tempo: number | null) => engine.playShuffled(source, tempo),
         chooseTempo: (tempo: number | null, source: TrackSource) => engine.chooseTempo(tempo, source),
         setSelectedTempo: (tempo: number | null) => engine.setTempo(tempo),
         cancelAutoResume: () => engine.holdRest(),
         skipRest: () => engine.skipRest(),
+        extendRest: (ms: number) => engine.extendRest(ms),
         retry: () => engine.retry(),
     }), [engine]);
 
@@ -202,6 +228,8 @@ export const NowPlayingContextProvider = (props: Props) => {
         restPattern: snapshot.restPattern,
         tempo: snapshot.tempo,
         error: snapshot.error,
+        connectionLost: snapshot.error?.connection ?? false,
+        trackAfterRest: snapshot.rest?.trackAfter,
     }), [commands, snapshot, timeLeft, restTimeLeft]);
 
     const queueValue = useMemo(() => ({

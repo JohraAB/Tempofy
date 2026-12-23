@@ -36,10 +36,10 @@ const setters = {
     setTempoPattern: noop,
 };
 
-const setup = async () => {
+const setup = async (override: Partial<typeof defaultSettings> = {}) => {
     const player = makePlayer();
     const app: { playerState?: PlayerState; isConnected: boolean } = { isConnected: true };
-    const settings = { ...defaultSettings, restPattern: [20000, 20000, 60000] };
+    const settings = { ...defaultSettings, restPattern: [20000, 20000, 60000], ...override };
     const wrapper = ({ children }: { children: React.ReactNode }) => (
         <AppContext.Provider value={{ ...app, remote: player.controls } as never}>
             <SettingsContext.Provider value={{ ...settings, ...setters }}>
@@ -77,8 +77,8 @@ describe('NowPlayingContext', () => {
         jest.restoreAllMocks();
     });
 
-    const mounted = async () => {
-        const ctx = await setup();
+    const mounted = async (override: Partial<typeof defaultSettings> = {}) => {
+        const ctx = await setup(override);
         signOut = () => ctx.update({ isConnected: false });
         return ctx;
     };
@@ -141,6 +141,58 @@ describe('NowPlayingContext', () => {
         expect(result.current.now.selection).toMatchObject({ sourceId: 'playlist-1', tempo: 150, listed: [fast] });
     });
 
+    it('passes on what the playlist was narrowed to when a track is picked', async () => {
+        const fast = track('fast', 150);
+        const { result } = await mounted();
+
+        await act(async () => {
+            result.current.now.selectTrack(fast, sourceOf([a, b, fast]), [], 150, [fast]);
+        });
+        await waitFor(() => expect(result.current.now.phase).toBe('playing'));
+
+        expect(result.current.now.selection).toMatchObject({ sourceId: 'playlist-1', tempo: 150, listed: [fast] });
+    });
+
+    it('tells about the rest, and makes it longer or ends it when asked', async () => {
+        // A play period of a few milliseconds, so the rest comes at once.
+        const { result } = await mounted({ autoSkipTime: 20, restPattern: [5000] });
+        await act(async () => {
+            result.current.now.selectTrack(a, playlist, [b]);
+        });
+        await waitFor(() => expect(result.current.now.isAutoPausing).toBe(true));
+
+        expect(result.current.now.trackAfterRest).toBe(b);
+        expect(result.current.now.pauseTotal).toBe(5000);
+        expect(result.current.now.restTimeLeft).toBe(5000);
+
+        await act(async () => {
+            result.current.now.extendRest(15000);
+        });
+        await waitFor(() => expect(result.current.now.pauseTotal).toBe(20000));
+        expect(result.current.now.restTimeLeft).toBe(20000);
+        expect(result.current.now.restPattern.lengths).toEqual([5000]);
+
+        await act(async () => {
+            result.current.now.skipRest();
+        });
+        await waitFor(() => expect(result.current.queue.currentTrack).toBe(b));
+        expect(result.current.now.trackAfterRest).toBeUndefined();
+    });
+
+    it('says when Spotify could not be reached', async () => {
+        jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+        jest.spyOn(console, 'log').mockImplementation(() => undefined);
+        const { player, result } = await mounted();
+        player.fail('playUri', Object.assign(new Error('Connection attempt failed.'), { code: 'CONNECTION_FAILED' }));
+
+        await act(async () => {
+            result.current.now.selectTrack(a, playlist, [b]);
+        });
+        await waitFor(() => expect(result.current.now.phase).toBe('error'));
+
+        expect(result.current.now.connectionLost).toBe(true);
+    });
+
     it('resets the engine when the session ends', async () => {
         const { result, start, update } = await mounted();
         await start();
@@ -165,7 +217,8 @@ describe('NowPlayingContext', () => {
         });
         await waitFor(() => expect(result.current.now.phase).toBe('error'));
 
-        expect(result.current.now.error).toEqual({ track: a, message: 'Track is not available' });
+        expect(result.current.now.error).toEqual({ track: a, message: 'Track is not available', connection: false });
+        expect(result.current.now.connectionLost).toBe(false);
         expect(alert).toHaveBeenCalledWith("Couldn't play Track a", 'Track is not available', expect.any(Array));
 
         player.succeed('playUri');

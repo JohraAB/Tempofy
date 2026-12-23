@@ -80,7 +80,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
     }, [selection, playlistId]);
 
     const handleItemClick = async (item: TrackObject, index: number) => {
-        selectTrack(item, source, queueAfter(filteredItems, index));
+        selectTrack(item, source, queueAfter(filteredItems, index), tempo, filteredItems);
         logEvent(getAnalytics(),'click_track');
     }
 
