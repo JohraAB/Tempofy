@@ -1,4 +1,4 @@
-import { AutoSkipMode, PlaybackControls, PlayerState, TrackObject } from '../../helpers/types';
+import { PlaybackControls, PlayerState, TrackObject } from '../../helpers/types';
 import { Clock } from '../clock';
 import { EngineConfig, EngineOptions, PlaybackEngine, SEEK_SETTLE_MS, TrackSource } from '../engine';
 
@@ -18,7 +18,8 @@ export const baseConfig: EngineConfig = {
     introSkipTime: 15000,
     outroSkipTime: 5000,
     autoSkipTime: 30000,
-    autoSkipMode: AutoSkipMode.Skip,
+    timerMode: 'rest',
+    afterRest: 'nextTrack',
     restPattern: [5000],
     bpmRange: 5,
     tempoMode: 'single',

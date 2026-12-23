@@ -1,5 +1,5 @@
 import { buildTrackSelection } from '../helpers/trackSelection';
-import { AutoSkipMode, PlaybackControls, PlayerState, TrackObject } from '../helpers/types';
+import { AfterRest, PlaybackControls, PlayerState, TimerMode, TrackObject } from '../helpers/types';
 import { Clock } from './clock';
 import { codeOf, isConnectionError } from '../spotify/errors';
 import { DEFAULT_REST_PATTERN, REST_PATTERN_LIMITS, TempoMode, sameList } from './patterns';
@@ -20,8 +20,8 @@ import { PlanEntry, TempoPlan } from './tempoPlan';
 //   error      a track could not be played; `retry()` tries it again
 //
 // Leaving a track at its outro is not a phase of its own, because nothing
-// waits in it: it is a countdown that ends at the outro (`countdown.endsWith`
-// is 'outro') and then goes the same way as a skip.
+// waits in it: it is a countdown that ends at the outro, and the next track
+// follows, after a rest with Auto-rest, also when the same track was to go on.
 //
 // One command path
 //
@@ -44,12 +44,12 @@ export type EnginePhase = 'idle' | 'starting' | 'playing' | 'resting' | 'introSk
 export type CountdownEnd =
     /** Timer off: the countdown starts over and the track plays on. */
     | 'repeat'
-    /** A rest, then the same track goes on. */
-    | 'rest'
-    /** A rest, then the next track. */
+    /** The next track, at once. */
     | 'nextTrack'
-    /** The track's outro is reached: a rest, then the next track, whatever the timer mode. */
-    | 'outro';
+    /** A rest, then the next track. */
+    | 'restThenNext'
+    /** A rest, then the same track goes on. */
+    | 'restThenSame';
 
 export interface EngineConfig {
     /** Where a track starts when it is cued, in ms. */
@@ -58,7 +58,9 @@ export interface EngineConfig {
     outroSkipTime: number;
     /** How long each part plays, in ms. */
     autoSkipTime: number;
-    autoSkipMode: AutoSkipMode;
+    timerMode: TimerMode;
+    /** What follows a rest. */
+    afterRest: AfterRest;
     /** The rests, in ms, in the order they are taken. */
     restPattern: readonly number[];
     /** Width of the tempo window, in BPM. */
@@ -242,6 +244,8 @@ export const MIN_OUTRO_MS = 1000;
 export const LATE_COUNTDOWN_MS = 3000;
 /** The same, for a restart that is only suspected and leads to no skip. */
 const EARLY_RESTART_MS = 1000;
+/** Auto-skip that is switched on with less than this before the outro lets the track play to its end. */
+const SHORTEST_PART_MS = 5000;
 /**
  * How long a new command waits for a player call of the command it cancelled
  * before going ahead without it.
@@ -363,6 +367,8 @@ export class PlaybackEngine {
     private cueBeforeRest: { then: 'rest' | 'start' | 'hold' } | null = null;
     /** The track that Next or Previous was pressed for, while it is being cued. */
     private steppedTo: PlanEntry | null = null;
+    /** The track the timer goes to by itself, without a rest, while it is being cued. */
+    private skippingTo: PlanEntry | null = null;
 
     private generation = 0;
     private tail: Promise<void> = Promise.resolve();
@@ -444,13 +450,14 @@ export class PlaybackEngine {
             this.rebuildQueue();
         }
         this.publish();
-        if (previous.autoSkipMode !== config.autoSkipMode) {
-            this.timerModeChanged(previous.autoSkipMode);
+        if (previous.timerMode !== config.timerMode || previous.afterRest !== config.afterRest) {
+            this.timerModeChanged(previous.timerMode);
         }
         this.seedSoon();
     }
 
-    private timerModeChanged(previous: AutoSkipMode): void {
+    /** From now on, that is: a part or a rest that is running keeps its time, and what is cued for after a rest stays. */
+    private timerModeChanged(previous: TimerMode): void {
         const playing = this.phase === 'playing';
         if ((!playing && this.phase !== 'paused') || this.deaf || !this.current) {
             return;
@@ -462,7 +469,9 @@ export class PlaybackEngine {
                 // The queue had run out and the track played on without a countdown.
                 this.resumeCountdown();
             }
-        } else if (previous === AutoSkipMode.Off) {
+        } else if (previous === 'off' && this.config.timerMode === 'skip') {
+            this.startWholePart(playing);
+        } else if (previous === 'off') {
             // With the timer off the countdown does not look at the outro.
             const position = this.estimatePosition();
             const duration = this.currentDuration();
@@ -473,6 +482,23 @@ export class PlaybackEngine {
         this.publish();
         if (playing) {
             this.armCountdownTimer();
+        }
+    }
+
+    /**
+     * Auto-skip was switched on from off. What was left of the hidden round
+     * could be a second, and the tap would then change the track: it gets a
+     * whole part. With its outro here or close, the track plays to its end.
+     */
+    private startWholePart(playing: boolean): void {
+        const position = this.estimatePosition();
+        const duration = this.currentDuration();
+        this.setCountdown(position, duration, playing);
+        if (this.countdown.capped && (this.countdown.total ?? 0) < SHORTEST_PART_MS) {
+            const total = Math.max(duration - MIN_OUTRO_MS - position, 0);
+            this.countdown = playing
+                ? { endsAt: this.clock.now() + total, remaining: null, total, capped: true }
+                : { endsAt: null, remaining: total, total, capped: true };
         }
     }
 
@@ -503,6 +529,32 @@ export class PlaybackEngine {
         if (this.source && this.config.tempoMode === 'single') {
             this.shuffled = true;
             this.rebuildQueue();
+        }
+        this.publish();
+        this.seedSoon();
+    }
+
+    /**
+     * The tracks as they are known now, when saved tempos came or changed
+     * after playback began. The queue stays as it is. Only when no track was
+     * at the tempo is it built again, as one may be now; and not when that is
+     * only the track that is on, which would leave nothing to go on to.
+     */
+    updateTracks(update: (tracks: readonly TrackObject[]) => readonly TrackObject[]): void {
+        const source = this.source;
+        const tracks = source && update(source.tracks);
+        if (!source || !tracks || tracks.every((track, index) => track === source.tracks[index])) {
+            return;
+        }
+        this.source = { ...source, tracks };
+        if (this.listed.length === 0) {
+            const queued = this.upcoming;
+            this.rebuildQueue();
+            if (this.upcoming.length === 0 && queued.length > 0) {
+                this.listed = [];
+                this.upcoming = queued;
+                this.keepQueue();
+            }
         }
         this.publish();
         this.seedSoon();
@@ -597,8 +649,11 @@ export class PlaybackEngine {
         this.run(flow => this.start(flow, entry));
     }
 
-    /** Goes to the next track now, without a rest. During a rest, this ends the rest. */
-    next(): void {
+    /**
+     * Goes to the next track now, without a rest. During a rest, this ends the
+     * rest. `otherwise` is played when the queue is empty.
+     */
+    next(otherwise?: TrackObject): void {
         if (this.phase === 'resting' && this.rest?.cued) {
             // The next track is already cued and waiting: Next starts it now.
             this.skipRest();
@@ -619,6 +674,12 @@ export class PlaybackEngine {
                 }
                 this.commit(waiting, 'forward');
             }
+        }
+        if (this.skippingTo && this.phase === 'introSkip' && this.target === this.skippingTo) {
+            // The timer was just ahead of the button: Next means that track.
+            // Pressed again, it is one track further.
+            this.skippingTo = null;
+            return;
         }
         const failed = this.phase === 'error' ? this.failedEntry : null;
         if (failed && this.upcoming[0]?.track.uri === failed.track.uri) {
@@ -644,7 +705,7 @@ export class PlaybackEngine {
             }
             this.commit(this.upcoming[0], 'forward');
         }
-        const entry = this.upcoming[0];
+        const entry = this.upcoming[0] ?? (otherwise && { track: otherwise, step: null });
         if (!entry) {
             return;
         }
@@ -1036,7 +1097,7 @@ export class PlaybackEngine {
             }
             this.guard = null;
         }
-        if (this.endedAtCountdown(reached)) {
+        if (this.endedAtCountdown(reached) || this.skipIsOverdue(observed)) {
             this.takeSeed(observed.uri);
             this.run(flow => this.countdownReached(flow));
         } else if (this.phase !== 'resting') {
@@ -1052,12 +1113,26 @@ export class PlaybackEngine {
     /**
      * The track played out just as its countdown was to end (with no outro to
      * skip the two come together), and Spotify was first: what the countdown
-     * leads to, a rest, still has to come.
+     * leads to still has to come.
      */
     private endedAtCountdown(reached: number): boolean {
         return this.phase === 'playing' && this.countdown.endsAt !== null && this.countdown.capped
-            && this.config.autoSkipMode !== AutoSkipMode.Off
+            && this.config.timerMode !== 'off'
             && reached >= this.currentDuration() - REMOTE_PREVIOUS_JUMP_MS;
+    }
+
+    /**
+     * With Auto-skip: the app was away past the end of the part, and Spotify
+     * went on by itself, maybe to a track left in its queue. Nobody pressed
+     * anything, so what the countdown leads to follows. Our own next track is
+     * where it leads to already. After the last track
+     * something that is not from this playlist is left alone: it was picked in
+     * Spotify.
+     */
+    private skipIsOverdue({ uri, isPaused }: { uri: string; isPaused: boolean }): boolean {
+        return this.phase === 'playing' && !isPaused && this.config.timerMode === 'skip' && this.isCountdownLate()
+            && uri !== this.upcoming[0]?.track.uri
+            && (this.upcoming.length > 0 || this.mayBeQueued(uri) || (this.source?.tracks.some(track => track.uri === uri) ?? false));
     }
 
     /**
@@ -1124,6 +1199,7 @@ export class PlaybackEngine {
     private run(body: FlowBody): void {
         const generation = ++this.generation;
         this.cueBeforeRest = null;
+        this.skippingTo = null;
         this.deaf = true;
         this.stopCountdownTimer();
         this.interruptWait();
@@ -1421,6 +1497,7 @@ export class PlaybackEngine {
             this.doubtSeeds();
         }
         if (this.isCountdownLate()) {
+            const wasOff = this.config.timerMode === 'off';
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (!state || state.isPaused) {
                 // Paused from elsewhere while the app was away, or Spotify has
@@ -1435,9 +1512,24 @@ export class PlaybackEngine {
                 this.publish();
                 return;
             }
+            if (wasOff && this.config.timerMode === 'skip') {
+                this.startWholePart(true);
+                this.publish();
+                this.armCountdownTimer();
+                return;
+            }
+            const uri = state.track.uri;
+            if (this.countdownEnd() === 'nextTrack' && uri !== this.current?.track.uri && uri === this.upcoming[0]?.track.uri) {
+                // Spotify went on by itself while the app was away, and is on
+                // our next track already. Anything else it may have come to,
+                // such as one left in its queue, is not what follows here.
+                this.followOutsideChange(uri, false);
+                return;
+            }
         }
-        const mode = this.config.autoSkipMode;
-        if (mode === AutoSkipMode.Off) {
+        // As the timer is set now: it may have been changed during that question.
+        const end = this.countdownEnd();
+        if (end === 'repeat') {
             // No timer: the track plays to its end, and the counter goes round
             // again as a plain interval. Never capped: nothing is skipped.
             // It keeps to its beat when it was looked at late.
@@ -1449,9 +1541,8 @@ export class PlaybackEngine {
             this.publish();
             return;
         }
-        const toNextTrack = this.countdown.capped || mode === AutoSkipMode.Skip;
         this.countdown = NO_COUNTDOWN;
-        if (!toNextTrack) {
+        if (end === 'restThenSame') {
             this.beginRest('resume');
             await this.attempt(flow.call(() => this.player.pause()), 'pause for the rest');
             await this.finishRest(flow);
@@ -1460,6 +1551,14 @@ export class PlaybackEngine {
         const next = this.upcoming[0];
         if (!next) {
             await this.endOfQueue(flow);
+            return;
+        }
+        if (end === 'nextTrack') {
+            // Previous takes it back, as after a Next.
+            this.steppedTo = next;
+            this.skippingTo = next;
+            await this.cue(flow, next, 'forward', true);
+            this.skippingTo = null;
             return;
         }
         if (this.options.cueNextTrack === 'atRestStart') {
@@ -1734,7 +1833,7 @@ export class PlaybackEngine {
      */
     private async seed(flow: Flow): Promise<void> {
         const next = this.upcoming[0];
-        if (this.config.autoSkipMode === AutoSkipMode.Off || this.seeds.some(seed => !seed.doubtful) || !next) {
+        if (this.config.timerMode === 'off' || this.seeds.some(seed => !seed.doubtful) || !next) {
             return;
         }
         const uri = next.track.uri;
@@ -1756,7 +1855,7 @@ export class PlaybackEngine {
         if (this.phase !== 'playing' || this.deaf) {
             return;
         }
-        if (this.config.autoSkipMode === AutoSkipMode.Off || this.seeds.some(seed => !seed.doubtful) || this.upcoming.length === 0) {
+        if (this.config.timerMode === 'off' || this.seeds.some(seed => !seed.doubtful) || this.upcoming.length === 0) {
             return;
         }
         this.run(async (flow) => {
@@ -1928,6 +2027,9 @@ export class PlaybackEngine {
         if (this.current) {
             this.current = { track: this.current.track, step: null };
         }
+        if (this.failedOnScreen) {
+            this.failedOnScreen = { track: this.failedOnScreen.track, step: null };
+        }
     }
 
     // ---- Countdown ----------------------------------------------------------
@@ -1982,15 +2084,15 @@ export class PlaybackEngine {
     /**
      * The music goes on: so does the countdown that stood still. Where there
      * is none (a resume that failed and was tried again), a new one starts
-     * from where the track is. Not when the queue has run out in skip mode:
-     * the last track then plays on with nothing to skip to. `position` and
+     * from where the track is. Not when the queue has run out and the
+     * timer goes to the next track: the last track then plays on with nothing to skip to. `position` and
      * `duration` are what Spotify just said, when it was asked.
      */
     private resumeCountdown(position?: number, duration?: number): void {
         if (this.countdown.remaining !== null) {
             this.unfreezeCountdown();
         } else if (this.countdown.endsAt === null && this.current
-            && (this.upcoming.length > 0 || this.config.autoSkipMode !== AutoSkipMode.Skip)) {
+            && (this.upcoming.length > 0 || !this.movesOn())) {
             this.setCountdown(
                 position ?? this.estimatePosition(),
                 duration || this.current.track.duration_ms,
@@ -2059,13 +2161,21 @@ export class PlaybackEngine {
         if (this.countdown.total === null) {
             return null;
         }
-        if (this.config.autoSkipMode === AutoSkipMode.Off) {
+        const { timerMode } = this.config;
+        if (timerMode === 'off') {
             return 'repeat';
         }
-        if (this.countdown.capped) {
-            return 'outro';
+        if (timerMode === 'skip') {
+            return 'nextTrack';
         }
-        return this.config.autoSkipMode === AutoSkipMode.Skip ? 'nextTrack' : 'rest';
+        // At its outro the same track has nothing left to go on with.
+        return this.countdown.capped || this.movesOn() ? 'restThenNext' : 'restThenSame';
+    }
+
+    /** Whether every part is of another track. */
+    private movesOn(): boolean {
+        const { timerMode, afterRest } = this.config;
+        return timerMode === 'skip' || (timerMode === 'rest' && afterRest === 'nextTrack');
     }
 
     private buildSnapshot(): EngineSnapshot {

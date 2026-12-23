@@ -1,10 +1,11 @@
 import React, { useContext } from 'react';
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { AppState, StyleSheet } from 'react-native';
+import { colors } from '../../theme';
+import { act, screen, userEvent, within } from '@testing-library/react-native';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
-import { AutoSkipMode } from '../../helpers/types';
-import { ScreenOptions, navigation, renderScreen } from '../testing/harness';
+import { ScreenOptions, navigation, renderScreen, setWindow } from '../testing/harness';
 import { PlayerScreen } from '../Player';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
@@ -70,7 +71,7 @@ describe('the player', () => {
         expect(screen.getByText('Track a')).toBeTruthy();
         expect(screen.getByText('Thursday spin class')).toBeTruthy();
         expect(screen.getByText('0:42')).toBeTruthy();
-        expect(screen.getByLabelText('Rest, then next track, in 0:42')).toBeTruthy();
+        expect(screen.getByLabelText('Rest starts in 0:42')).toBeTruthy();
         expect(screen.getByLabelText('Next up: Track b')).toBeTruthy();
         expect(screen.getByLabelText('0:18 of 3:20')).toBeTruthy();
     });
@@ -83,7 +84,12 @@ describe('the player', () => {
         expect(screen.getAllByText(/Next up/)).toHaveLength(1);
         expect(screen.getByText('Track b')).toBeTruthy();
         expect(screen.queryByText('Track a')).toBeNull();
-        expect(screen.getByText('Resting. Next track starts in')).toBeTruthy();
+        expect(screen.getByLabelText(/^Next track starts in 0:/)).toBeTruthy();
+        // Where it is going to start, and not how far it has come.
+        expect(screen.getByLabelText(/^Starts at 0:/)).toBeTruthy();
+        // "Start now" is what Next would do, and nobody has heard this track.
+        expect(screen.queryByRole('button', { name: 'Next track' })).toBeNull();
+        expect(screen.queryByRole('button', { name: /^Correct BPM/ })).toBeNull();
     });
 
     it('makes a rest 15 seconds longer, and ends it', async () => {
@@ -95,9 +101,16 @@ describe('the player', () => {
         await press('Rest 15 seconds longer');
         expect(now.pauseEndsAt).toBe(before + 15000);
 
+        await advance(700);
         await press('Start the next track now');
         await advance(100);
         expect(now.phase).toBe('playing');
+        // The user ended it, so the button works at once.
+        await press('Pause');
+        await advance(100);
+        expect(now.phase).toBe('paused');
+        await press('Play');
+        await advance(100);
         expect(screen.getByText('Now playing')).toBeTruthy();
         expect(screen.getByText('Track b')).toBeTruthy();
     });
@@ -114,21 +127,272 @@ describe('the player', () => {
     });
 
     it('says that the same track goes on after a rest of Auto-rest, and what comes later', async () => {
-        const { advance, settle } = await player({ settings: { autoSkipMode: AutoSkipMode.Pause } });
+        const { advance, settle } = await player({ settings: { timerMode: 'rest', afterRest: 'sameTrack' } });
         await play();
-        expect(screen.getByText('Rest, then same track, in')).toBeTruthy();
+        expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
         await advance(60000);
         await settle();
-        expect(screen.getByText('Resting. Goes on in')).toBeTruthy();
+        expect(screen.getByLabelText(/^The music goes on in 0:/)).toBeTruthy();
+        // Next is not the same as going on here, so it stays.
+        expect(button('Next track')).toBeTruthy();
         expect(screen.getByText('Track a')).toBeTruthy();
         expect(screen.getByLabelText('Next up: Track b')).toBeTruthy();
         expect(button('Start the music now')).toBeTruthy();
     });
 
+    it('drops a tap that was meant for the button before the rest started or ended', async () => {
+        const { player: spotify, advance, settle } = await player();
+        await play();
+        await advance(60000);
+        await settle();
+        expect(now.phase).toBe('resting');
+        // Meant for Pause.
+        await press('Start the next track now');
+        expect(now.phase).toBe('resting');
+        // Until the rest is just over.
+        while (now.phase === 'resting') await advance(100);
+        await advance(100);
+        const calls = spotify.callsOf('pause').length;
+        // Meant for "Start now".
+        await press('Pause');
+        await advance(100);
+        expect(now.phase).toBe('playing');
+        expect(spotify.callsOf('pause')).toHaveLength(calls);
+        await advance(600);
+        await press('Pause');
+        await advance(100);
+        expect(now.phase).toBe('paused');
+    });
+
+    it.each([[390, 1], [375, 1], [360, 1], [390, 1.12], [390, 1.6]])('keeps the room of the buttons of a rest, in the same place, while it plays (%s wide, text %s)', async (width, fontScale) => {
+        const { advance, settle } = await player({ fontScale });
+        setWindow({ width, fontScale });
+        await play();
+        const row = (hidden: boolean) => {
+            const more = screen.getByRole('button', { name: 'Rest 15 seconds longer', includeHiddenElements: hidden });
+            const group = more.parent!;
+            return { inside: StyleSheet.flatten(group.props.style), around: StyleSheet.flatten(group.parent!.props.style) };
+        };
+        expect(screen.queryByRole('button', { name: 'Rest 15 seconds longer' })).toBeNull();
+        const playing = row(true);
+        // Never by wrapping: the width of the digits must not decide.
+        expect(playing.around?.flexWrap).toBeUndefined();
+        await advance(60000);
+        await settle();
+        const resting = row(false);
+        expect({ ...resting.inside, opacity: undefined }).toEqual({ ...playing.inside, opacity: undefined });
+        expect(resting.around).toEqual(playing.around);
+    });
+
+    it.each([[390, 1, true], [360, 1, false], [390, 1.2, false]])('decides by the window whether the time and the buttons share a line (%s wide, text %s)', async (width, fontScale, oneLine) => {
+        await player();
+        setWindow({ width, fontScale });
+        await play();
+        const time = screen.getByRole('timer');
+        expect(StyleSheet.flatten(time.parent!.props.style)?.flexDirection).toBe(oneLine ? 'row' : undefined);
+    });
+
+    it('shows the time of the music in pink and the time of a rest in blue', async () => {
+        const { advance, settle } = await player();
+        await play();
+        const digits = () => StyleSheet.flatten(within(screen.getByRole('timer')).getByText(/^\d:\d\d$/).props.style).color;
+        expect(digits()).toBe(colors.link);
+        await advance(60000);
+        await settle();
+        expect(digits()).toBe(colors.info);
+    });
+
+    it('takes Pause at once after a Next that ended a rest', async () => {
+        const { advance, settle } = await player({ settings: { afterRest: 'sameTrack' } });
+        await play();
+        await advance(60000);
+        await settle();
+        await advance(1000);
+        await press('Next track');
+        await advance(100);
+        await press('Pause');
+        await advance(100);
+        expect(now.phase).toBe('paused');
+
+    });
+
+    it('takes Next at once after the user started the track that waited', async () => {
+        const c = track('c', 131);
+        const { advance, settle } = await player();
+        await act(async () => {
+            now.selectTrack(a, source, [b, c], 128, [a, b, c]);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await advance(60000);
+        await settle();
+        await advance(1000);
+        await press('Start the next track now');
+        await advance(0);
+        await press('Next track');
+        await advance(100);
+        // It is the one that plays, and not the one that is next.
+        expect(screen.queryByText('Track b')).toBeNull();
+        expect(screen.getByText('Track c')).toBeTruthy();
+    });
+
+    it('says that a kind of timer chosen during a rest is for the next round', async () => {
+        const { advance, settle } = await player();
+        await play();
+        await advance(60000);
+        await settle();
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name: 'Auto-skip' }));
+        expect(screen.getByText('From the next round')).toBeTruthy();
+    });
+
+    it('takes Next at once in a rest after which the same track goes on', async () => {
+        const { advance, settle } = await player({ settings: { afterRest: 'sameTrack' } });
+        await play();
+        await advance(60000);
+        await settle();
+        expect(now.phase).toBe('resting');
+        await press('Next track');
+        await advance(100);
+        expect(screen.getByText('Track b')).toBeTruthy();
+        expect(now.phase).toBe('playing');
+    });
+
+    it('says that a new time is for the next round, until that starts', async () => {
+        const { advance, settle } = await player();
+        await play();
+        // The rest that is coming takes a new time by itself.
+        await press('Rest 5 seconds more');
+        expect(screen.getByText('Plays 60 s, rests 25 s,\nthen the next track.')).toBeTruthy();
+        await press('Play 5 seconds more');
+        expect(screen.getByText('Plays 65 s, rests 25 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('From the next round')).toBeTruthy();
+        expect(now.countdownTotal).toBe(60000);
+        await advance(60000);
+        await settle();
+        expect(screen.queryByText('From the next round')).toBeNull();
+        await press('Rest 5 seconds more');
+        expect(now.pauseTotal).toBe(25000);
+        expect(screen.getByText('Plays 65 s, rests 30 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('From the next round')).toBeTruthy();
+    });
+
+    it('goes to the next track without a rest with Auto-skip', async () => {
+        const { advance, settle } = await player({ settings: { timerMode: 'skip' } });
+        await play();
+        expect(screen.getByLabelText('Next track starts in 1:00')).toBeTruthy();
+        await advance(60000);
+        await settle();
+        await advance(100);
+        expect(screen.getByText('Now playing')).toBeTruthy();
+        expect(screen.getByText('Track b')).toBeTruthy();
+        // The user's hand was not on a button that has changed.
+        await press('Pause');
+        await advance(100);
+        expect(now.phase).toBe('paused');
+    });
+
+    it('says that a timer changed during a rest is for the next round', async () => {
+        const { advance, settle } = await player();
+        await play();
+        await advance(60000);
+        await settle();
+        const choose = (name: string) => userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name }));
+        await choose('Same track');
+        expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
+        expect(screen.getByText('From the next round')).toBeTruthy();
+        // This one still leads to the track that waits.
+        expect(screen.getByLabelText(/^Next track starts in 0:/)).toBeTruthy();
+        await choose('Auto-skip');
+        expect(screen.getByText('Plays 60 s,\nthen the next track.')).toBeTruthy();
+    });
+
+    it('does not promise a next track with the timer off', async () => {
+        await player({ settings: { timerMode: 'off' } });
+        await play();
+        expect(screen.getByText('Plays the track to the end, then stops.')).toBeTruthy();
+        expect(screen.queryByText('Next up')).toBeNull();
+        expect(screen.getByLabelText('Plays when you press Next: Track b')).toBeTruthy();
+    });
+
+    it('says from when a tempo counts that was chosen while a track plays', async () => {
+        const { advance } = await player();
+        await play();
+        await press('2 BPM slower');
+        // Track a is at 128, and 126 to 131 has it.
+        expect(screen.getByLabelText('Only play tracks at 126 to 131 BPM')).toBeTruthy();
+        await press('10 BPM faster');
+        await press('10 BPM faster');
+        await advance(500);
+        expect(screen.getByLabelText('From the next track 146 to 151 BPM')).toBeTruthy();
+        expect(screen.getByLabelText('This one plays on: 128 BPM')).toBeTruthy();
+        await press('Next track');
+        await advance(100);
+        expect(screen.getByLabelText('Only play tracks at 146 to 151 BPM')).toBeTruthy();
+    });
+
+    it('does not say so when no tempo was chosen', async () => {
+        const { setTempos } = await player();
+        await play();
+        await setTempos({ a: { tempo: 90 } } as never);
+        expect(screen.getByLabelText('This track: 90 BPM')).toBeTruthy();
+        expect(screen.getByLabelText('Only play tracks at 128 to 133 BPM')).toBeTruthy();
+    });
+
+    it('goes back to any tempo when no track is at this one', async () => {
+        const { advance } = await player();
+        await play();
+        for (let press10 = 0; press10 < 6; press10++) await press('10 BPM faster');
+        await advance(500);
+        expect(screen.getByText('No tracks at this tempo. The tracks from before play on.')).toBeTruthy();
+        await press('Any tempo');
+        expect(now.selection.tempo).toBeNull();
+        expect(screen.queryByText(/No tracks at this tempo/)).toBeNull();
+    });
+
+    it('goes to the promised track when the tempo pressed just before leaves nothing else', async () => {
+        const { player: spotify, advance } = await player();
+        const only = { ...source, tracks: [fast, a] };
+        await act(async () => {
+            now.selectTrack(fast, only, [a], null, [fast, a]);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await press('2 BPM slower');
+        await press('Next track');
+        await advance(0);
+        expect(now.selection.tempo).toBe(148);
+        expect(spotify.callsOf('play').pop()).toBe('play a');
+    });
+
+    it('has the time left at the top in a low window', async () => {
+        await player();
+        await play();
+        const order = () => {
+            const text = JSON.stringify(screen.toJSON());
+            return text.indexOf('Rest starts in') < text.indexOf('Only play tracks at');
+        };
+        expect(order()).toBe(false);
+        setWindow({ width: 844, height: 390 });
+        await act(async () => now.setSelectedTempo(128));
+        expect(order()).toBe(true);
+    });
+
+    it('waits again for Spotify when the app comes back', async () => {
+        const { setApp, advance } = await player();
+        const listen = AppState.addEventListener as jest.Mock;
+        await play();
+        await setApp({ remoteConnected: false });
+        const back = listen.mock.calls[listen.mock.calls.length - 1][1];
+        await advance(2900);
+        await act(async () => back('active'));
+        await advance(2900);
+        expect(screen.queryByText(/No contact/)).toBeNull();
+        await advance(100);
+        expect(screen.getByText('No contact with Spotify')).toBeTruthy();
+    });
+
     it('points out a long rest before it comes', async () => {
         await player({ settings: { restPattern: [60000, 20000] } });
         await play();
-        expect(screen.getByText('Long rest of 60 s, then next track, in')).toBeTruthy();
+        expect(screen.getByLabelText('60 s rest starts in 1:00')).toBeTruthy();
     });
 
     it('changes the tempo a moment after the last press, and says when no track has it', async () => {
@@ -150,7 +414,7 @@ describe('the player', () => {
         await player({ tempos: { a: { tempo: 126 } } as never });
         await play();
         expect(screen.getByLabelText('This track: 126 BPM')).toBeTruthy();
-        await press('Fix tempo: correct the BPM of Track a');
+        await press('Correct BPM of Track a');
         expect(navigation.push).toHaveBeenCalledWith('Tempo', { parent: a });
     });
 
@@ -199,6 +463,7 @@ describe('the player', () => {
         // It is about track b, which has not started: not about where a was.
         expect(screen.getByLabelText('0:00 of 3:20')).toBeTruthy();
         expect(screen.getByText('Lost the connection to Spotify')).toBeTruthy();
+        expect(screen.getByText('Playback has stopped. Reconnect to play Track b.')).toBeTruthy();
         expect(screen.getByText(/It starts again when you reconnect/)).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Next track' })).toBeNull();
         expect(screen.queryByRole('button', { name: /slower/ })).toBeNull();
@@ -227,7 +492,9 @@ describe('the player', () => {
         expect(screen.getByText("Couldn't play Track b")).toBeTruthy();
         expect(screen.getByLabelText('Next up: Track c')).toBeTruthy();
         expect(screen.queryByRole('timer')).toBeNull();
-        await press('Next track');
+        // On the message too, beside "Try again".
+        expect(screen.getAllByRole('button', { name: 'Next track' })).toHaveLength(2);
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getAllByRole('button', { name: 'Next track' })[0]);
         await advance(0);
         expect(screen.getByText("Couldn't play Track c")).toBeTruthy();
         // That was the last one.
@@ -277,7 +544,7 @@ describe('the player', () => {
             now.selectTrack(a, source, [], 128, [a]);
             await jest.advanceTimersByTimeAsync(0);
         });
-        expect(screen.getByText('Last track. Stops in')).toBeTruthy();
+        expect(screen.getByLabelText('Last track. Stops in 1:00')).toBeTruthy();
         await advance(60000);
         await settle();
         expect(screen.getByText('Paused')).toBeTruthy();
@@ -312,12 +579,12 @@ describe('the player', () => {
         await play();
         await advance(60000);
         await settle();
-        const later = 'The new tempo starts with the track after the next one.';
-        expect(screen.queryByText(later)).toBeNull();
+        const later = /^After the next track/;
+        expect(screen.queryByLabelText(later)).toBeNull();
         await press('10 BPM faster');
         await press('10 BPM faster');
         await advance(500);
-        expect(screen.getByText(later)).toBeTruthy();
+        expect(screen.getByLabelText('After the next track 148 to 153 BPM')).toBeTruthy();
     });
 
     it('says when no track is at the tempos of the pattern', async () => {
@@ -334,7 +601,7 @@ describe('the player', () => {
         await setApp({ remoteConnected: false });
         expect(screen.queryByText(/No contact/)).toBeNull();
         await advance(3000);
-        expect(screen.getByText('No contact with the Spotify app. The buttons here wake it.')).toBeTruthy();
+        expect(screen.getByText('No contact with Spotify')).toBeTruthy();
     });
 
     it('shows a track that Spotify plays by itself, without what only a playlist has', async () => {
@@ -343,7 +610,7 @@ describe('the player', () => {
         expect(screen.getByText('Radio song')).toBeTruthy();
         expect(screen.getByText('Spotify')).toBeTruthy();
         expect(screen.queryByText('Only play tracks at')).toBeNull();
-        expect(screen.queryByRole('button', { name: /Fix tempo/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Correct BPM/ })).toBeNull();
         expect(screen.getByText(/The timer starts with the next track/)).toBeTruthy();
     });
 
@@ -378,9 +645,20 @@ describe('the mini-player', () => {
         await play();
         await advance(18000);
         expect(screen.getByText('Track a')).toBeTruthy();
-        expect(screen.getByText('Rest in 0:42 · Artist')).toBeTruthy();
+        expect(screen.getByText('Rest in 0:42')).toBeTruthy();
         await press(/^Open the player/);
         expect(mockNavigate).toHaveBeenCalledWith('Player');
+    });
+
+    it('says when the next track comes with Auto-skip, and when the last one stops', async () => {
+        const { advance, settle } = await bar({ settings: { timerMode: 'skip' } });
+        await play();
+        await advance(18000);
+        expect(screen.getByText('Next in 0:42')).toBeTruthy();
+        await press('Next track');
+        await settle();
+        await advance(100);
+        expect(screen.getByText(/^Stops in (0:59|1:00)$/)).toBeTruthy();
     });
 
     it('goes to the next track', async () => {
@@ -399,6 +677,8 @@ describe('the mini-player', () => {
         await settle();
         expect(screen.getByText(/^Resting 0:/)).toBeTruthy();
         expect(screen.getByText('Next: Track b')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Next track' })).toBeNull();
+        await advance(700);
         await press('Start the next track now');
         await advance(100);
         expect(now.phase).toBe('playing');

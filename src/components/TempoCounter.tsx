@@ -12,11 +12,13 @@ export interface TempoCounterProps {
     onAdjust: (tempo: number) => void;
     /** What to do now, under the circle. */
     hint: string;
+    /** The hint is about something that goes wrong. */
+    warning?: boolean;
     disabled?: boolean;
 }
 
 /** A circle to tap in time with the music, and buttons to correct the result. */
-export const TempoCounter = ({ tempo, onTap, onAdjust, hint, disabled = false }: TempoCounterProps) => {
+export const TempoCounter = ({ tempo, onTap, onAdjust, hint, warning = false, disabled = false }: TempoCounterProps) => {
     // Without a tempo there is nothing to adjust, so 0 turns the buttons off.
     const next = tempoAdjustments(disabled ? 0 : tempo);
     return (
@@ -33,7 +35,7 @@ export const TempoCounter = ({ tempo, onTap, onAdjust, hint, disabled = false }:
                 <AppText variant="tapTempo" color="link" maxFontSizeMultiplier={1.3}>{tempo > 0 ? tempo : '–'}</AppText>
                 <AppText variant="secondary" color="textMuted" maxFontSizeMultiplier={1.6}>BPM</AppText>
             </Pressable>
-            <AppText variant="line" color="textMuted" align="center" accessibilityLiveRegion="polite" style={styles.hint}>
+            <AppText variant="line" color={warning ? 'warning' : 'textMuted'} align="center" accessibilityLiveRegion="polite" style={styles.hint}>
                 {hint}
             </AppText>
             <View style={styles.buttons}>

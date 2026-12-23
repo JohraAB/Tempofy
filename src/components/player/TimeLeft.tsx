@@ -4,73 +4,34 @@ import { NowPlayingContext, TimeLeftContext } from '../../context/NowPlayingCont
 import { SettingsContext } from '../../context/SettingsContext';
 import { REST_PATTERN_LIMITS } from '../../engine/patterns';
 import { formatClock, formatSeconds } from '../../helpers/format';
-import { AutoSkipMode } from '../../helpers/types';
 import { ColorName, spacing } from '../../theme';
 import { PauseProgressBar } from '../PauseProgressBar';
-import { AppText, Button } from '../ui';
+import { AppText, Button, Reserved, useFits } from '../ui';
 import { NowPlayingStatus } from './useNowPlayingView';
 
 /** How much "+15 s" adds to a rest, in ms. */
 const MORE_REST = 15000;
 
+/** The widest time with the buttons beside it, in points at normal text size. */
+const ONE_LINE = 289;
+
 /** The time left of this part or of this rest: the number a teacher looks for from across the room. */
-export const TimeLeft = ({ status }: { status: NowPlayingStatus }) => {
+export const TimeLeft = ({ status, margins }: { status: NowPlayingStatus; /** What the window has beside it, in points. */ margins: number }) => {
     const {
         countdownEndsWith, restStartsTrack, extendRest, cancelAutoResume, nextTrack, restPattern,
     } = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
-    const { autoSkipMode, autoSkipTime } = useContext(SettingsContext);
+    const { timerMode, autoSkipTime } = useContext(SettingsContext);
 
-    if (status === 'resting') {
-        const left = restTimeLeft ?? 0;
-        return (
-            <View style={styles.container}>
-                <View style={styles.row}>
-                    <Clock
-                        label={restStartsTrack ? 'Resting. Next track starts in' : 'Resting. Goes on in'}
-                        value={formatClock(left)}
-                        color="info"
-                    />
-                    <Button
-                        title="+15 s"
-                        variant="tonal"
-                        accessibilityLabel="Rest 15 seconds longer"
-                        disabled={left >= REST_PATTERN_LIMITS.maxLength}
-                        onPress={() => extendRest(MORE_REST)}
-                    />
-                </View>
-                <PauseProgressBar style={styles.bar} />
-                <Button
-                    title="Stay paused"
-                    variant="quiet"
-                    accessibilityHint="The music stays off after this rest, until you press Play"
-                    onPress={cancelAutoResume}
-                    style={styles.stay}
-                />
-            </View>
-        );
-    }
+    // Decided here and not by wrapping: some digits are wider than others.
+    const oneLine = useFits(ONE_LINE, margins);
+
+    const resting = status === 'resting';
 
     // A track that could not be played has no time to run out.
-    if (autoSkipMode === AutoSkipMode.Off || status === 'failed') {
+    if (!resting && (timerMode === 'off' || status === 'failed')) {
         return null;
     }
-
-    // Both timers come to a rest first. What follows it is the difference.
-    const restNext = () => {
-        const { lengths, nextLength } = restPattern;
-        const then = countdownEndsWith === 'rest' ? 'same track' : 'next track';
-        if (lengths.every(length => length === lengths[0])) return `Rest, then ${then}, in`;
-        const long = nextLength === Math.max(...lengths);
-        return `${long ? 'Long rest' : 'Rest'} of ${formatSeconds(nextLength)}, then ${then}, in`;
-    };
-
-    const label = () => {
-        if (status === 'paused') return 'Timer paused';
-        if (status === 'starting') return 'Starting the track';
-        if (countdownEndsWith !== 'rest' && !nextTrack) return 'Last track. Stops in';
-        return restNext();
-    };
 
     // No countdown: the last track plays on with nothing after it, or the
     // music is not Tempofy's.
@@ -84,32 +45,68 @@ export const TimeLeft = ({ status }: { status: NowPlayingStatus }) => {
     }
     // Paused after the last track, or with music of Spotify's own.
     if (!running && status === 'paused') return null;
-    const standing = status !== 'playing';
+
+    // All of them fit on one line, also with large text: what is under it must
+    // not move when a rest starts or ends.
+    const label = () => {
+        if (resting) return restStartsTrack ? 'Next track starts in' : 'The music goes on in';
+        if (status === 'paused') return 'Timer paused';
+        if (status === 'starting') return 'Starting the track';
+        if (countdownEndsWith !== 'restThenSame' && !nextTrack) return 'Last track. Stops in';
+        if (countdownEndsWith === 'nextTrack') return 'Next track starts in';
+        const { lengths, nextLength } = restPattern;
+        const alike = lengths.every(length => length === lengths[0]);
+        return alike ? 'Rest starts in' : `${formatSeconds(nextLength)} rest starts in`;
+    };
+
+    // Pink is music and blue is rest, whatever comes after.
+    const left = resting ? restTimeLeft ?? 0 : running ? timeLeft : autoSkipTime;
+    const color = resting ? 'info' : status !== 'playing' ? 'textSubtle' : 'link';
     return (
         <View style={styles.container}>
-            <Clock
-                label={label()}
-                // Until there is a countdown: what it is going to start from.
-                value={formatClock(running ? timeLeft : autoSkipTime)}
-                color={standing ? 'textSubtle' : countdownEndsWith === 'rest' ? 'info' : 'link'}
-            />
+            <AppText variant="secondary" color="textMuted" accessible={false} accessibilityElementsHidden importantForAccessibility="no">{label()}</AppText>
+            <View style={oneLine ? styles.row : undefined}>
+                {/* Until there is a countdown: what it is going to start from. */}
+                <Clock label={label()} value={formatClock(left)} color={color} />
+                <Reserved shown={resting} style={[styles.buttons, !oneLine && styles.under]}>
+                    <Button
+                        title="Stay paused"
+                        variant="quiet"
+                        size="compact"
+                        accessibilityHint="The music stays off after this rest, until you press Play"
+                        disabled={!resting}
+                        onPress={cancelAutoResume}
+                        style={styles.stay}
+                    />
+                    <Button
+                        title="+15 s"
+                        variant="tonal"
+                        size="small"
+                        accessibilityLabel="Rest 15 seconds longer"
+                        disabled={!resting || left >= REST_PATTERN_LIMITS.maxLength}
+                        onPress={() => extendRest(MORE_REST)}
+                        style={styles.more}
+                    />
+                </Reserved>
+            </View>
             <PauseProgressBar style={styles.bar} />
         </View>
     );
 };
 
 const Clock = ({ label, value, color }: { label: string; value: string; color: ColorName }) => (
-    <View accessible accessibilityRole="timer" accessibilityLabel={`${label} ${value}`} style={styles.clock}>
-        <AppText variant="secondary" color="textMuted">{label}</AppText>
+    <View accessible accessibilityRole="timer" accessibilityLabel={`${label} ${value}`}>
         <AppText variant="timeLeft" color={color} maxFontSizeMultiplier={1.3}>{value}</AppText>
     </View>
 );
 
 const styles = StyleSheet.create({
     container: { marginTop: spacing.sm },
-    row: { alignItems: 'center', columnGap: spacing.md, flexDirection: 'row', flexWrap: 'wrap' },
-    clock: { flexGrow: 1, flexShrink: 1 },
+    row: { alignItems: 'flex-end', columnGap: spacing.sm, flexDirection: 'row', justifyContent: 'space-between' },
+    buttons: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row' },
+    under: { flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: spacing.xs },
     bar: { marginTop: spacing.xs },
-    stay: { alignSelf: 'flex-start', marginTop: spacing.xs, paddingHorizontal: 0 },
+    stay: { paddingHorizontal: 0 },
+    more: { paddingHorizontal: spacing.md },
     note: { marginTop: spacing.md },
 });

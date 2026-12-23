@@ -1,9 +1,10 @@
 import React from 'react';
+import { FlatList } from 'react-native';
 import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
-import { AutoSkipMode } from '../../helpers/types';
 import { ScreenOptions, navigation, renderScreen } from '../testing/harness';
+import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { TrackScreen } from '../Tracks';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
@@ -43,7 +44,7 @@ it('shows placeholders, then the tracks, slowest first', async () => {
     expect(screen.getByText('Loading the tracks from Spotify')).toBeTruthy();
     await act(async () => finish(all));
     expect(rows()).toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
-    expect(screen.getByText('5 tracks')).toBeTruthy();
+    expect(screen.getByText('5 tracks, slowest first')).toBeTruthy();
 });
 
 it('says what to do when loading fails, and loads again', async () => {
@@ -68,7 +69,7 @@ it('narrows the list to a tempo while it is pressed, and back to any tempo', asy
     expect(rows()).toEqual(['mid', 'mid2']);
     await advance(500);
     expect(rows().sort()).toEqual(['mid', 'mid2']);
-    expect(screen.getByText('2 of 5 tracks')).toBeTruthy();
+    expect(screen.getByText(/^2 of 5 tracks, (slowest first|shuffled)$/)).toBeTruthy();
     await press('Any tempo');
     expect(screen.getByLabelText('Only play tracks at any tempo')).toBeTruthy();
     expect(rows()).toHaveLength(5);
@@ -103,7 +104,7 @@ it('plays a row, then the rows under it', async () => {
 it('plays from the top, at the tempo that was just pressed', async () => {
     const { player, advance } = await open();
     await press('2 BPM slower');
-    await press('Play from the top');
+    await press('Play from top');
     await advance(500);
     expect(player.calls).toEqual(['play mid', 'queue mid2']);
 });
@@ -180,8 +181,8 @@ it('corrects the tempo of a row that is held, or by the action of a screen reade
     await fireEvent(row, 'longPress');
     expect(navigation.navigate).toHaveBeenLastCalledWith('Tempo', { parent: mid });
     navigation.navigate.mockClear();
-    expect(row.props.accessibilityActions).toContainEqual({ name: 'fixTempo', label: 'Fix tempo' });
-    await fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'fixTempo' } });
+    expect(row.props.accessibilityActions).toContainEqual({ name: 'correctBpm', label: 'Correct BPM' });
+    await fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'correctBpm' } });
     expect(navigation.navigate).toHaveBeenLastCalledWith('Tempo', { parent: mid });
 });
 
@@ -221,22 +222,142 @@ describe('with a tempo pattern', () => {
     });
 });
 
+it('says that Play and Shuffle start over once something is on', async () => {
+    const { advance } = await open();
+    expect(screen.getByText('Shuffle')).toBeTruthy();
+    expect(screen.queryByText('Play from top')).toBeNull();
+    await press(/^Track slow/);
+    await advance(0);
+    expect(screen.getByText('Play from top')).toBeTruthy();
+    expect(screen.getByText('Shuffle and restart')).toBeTruthy();
+});
+
+it('names no order when a correction left the list in none', async () => {
+    const { setTempos } = await open();
+    await setTempos({ unknown: { tempo: 170 } } as never);
+    expect(rows()[0]).toBe('unknown');
+    expect(screen.getByText('5 tracks')).toBeTruthy();
+});
+
+it('has shorter names on the buttons where both do not fit on a line', async () => {
+    const { advance } = await open({ fontScale: 1.2 });
+    await press(/^Track slow/);
+    await advance(0);
+    expect(screen.getByText('From top')).toBeTruthy();
+    expect(screen.getByText('Reshuffle')).toBeTruthy();
+});
+
+it('says in which order the tracks are', async () => {
+    const order = jest.spyOn(Math, 'random').mockReturnValue(0);
+    await open();
+    expect(screen.getByText('5 tracks, slowest first')).toBeTruthy();
+    await press('Shuffle');
+    expect(rows()).not.toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
+    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
+    order.mockRestore();
+});
+
+describe('opened while one of its tracks plays', () => {
+    const go = jest.spyOn(FlatList.prototype, 'scrollToIndex');
+    const goAbout = jest.spyOn(FlatList.prototype, 'scrollToOffset');
+    afterAll(() => {
+        go.mockRestore();
+        goAbout.mockRestore();
+    });
+
+    const openPlaying = async (picked: typeof slow, options?: ScreenOptions) => {
+        go.mockReset();
+        goAbout.mockReset();
+        let show = () => {};
+        const Later = () => {
+            const { selectTrack } = React.useContext(NowPlayingContext);
+            const [shown, setShown] = React.useState(false);
+            show = () => {
+                selectTrack(picked, { id: 'p1', name: 'Thursday spin class', tracks: all }, [], null, [unknown, slow, mid, mid2, fast]);
+                setShown(true);
+            };
+            return shown ? <TrackScreen route={route} navigation={navigation} /> : null;
+        };
+        const ctx = await renderScreen(<Later />, options);
+        await act(async () => show());
+        await ctx.advance(0);
+        const list = () => screen.getByTestId('tracks');
+        const measured = async () => {
+            await fireEvent(screen.getByTestId('list-actions'), 'layout', { nativeEvent: { layout: { height: 96 } } });
+            await fireEvent(list(), 'contentSizeChange', 390, 900);
+        };
+        return { ...ctx, list, measured };
+    };
+
+    it('goes to that track once, under the buttons', async () => {
+        const { measured } = await openPlaying(mid2);
+        await measured();
+        // The row of the buttons comes first.
+        expect(go.mock.calls).toEqual([[{ index: 4, viewOffset: 96, animated: false }]]);
+        await measured();
+        expect(go).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays at the top when it is the first one', async () => {
+        const { measured } = await openPlaying(unknown);
+        await measured();
+        expect(go).not.toHaveBeenCalled();
+    });
+
+    it('goes on in steps when that row is not there yet, until the user moves the list', async () => {
+        const { advance, list, measured } = await openPlaying(fast);
+        go.mockImplementation(() => {
+            list().props.onScrollToIndexFailed?.({ index: 5, averageItemLength: 60, highestMeasuredFrameIndex: 3 });
+        });
+        await measured();
+        expect(goAbout).toHaveBeenCalledWith({ offset: 180, animated: false });
+        await advance(100);
+        expect(go).toHaveBeenCalledTimes(2);
+        await fireEvent(list(), 'scrollBeginDrag');
+        await advance(1000);
+        expect(go).toHaveBeenCalledTimes(2);
+    });
+});
+
+it('leaves the list alone once the user has moved it', async () => {
+    const { advance } = await open();
+    const go = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+    await press(/^Track mid2/);
+    await advance(0);
+    await fireEvent(screen.getByTestId('tracks'), 'scrollBeginDrag');
+    await fireEvent(screen.getByTestId('tracks'), 'contentSizeChange', 390, 900);
+    expect(go).not.toHaveBeenCalled();
+    go.mockRestore();
+});
+
 describe('the timer', () => {
     it('is set here: the kind, how long it plays, and one rest', async () => {
-        const { changed } = await open({ settings: { autoSkipMode: AutoSkipMode.Off } });
-        expect(screen.getByText('Tracks play to the end.')).toBeTruthy();
+        const { changed } = await open({ settings: { timerMode: 'off' } });
+        expect(screen.getByText('Plays the track to the end, then stops.')).toBeTruthy();
         await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Auto-rest'));
-        expect(changed).toHaveBeenCalledWith('autoSkipMode', AutoSkipMode.Pause);
-        expect(screen.getByText('Then the same track goes on')).toBeTruthy();
+        expect(changed).toHaveBeenCalledWith('timerMode', 'rest');
+        expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the next track.')).toBeTruthy();
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name: 'Same track' }));
+        expect(changed).toHaveBeenLastCalledWith('afterRest', 'sameTrack');
+        expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
         await press('Play 5 seconds more');
         expect(changed).toHaveBeenLastCalledWith('autoSkipTime', 65000);
         await press('Rest 5 seconds less');
         expect(changed).toHaveBeenLastCalledWith('restPattern', [15000]);
     });
 
+    it('has no rests with Auto-skip', async () => {
+        await open({ settings: { timerMode: 'skip', restPattern: [20000, 60000] } });
+        expect(screen.getByText('Plays 60 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Play 5 seconds more' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /Rest/ })).toBeNull();
+        expect(screen.queryByRole('radio', { name: 'Same track' })).toBeNull();
+    });
+
     it('shows a pattern of rests, to be changed on its own screen', async () => {
         await open({ settings: { restPattern: [20000, 20000, 60000] } });
         expect(screen.queryByRole('button', { name: 'Rest 5 seconds less' })).toBeNull();
+        expect(screen.getByText('Plays 60 s, rests 20, 20, 60 s,\nthen the next track.')).toBeTruthy();
         await press('Rest pattern, 20, 20, 60 s');
         expect(navigation.navigate).toHaveBeenCalledWith('RestPattern');
     });

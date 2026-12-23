@@ -11,9 +11,12 @@ export interface BannerProps {
     message?: string;
     /** warning: a problem. info: something to do with a rest. */
     tone?: 'warning' | 'info';
-    /** The one way out. */
+    /** The way out. */
     actionLabel?: string;
     onAction?: () => void;
+    /** Another way out, for a problem that can be left behind. */
+    otherLabel?: string;
+    onOther?: () => void;
     /** The action is under way. */
     actionLoading?: boolean;
     /** A large button under the text, for a screen where this is the one thing to do. */
@@ -23,8 +26,8 @@ export interface BannerProps {
     style?: StyleProp<ViewStyle>;
 }
 
-/** Something that stays true until it is dealt with, with at most one way out. */
-export const Banner = ({ title, message, tone = 'warning', actionLabel, onAction, actionLoading, stacked: big = false, silent = false, style }: BannerProps) => {
+/** Something that stays true until it is dealt with, with a way out. */
+export const Banner = ({ title, message, tone = 'warning', actionLabel, onAction, actionLoading, otherLabel, onOther, stacked: big = false, silent = false, style }: BannerProps) => {
     // With large text the button goes under it instead of squeezing it.
     const largeText = useLargeText();
     const stacked = big || largeText;
@@ -37,7 +40,12 @@ export const Banner = ({ title, message, tone = 'warning', actionLabel, onAction
                 {message !== undefined && <AppText variant="secondary" color="textMuted">{message}</AppText>}
             </View>
             {actionLabel !== undefined && onAction && (
-                <Button title={actionLabel} onPress={onAction} loading={actionLoading} size={stacked ? 'large' : 'small'} />
+                <View style={stacked && styles.actions}>
+                    <Button title={actionLabel} onPress={onAction} loading={actionLoading} size={stacked ? 'large' : 'small'} style={stacked && styles.action} />
+                    {otherLabel !== undefined && onOther && (
+                        <Button title={otherLabel} onPress={onOther} variant="tonal" size={stacked ? 'large' : 'small'} style={stacked && styles.action} />
+                    )}
+                </View>
             )}
         </View>
     );
@@ -56,5 +64,8 @@ const styles = StyleSheet.create({
         paddingVertical: 14,
     },
     stacked: { alignItems: 'stretch', flexDirection: 'column', flexWrap: 'nowrap', padding: spacing.lg },
+    // Under each other when they do not fit beside each other.
+    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    action: { flexGrow: 1 },
     text: { flexBasis: 160, flexGrow: 1, flexShrink: 1 },
 });

@@ -2,12 +2,15 @@ import React, { createContext, useContext, useEffect, useMemo, useState, useSync
 import { AppState } from 'react-native';
 import { systemClock } from '../engine/clock';
 import { DeadlineTicker } from '../engine/deadlineTicker';
+import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
 import { PlayerState, TrackObject } from '../helpers/types';
+import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
 import { SettingsContext } from './SettingsContext';
 import { AppContext } from './SpotifyContext';
+import { TempoContext } from './TempoContext';
 
 // The playback engine as the screens see it. The engine itself is plain
 // TypeScript (src/engine/engine.ts); this file creates it, hands it the
@@ -46,6 +49,8 @@ interface NowPlayingContextValue {
     setSelectedTempo: (tempo: number | null) => void;
     /** The playlist the queue comes from and its matching tracks. */
     selection: EngineSnapshot['selection'];
+    /** The track that was on when the tempo was last chosen. The new tempo is for the tracks after it. */
+    tempoChosenDuring: string | null;
     /** The track being started or cued, while that is going on. */
     targetTrack: TrackObject | undefined;
     /**
@@ -99,6 +104,7 @@ const defaultValue: NowPlayingContextValue = {
     chooseTempo: noop,
     setSelectedTempo: noop,
     selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], shuffled: false, revision: 0 },
+    tempoChosenDuring: null,
     targetTrack: undefined,
     spotifyState: undefined,
     getPosition: () => null,
@@ -136,15 +142,17 @@ export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, re
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
-        introSkipTime, outroSkipTime, autoSkipTime, autoSkipMode, restPattern, bpmRange, tempoMode, tempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
     } = useContext(SettingsContext);
 
+    const { allTempos } = useContext(TempoContext);
+
     const config = useMemo<EngineConfig>(() => ({
-        introSkipTime, outroSkipTime, autoSkipTime, autoSkipMode, restPattern, bpmRange, tempoMode, tempoPattern,
-    }), [introSkipTime, outroSkipTime, autoSkipTime, autoSkipMode, restPattern, bpmRange, tempoMode, tempoPattern]);
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+    }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern]);
 
     // One engine for the life of the app, with its two display tickers.
-    const [{ engine, countdownTicker, restTicker }] = useState(() => {
+    const [{ engine, taps, nextTaps, countdownTicker, restTicker }] = useState(() => {
         const created = new PlaybackEngine({
             player: remote,
             clock: systemClock,
@@ -153,6 +161,9 @@ export const NowPlayingContextProvider = (props: Props) => {
         });
         return {
             engine: created,
+            taps: new TapGuard(created.subscribe, () => created.getSnapshot().phase === 'resting', systemClock),
+            // Next is only another button around a rest in which the next track waits.
+            nextTaps: new TapGuard(created.subscribe, () => created.getSnapshot().rest?.startsTrack ?? false, systemClock),
             countdownTicker: new DeadlineTicker(created.subscribe, () => created.getSnapshot().countdown, systemClock),
             restTicker: new DeadlineTicker(
                 created.subscribe,
@@ -169,6 +180,11 @@ export const NowPlayingContextProvider = (props: Props) => {
     useEffect(() => {
         engine.configure(config);
     }, [engine, config]);
+
+    // The saved tempos can come after the music has started.
+    useEffect(() => {
+        engine.updateTracks(tracks => withSavedTempos(tracks, allTempos));
+    }, [engine, allTempos, snapshot.selection.sourceId]);
 
     useEffect(() => {
         if (playerState) {
@@ -203,35 +219,79 @@ export const NowPlayingContextProvider = (props: Props) => {
         setSpotifyState(latestState);
     }
 
-    const commands = useMemo(() => ({
-        skipToNext: () => {
-            takeWaitingTempo();
-            engine.next();
-        },
-        skipToPrevious: () => engine.previous(),
-        togglePlayPause: () => engine.togglePlayPause(),
-        selectTrack: (
-            track: TrackObject,
-            source: TrackSource,
-            upcoming: readonly TrackObject[],
-            tempo: number | null = null,
-            listed?: readonly TrackObject[],
-            step?: number | null,
-        ) => engine.selectTrack(track, source, upcoming, tempo, listed, step),
-        getPosition: () => engine.getPosition(),
-        playShuffled: (source: TrackSource, tempo: number | null) => engine.playShuffled(source, tempo),
-        chooseTempo: (tempo: number | null, source: TrackSource) => engine.chooseTempo(tempo, source),
-        setSelectedTempo: (tempo: number | null) => engine.setTempo(tempo),
-        cancelAutoResume: () => engine.holdRest(),
-        skipRest: () => engine.skipRest(),
-        extendRest: (ms: number) => engine.extendRest(ms),
-        retry: () => engine.retry(),
-    }), [engine]);
+    const [tempoChosenDuring, setTempoChosenDuring] = useState<string | null>(null);
+
+    const commands = useMemo(() => {
+        const tempoChosen = () => {
+            const { targetTrack, currentTrack } = engine.getSnapshot();
+            setTempoChosenDuring((targetTrack ?? currentTrack)?.uri ?? null);
+        };
+        const acted = () => {
+            taps.act();
+            nextTaps.act();
+        };
+        return {
+            skipToNext: () => {
+                if (!nextTaps.accept()) return;
+                taps.act();
+                // A tempo pressed just before counts. When it leaves nothing to go
+                // to, Next still goes to the track that it promised.
+                const promised = engine.getSnapshot().nextTrack;
+                takeWaitingTempo();
+                engine.next(promised);
+            },
+            skipToPrevious: () => {
+                acted();
+                engine.previous();
+            },
+            togglePlayPause: () => {
+                if (!taps.accept()) return;
+                nextTaps.act();
+                engine.togglePlayPause();
+            },
+            selectTrack: (
+                track: TrackObject,
+                source: TrackSource,
+                upcoming: readonly TrackObject[],
+                tempo: number | null = null,
+                listed?: readonly TrackObject[],
+                step?: number | null,
+            ) => {
+                acted();
+                engine.selectTrack(track, source, upcoming, tempo, listed, step);
+            },
+            getPosition: () => engine.getPosition(),
+            playShuffled: (source: TrackSource, tempo: number | null) => {
+                acted();
+                engine.playShuffled(source, tempo);
+            },
+            chooseTempo: (tempo: number | null, source: TrackSource) => {
+                tempoChosen();
+                engine.chooseTempo(tempo, source);
+            },
+            setSelectedTempo: (tempo: number | null) => {
+                tempoChosen();
+                engine.setTempo(tempo);
+            },
+            cancelAutoResume: () => {
+                acted();
+                engine.holdRest();
+            },
+            skipRest: () => {
+                if (!taps.accept()) return;
+                nextTaps.act();
+                engine.skipRest();
+            },
+            extendRest: (ms: number) => engine.extendRest(ms),
+            retry: () => engine.retry(),
+        };
+    }, [engine, taps, nextTaps]);
 
     const value = useMemo<NowPlayingContextValue>(() => ({
         ...commands,
         phase: snapshot.phase,
         selection: snapshot.selection,
+        tempoChosenDuring,
         targetTrack: snapshot.targetTrack,
         spotifyState: latestState,
         isAutoPausing: snapshot.phase === 'resting',
@@ -247,7 +307,7 @@ export const NowPlayingContextProvider = (props: Props) => {
         connectionLost: snapshot.error?.connection ?? false,
         trackAfterRest: snapshot.rest?.trackAfter,
         restStartsTrack: snapshot.rest?.startsTrack ?? false,
-    }), [commands, snapshot, latestState]);
+    }), [commands, snapshot, latestState, tempoChosenDuring]);
 
     const timeValue = useMemo(() => ({ timeLeft, restTimeLeft }), [timeLeft, restTimeLeft]);
 

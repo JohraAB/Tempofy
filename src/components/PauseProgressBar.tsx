@@ -9,9 +9,8 @@ export interface PauseProgressBarProps {
 }
 
 /**
- * How much of the running play time or rest has passed. Pink or blue: blue
- * means a rest, or a play time that ends in one. The time left is in words
- * beside it, so it says nothing to screen readers.
+ * How much of the running play time (pink) or rest (blue) has passed. The time
+ * left is in words beside it, so it says nothing to screen readers.
  */
 export const PauseProgressBar = ({ height = 6, style }: PauseProgressBarProps) => {
     const {
@@ -51,7 +50,6 @@ export const PauseProgressBar = ({ height = 6, style }: PauseProgressBarProps) =
         return () => animation.stop();
     }, [progress, shown, endsAt, total, standing]);
 
-    const rest = isAutoPausing || countdownEndsWith === 'rest';
     return (
         <View
             accessible={false}
@@ -59,7 +57,7 @@ export const PauseProgressBar = ({ height = 6, style }: PauseProgressBarProps) =
             importantForAccessibility="no-hide-descendants"
             style={[styles.track, { height, borderRadius: height / 2 }, style]}
         >
-            <Animated.View style={[styles.fill, { backgroundColor: rest ? colors.info : colors.primary, transform: [{ scaleX: progress }] }]} />
+            <Animated.View style={[styles.fill, { backgroundColor: isAutoPausing ? colors.info : colors.primary, transform: [{ scaleX: progress }] }]} />
         </View>
     );
 };

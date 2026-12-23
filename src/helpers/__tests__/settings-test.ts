@@ -1,5 +1,6 @@
 import {
     LEGACY_PAUSE_TIME_KEY,
+    LEGACY_TIMER_KEY,
     SETTING_KEYS,
     SettingsState,
     SettingsStorage,
@@ -12,7 +13,7 @@ import {
     serialiseSetting,
     storeSetting,
 } from '../settings';
-import { AutoSkipMode } from '../types';
+import { AfterRest, TimerMode } from '../types';
 
 const hydrated: SettingsState = { values: defaultSettings, hydrated: true, changed: [] };
 
@@ -35,17 +36,17 @@ describe('settingsReducer', () => {
     it('hydrate takes the stored values and keeps the default for the rest', () => {
         const state = settingsReducer(initialSettingsState, {
             type: 'hydrate',
-            stored: { autoSkipTime: 45000, autoSkipMode: AutoSkipMode.Pause },
+            stored: { autoSkipTime: 45000, timerMode: 'skip', afterRest: 'sameTrack' },
         });
 
         expect(state.hydrated).toBe(true);
-        expect(state.values).toEqual({ ...defaultSettings, autoSkipTime: 45000, autoSkipMode: AutoSkipMode.Pause });
+        expect(state.values).toEqual({ ...defaultSettings, autoSkipTime: 45000, timerMode: 'skip', afterRest: 'sameTrack' });
     });
 
     it('hydrate ignores stored values that are not usable', () => {
         const state = settingsReducer(initialSettingsState, {
             type: 'hydrate',
-            stored: { outroSkipTime: -1, bpmRange: NaN, autoSkipMode: 7 as AutoSkipMode, restPattern: [], tempoPattern: [150] },
+            stored: { outroSkipTime: -1, bpmRange: NaN, timerMode: '1' as TimerMode, afterRest: 'both' as AfterRest, restPattern: [], tempoPattern: [150] },
         });
 
         expect(state.values).toEqual(defaultSettings);
@@ -65,7 +66,7 @@ describe('settingsReducer', () => {
         expect(settingsReducer(hydrated, { type: 'set', key: 'restPattern', value: [...defaultSettings.restPattern] })).toBe(hydrated);
         expect(settingsReducer(hydrated, { type: 'set', key: 'restPattern', value: [7000] })).toBe(hydrated);
         expect(settingsReducer(hydrated, { type: 'set', key: 'tempoMode', value: 'both' })).toBe(hydrated);
-        expect(settingsReducer(hydrated, { type: 'set', key: 'autoSkipMode', value: 3 })).toBe(hydrated);
+        expect(settingsReducer(hydrated, { type: 'set', key: 'timerMode', value: 1 })).toBe(hydrated);
     });
 
     it('a value set before the stored ones arrive is not overwritten by them', () => {
@@ -94,11 +95,11 @@ describe('isValidSetting', () => {
         expect(isValidSetting('introSkipTime', '5')).toBe(false);
     });
 
-    it('accepts only the three modes for autoSkipMode', () => {
-        expect(isValidSetting('autoSkipMode', AutoSkipMode.Off)).toBe(true);
-        expect(isValidSetting('autoSkipMode', AutoSkipMode.Pause)).toBe(true);
-        expect(isValidSetting('autoSkipMode', 3)).toBe(false);
-        expect(isValidSetting('autoSkipMode', 0.5)).toBe(false);
+    it('accepts only what the timer can do, and none of the old numbers', () => {
+        for (const mode of ['off', 'skip', 'rest']) expect(isValidSetting('timerMode', mode)).toBe(true);
+        for (const mode of [0, 1, 2, '1', 'pause', '']) expect(isValidSetting('timerMode', mode)).toBe(false);
+        for (const after of ['nextTrack', 'sameTrack']) expect(isValidSetting('afterRest', after)).toBe(true);
+        for (const after of [1, 'resume']) expect(isValidSetting('afterRest', after)).toBe(false);
     });
 });
 
@@ -134,13 +135,47 @@ describe('loadStoredSettings', () => {
             introSkipTime: 20000,
             outroSkipTime: 8000,
             autoSkipTime: 45000,
-            autoSkipMode: AutoSkipMode.Pause,
+            // What 2 did: a rest, and then the same track.
+            timerMode: 'rest',
+            afterRest: 'sameTrack',
             // The one rest length from before the rest pattern: that rest, every time.
             restPattern: [10000],
             bpmRange: 3,
         });
         expect((storage.getItem as jest.Mock).mock.calls.map(call => call[0]).sort())
-            .toEqual([...SETTING_KEYS, LEGACY_PAUSE_TIME_KEY].sort());
+            .toEqual([...SETTING_KEYS, LEGACY_PAUSE_TIME_KEY, LEGACY_TIMER_KEY].sort());
+    });
+
+    it.each([
+        ['0', { timerMode: 'off' }],
+        ['1', { timerMode: 'rest', afterRest: 'nextTrack' }],
+        ['2', { timerMode: 'rest', afterRest: 'sameTrack' }],
+        ['7', {}],
+        ['0.5', {}],
+        ['skip', {}],
+        ['', {}],
+    ])('the old timer %j goes on doing what it did', async (old, expected) => {
+        const { data, storage } = fakeStorage({ autoSkipMode: old });
+        expect(await loadStoredSettings(storage)).toEqual(expected);
+        // Read again and again it gives the same, and nothing is written.
+        expect(await loadStoredSettings(storage)).toEqual(expected);
+        expect(storage.setItem).not.toHaveBeenCalled();
+        expect(data.get('autoSkipMode')).toBe(old);
+    });
+
+    it.each(['0', '1', '2'])('the old timer %j changes nothing that is stored in the new form', async (old) => {
+        for (const timerMode of ['off', 'skip', 'rest'] as const) {
+            for (const afterRest of ['nextTrack', 'sameTrack'] as const) {
+                const { storage } = fakeStorage({ autoSkipMode: old, timerMode, afterRest });
+                expect(await loadStoredSettings(storage)).toEqual({ timerMode, afterRest });
+            }
+        }
+    });
+
+    it('a choice made since the update keeps the other half of the old timer', async () => {
+        const { storage } = fakeStorage({ autoSkipMode: '2' });
+        await storeSetting(storage, 'timerMode', 'skip');
+        expect(await loadStoredSettings(storage)).toEqual({ timerMode: 'skip', afterRest: 'sameTrack' });
     });
 
     it('takes the old single rest length to the nearest length a pattern accepts', async () => {

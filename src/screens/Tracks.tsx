@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useMemo } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { TrackFilterHeader } from '../components/TrackFilterHeader';
@@ -15,6 +15,7 @@ import {
     ScreenHeader,
     SectionHeading,
     SkeletonRow,
+    useFits,
 } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
@@ -39,6 +40,9 @@ interface Row {
 
 /** The list's first item: how many tracks there are, and Play and Shuffle. It stays in view while the rest scrolls. */
 const ACTIONS = 'actions';
+
+/** The most rows to draw before the list is shown. Past these the way to the playing track takes a few steps. */
+const MOST_AT_ONCE = 100;
 
 export const TrackScreen = ({ route, navigation }: any) => {
     const { id: playlistId, name }: { id: string; name: string } = route.params.parent;
@@ -70,6 +74,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
     });
     const { shown: tempo, pending, cancel, choose, flush } = stepper;
 
+    // Both buttons on one line, in points at normal text size.
+    const longNames = useFits(326, 2 * spacing.lg);
+
     const rows = useMemo<Row[]>(() => {
         if (pattern) {
             return planOrder(tracks, tempoPattern, bpmRange);
@@ -90,7 +97,42 @@ export const TrackScreen = ({ route, navigation }: any) => {
         return [...listed, ...[...missing.values()].map(track => ({ track, step: null }))];
     }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
 
+    // Not after a correction: the row stays where it was.
+    const sorted = useMemo(() => rows.every(({ track }, index) => (
+        index === 0 || (rows[index - 1].track.tempo ?? 0) <= (track.tempo ?? 0)
+    )), [rows]);
+
     const data = useMemo<(Row | typeof ACTIONS)[]>(() => [ACTIONS, ...rows], [rows]);
+
+    // Opened while one of its tracks plays, the list shows where that is.
+    // Once: after that the list is the user's to move.
+    const listRef = useRef<FlatList<Row | typeof ACTIONS>>(null);
+    const toPlayingRef = useRef(true);
+    const actionsHeightRef = useRef(0);
+    const playingAt = rows.findIndex(({ track }) => track.uri === nowPlaying.uri);
+    const showPlaying = () => {
+        if (!toPlayingRef.current) return;
+        toPlayingRef.current = false;
+        // The first one is under the controls already.
+        if (playingAt < 1) return;
+        listRef.current?.scrollToIndex({ index: playingAt + 1, viewOffset: actionsHeightRef.current, animated: false });
+    };
+    // Too far down to be known yet: as far as it goes now, and again when more is there.
+    const latestShowRef = useRef(showPlaying);
+    useEffect(() => {
+        latestShowRef.current = showPlaying;
+    });
+    const retryRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => () => clearTimeout(retryRef.current), []);
+    const onTooFar = ({ averageItemLength, highestMeasuredFrameIndex }: { averageItemLength: number; highestMeasuredFrameIndex: number }) => {
+        toPlayingRef.current = true;
+        listRef.current?.scrollToOffset({ offset: averageItemLength * highestMeasuredFrameIndex, animated: false });
+        clearTimeout(retryRef.current);
+        retryRef.current = setTimeout(() => latestShowRef.current(), 100);
+    };
+    const leaveList = () => {
+        toPlayingRef.current = false;
+    };
 
     const playFrom = useCallback((index: number) => {
         const picked = rows[index];
@@ -122,7 +164,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
         logEvent(getAnalytics(), 'click_track');
     }, [playFrom]);
 
-    const onFixTempo = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
+    const onCorrectBpm = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
 
     const onPlay = () => {
         const fitting = pattern ? null : new Set(filterByTempo(rows.map(row => row.track), tempo, bpmRange));
@@ -200,29 +242,34 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const standing = nowPlaying.status === 'paused' || nowPlaying.status === 'resting';
 
     const countText = () => {
+        const shuffled = own && selection.shuffled;
         if (pattern) {
-            const shuffled = own && selection.shuffled && nowPlaying.track !== undefined;
-            return `${rows.length} of ${total}, ${shuffled ? 'shuffled' : 'in pattern order'}`;
+            return `${rows.length} of ${total}, ${shuffled && nowPlaying.track !== undefined ? 'shuffled' : 'in pattern order'}`;
         }
-        if (tempo === null) return total;
-        const range = connectionLost ? ` · ${tempo} to ${tempo + bpmRange} BPM` : '';
-        return `${rows.length} of ${total}${range}`;
+        const count = tempo === null ? total : `${rows.length} of ${total}`;
+        if (connectionLost && tempo !== null) return `${count} · ${tempo} to ${tempo + bpmRange} BPM`;
+        const order = rows.length < 2 ? null : sorted ? 'slowest first' : shuffled ? 'shuffled' : null;
+        return order ? `${count}, ${order}` : count;
     };
 
+    const showsAny = !connectionLost && !pattern && tempo !== null && !none;
+    // Once something is on, both of them take its place.
     const actions = (
-        <View style={styles.actions}>
-            <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.count}>{countText()}</AppText>
-            {!connectionLost && (
+        <View
+            testID="list-actions"
+            onLayout={({ nativeEvent }) => {
+                actionsHeightRef.current = nativeEvent.layout.height;
+            }}
+            style={[styles.actions, (showsAny || active) && styles.actionsOnTwoLines]}
+        >
+            <View style={styles.count}>
+                <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.fill}>{countText()}</AppText>
+                {showsAny && <Button title="Any tempo" variant="quiet" size="compact" onPress={onAnyTempo} style={styles.any} />}
+            </View>
+            {!connectionLost && !none && (
                 <View style={styles.buttons}>
-                    {!pattern && tempo !== null && !none && (
-                        <Button title="Any tempo" variant="quiet" size="compact" onPress={onAnyTempo} style={styles.any} />
-                    )}
-                    {!none && (
-                        <>
-                            <Button title="Play" icon="play" size="compact" onPress={onPlay} accessibilityLabel="Play from the top" />
-                            <Button title="Shuffle" icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} />
-                        </>
-                    )}
+                    <Button title={!active ? 'Play' : longNames ? 'Play from top' : 'From top'} icon="play" size="compact" onPress={onPlay} accessibilityLabel="Play from top" />
+                    <Button title={!active ? 'Shuffle' : longNames ? 'Shuffle and restart' : 'Reshuffle'} icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} />
                 </View>
             )}
         </View>
@@ -231,7 +278,13 @@ export const TrackScreen = ({ route, navigation }: any) => {
     return (
         <ScreenContainer scroll={false} padded={false} header={header}>
             <FlatList<Row | typeof ACTIONS>
+                ref={listRef}
+                // Down to the playing track at once, so that the list can open there.
+                initialNumToRender={Math.min(MOST_AT_ONCE, Math.max(10, playingAt + 12))}
                 testID="tracks"
+                onContentSizeChange={showPlaying}
+                onScrollToIndexFailed={onTooFar}
+                onScrollBeginDrag={leaveList}
                 data={data}
                 keyExtractor={item => (item === ACTIONS ? ACTIONS : item.track.id)}
                 // The header above the list is 0.
@@ -240,7 +293,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
                 ListHeaderComponent={connectionLost ? (
                     <Banner
                         title="Lost the connection to Spotify"
-                        message="Playback has stopped. Reconnect to carry on where you were."
+                        message={`Playback has stopped. Reconnect to play ${nowPlaying.title}.`}
                         actionLabel="Reconnect"
                         onAction={retry}
                         actionLoading={retrying}
@@ -267,7 +320,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
                         playing={nowPlaying.uri === item.track.uri && moving}
                         paused={nowPlaying.uri === item.track.uri && standing}
                         onPress={onPressTrack}
-                        onFixTempo={onFixTempo}
+                        onCorrectBpm={onCorrectBpm}
                     />
                 ))}
                 ListFooterComponent={none ? (
@@ -282,7 +335,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
                     />
                 ) : (
                     <AppText variant="secondary" color="textMuted" align="center" style={styles.tip}>
-                        Wrong BPM on a track? Hold its row to fix it.
+                        Wrong BPM on a track? Hold its row to correct it.
                     </AppText>
                 )}
             />
@@ -349,8 +402,11 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.lg,
         paddingVertical: spacing.xs,
     },
-    count: { flexBasis: 80, flexGrow: 1, flexShrink: 1 },
-    buttons: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    count: { minWidth: 90, alignItems: 'center', flexDirection: 'row', flexGrow: 1, flexShrink: 1 },
+    // With longer names on the buttons, or one more of them.
+    actionsOnTwoLines: { alignItems: 'stretch', flexDirection: 'column', flexWrap: 'nowrap' },
+    fill: { flex: 1 },
+    buttons: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end', marginLeft: 'auto' },
     any: { paddingHorizontal: spacing.sm },
     tip: { paddingHorizontal: spacing.xl, paddingVertical: spacing.md },
     none: { alignItems: 'center', paddingHorizontal: spacing.xxl, paddingTop: spacing.lg },

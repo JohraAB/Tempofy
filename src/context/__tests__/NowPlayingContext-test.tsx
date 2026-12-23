@@ -4,8 +4,9 @@ import { NowPlayingContext, NowPlayingContextProvider, TimeLeftContext } from '.
 import { QueueContext } from '../QueueContext';
 import { SettingsContext } from '../SettingsContext';
 import { AppContext } from '../SpotifyContext';
+import { TempoContext } from '../TempoContext';
 import { defaultSettings } from '../../helpers/settings';
-import { PlayerState } from '../../helpers/types';
+import { PlayerState, TempoMap } from '../../helpers/types';
 import { makePlayer, sourceOf, track } from '../../engine/testing/harness';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -14,6 +15,8 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 
 // The real Spotify context loads the native SDK. The provider only reads
 // three things from it, so a bare context stands in.
+jest.mock('@react-native-firebase/database', () => ({}));
+
 jest.mock('../SpotifyContext', () => {
     const { createContext } = jest.requireActual('react');
     return { AppContext: createContext({}) };
@@ -28,21 +31,26 @@ const setters = {
     setIntroSkipTime: noop,
     setOutroSkipTime: noop,
     setAutoSkipTime: noop,
-    setAutoSkipMode: noop,
+    setTimerMode: noop,
+    setAfterRest: noop,
     setRestPattern: noop,
     setBpmRange: noop,
     setTempoMode: noop,
     setTempoPattern: noop,
 };
 
+const NO_TEMPOS: TempoMap = {};
+
 const setup = async (override: Partial<typeof defaultSettings> = {}) => {
     const player = makePlayer();
-    const app: { playerState?: PlayerState; isConnected: boolean } = { isConnected: true };
+    const app: { playerState?: PlayerState; isConnected: boolean; tempos?: TempoMap } = { isConnected: true };
     const settings = { ...defaultSettings, restPattern: [20000, 20000, 60000], ...override };
     const wrapper = ({ children }: { children: React.ReactNode }) => (
         <AppContext.Provider value={{ ...app, remote: player.controls } as never}>
             <SettingsContext.Provider value={{ ...settings, ...setters }}>
-                <NowPlayingContextProvider>{children}</NowPlayingContextProvider>
+                <TempoContext.Provider value={{ allTempos: app.tempos ?? NO_TEMPOS, loading: false }}>
+                    <NowPlayingContextProvider>{children}</NowPlayingContextProvider>
+                </TempoContext.Provider>
             </SettingsContext.Provider>
         </AppContext.Provider>
     );
@@ -103,7 +111,7 @@ describe('NowPlayingContext', () => {
         expect(result.current.now.nextTrack).toBe(b);
         expect(result.current.time.timeLeft).toBe(30000);
         expect(result.current.now.countdownTotal).toBe(30000);
-        expect(result.current.now.countdownEndsWith).toBe('nextTrack');
+        expect(result.current.now.countdownEndsWith).toBe('restThenNext');
     });
 
     it('hands the settings to the engine', async () => {
@@ -170,6 +178,12 @@ describe('NowPlayingContext', () => {
         expect(result.current.time.restTimeLeft).toBe(20000);
         expect(result.current.now.restPattern.lengths).toEqual([5000]);
 
+        // A tap right after the rest started is dropped.
+        await act(async () => {
+            result.current.now.skipRest();
+        });
+        expect(result.current.now.isAutoPausing).toBe(true);
+        await act(() => new Promise(resolve => setTimeout(resolve, 750)));
         await act(async () => {
             result.current.now.skipRest();
         });
@@ -188,6 +202,26 @@ describe('NowPlayingContext', () => {
         await waitFor(() => expect(result.current.now.phase).toBe('error'));
 
         expect(result.current.now.connectionLost).toBe(true);
+    });
+
+    it('passes on saved tempos that come after the music has started', async () => {
+        const { result, update } = await mounted();
+        const unknown = [track('x', null), track('y', null), track('z', null)];
+        await act(async () => {
+            result.current.now.selectTrack(unknown[0], sourceOf(unknown), [unknown[1]]);
+        });
+        await waitFor(() => expect(result.current.now.phase).toBe('playing'));
+        await act(async () => {
+            result.current.now.setSelectedTempo(120);
+        });
+        // No track is at 120, so what was queued stays.
+        expect(result.current.now.selection.listed).toEqual([]);
+        expect(result.current.queue.queue).toEqual([unknown[1]]);
+
+        await update({ tempos: { x: { tempo: 80 }, y: { tempo: 90 }, z: { tempo: 121 } } as never });
+
+        expect(result.current.now.selection.tracks.map(({ tempo }) => tempo)).toEqual([80, 90, 121]);
+        expect(result.current.queue.queue.map(({ id }) => id)).toEqual(['z']);
     });
 
     it('resets the engine when the session ends', async () => {

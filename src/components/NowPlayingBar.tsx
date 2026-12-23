@@ -12,7 +12,7 @@ import { PauseProgressBar } from './PauseProgressBar';
 import { PlayPauseButton } from './player/PlayPauseButton';
 import { useNowPlayingView } from './player/useNowPlayingView';
 import { useRetry } from './player/useRetry';
-import { AppText, Artwork, IconButton, Toast } from './ui';
+import { AppText, Artwork, IconButton, Reserved, Toast } from './ui';
 
 /** The mini-player, under every screen but the player itself. */
 export const NowPlayingBar = () => {
@@ -42,14 +42,17 @@ export const NowPlayingBar = () => {
     /** What the timer is about to do, in a few words. */
     const timer = () => {
         if (timeLeft === null || countdownEndsWith === null || countdownEndsWith === 'repeat') return null;
-        return `${countdownEndsWith === 'rest' || nextTrack ? 'Rest' : 'Stops'} in ${formatClock(timeLeft)}`;
+        const what = countdownEndsWith !== 'restThenSame' && !nextTrack ? 'Stops' : countdownEndsWith === 'nextTrack' ? 'Next' : 'Rest';
+        return `${what} in ${formatClock(timeLeft)}`;
     };
 
-    const firstLine = resting ? `Resting ${formatClock(restTimeLeft ?? 0)}` : title;
+    const timeLeftText = resting ? `Resting ${formatClock(restTimeLeft ?? 0)}` : status === 'playing' ? timer() : null;
+    const firstLine = timeLeftText ?? title;
+    const waiting = resting && restStartsTrack;
     const secondLine = {
         none: '',
         starting: `Starting · ${artist}`,
-        playing: [timer(), artist].filter(Boolean).join(' · '),
+        playing: timeLeftText === null ? artist : title,
         paused: `Paused · ${artist}`,
         resting: restStartsTrack ? `Next: ${title}` : `Then on with ${title}`,
         failed: `Couldn't play it · ${artist}`,
@@ -82,11 +85,11 @@ export const NowPlayingBar = () => {
                             {/* Beside the buttons there is no room for very large text, and the
                                 time left must never be what is cut off. */}
                             <AppText
-                                variant={resting ? 'trackTitle' : 'rowTitle'}
+                                variant={timeLeftText !== null ? 'trackTitle' : 'rowTitle'}
                                 color={resting ? 'info' : 'text'}
                                 numberOfLines={1}
                                 maxFontSizeMultiplier={1.5}
-                                adjustsFontSizeToFit={resting}
+                                adjustsFontSizeToFit={timeLeftText !== null}
                                 minimumFontScale={0.6}
                             >
                                 {firstLine}
@@ -94,15 +97,15 @@ export const NowPlayingBar = () => {
                             <AppText variant="secondary" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={1.5}>{secondLine}</AppText>
                         </View>
                     </Pressable>
-                    {resting && restStartsTrack ? (
-                        // One button: the next track is the one that waits.
-                        <IconButton icon="skip-next" label="Start the next track now" variant="rest" size={48} onPress={skipRest} />
-                    ) : !disconnected && (
+                    {!disconnected && (
                         <>
                             {resting
-                                ? <IconButton icon="play" label="End the rest now" variant="rest" onPress={skipRest} />
+                                ? <IconButton icon="play" label={waiting ? 'Start the next track now' : 'Start the music now'} variant="rest" onPress={skipRest} />
                                 : <PlayPauseButton status={status} size={44} iconSize={24} />}
-                            <IconButton icon="skip-next" label="Next track" iconSize={28} onPress={skipToNext} disabled={!canSkipNext} />
+                            {/* While the next track waits, "start" is what Next would do. */}
+                            <Reserved shown={!waiting}>
+                                <IconButton icon="skip-next" label="Next track" iconSize={28} onPress={skipToNext} disabled={waiting || !canSkipNext} />
+                            </Reserved>
                         </>
                     )}
                 </View>

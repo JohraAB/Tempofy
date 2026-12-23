@@ -1,6 +1,6 @@
 import React, { createContext, useEffect, useMemo, useReducer } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AutoSkipMode } from '../helpers/types';
+import { AfterRest, TimerMode } from '../helpers/types';
 import { TempoMode } from '../engine/patterns';
 import {
     Settings,
@@ -20,7 +20,8 @@ interface SettingsSetters {
     setIntroSkipTime: (value: number) => void,
     setOutroSkipTime: (value: number) => void,
     setAutoSkipTime: (value: number) => void,
-    setAutoSkipMode: (value: AutoSkipMode) => void,
+    setTimerMode: (value: TimerMode) => void,
+    setAfterRest: (value: AfterRest) => void,
     /** The rests, in ms, in the order they are taken: 1 to 6 of them, each 5 to 300 s in steps of 5. */
     setRestPattern: (value: number[]) => void,
     setBpmRange: (value: number) => void,
@@ -38,7 +39,8 @@ const defaults: SettingsContextValue = {
     setIntroSkipTime: noop,
     setOutroSkipTime: noop,
     setAutoSkipTime: noop,
-    setAutoSkipMode: noop,
+    setTimerMode: noop,
+    setAfterRest: noop,
     setRestPattern: noop,
     setBpmRange: noop,
     setTempoMode: noop,
@@ -73,7 +75,8 @@ export const SettingsContextProvider = (props: Props) => {
             setIntroSkipTime: setter('introSkipTime'),
             setOutroSkipTime: setter('outroSkipTime'),
             setAutoSkipTime: setter('autoSkipTime'),
-            setAutoSkipMode: setter('autoSkipMode'),
+            setTimerMode: setter('timerMode'),
+            setAfterRest: setter('afterRest'),
             setRestPattern: setter('restPattern'),
             setBpmRange: setter('bpmRange'),
             setTempoMode: setter('tempoMode'),

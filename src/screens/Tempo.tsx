@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { getDatabase, ref, set } from '@react-native-firebase/database';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { AppContext } from '../context/SpotifyContext';
+import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { TempoContext } from '../context/TempoContext';
 import { BpmCounter } from '../components/BpmCounter';
 import { TempoCounter } from '../components/TempoCounter';
@@ -62,8 +63,13 @@ const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void 
         ? (source === 'saved' ? `Saved as ${original} BPM` : `Spotify says ${original} BPM`)
         : 'No BPM yet';
 
+    // Somebody taps along to what they hear.
+    const nowPlaying = useNowPlayingView();
+    const hearsAnother = nowPlaying.status === 'playing' && nowPlaying.uri !== track.uri;
+
     const hint = () => {
         if (changed && !savable) return `Tempos from ${MIN_TEMPO} to ${MAX_TEMPO} BPM can be saved`;
+        if (hearsAnother) return `You hear another track now: ${nowPlaying.title}`;
         if (taps > 1) return `${taps} taps. Keep going, or save.`;
         return 'Tap the circle in time with the music';
     };
@@ -113,6 +119,7 @@ const TrackTempo = ({ track, goBack }: { track: TrackObject; goBack: () => void 
                     onTap={edit(tap)}
                     onAdjust={next => edit(() => setBpm(next))()}
                     hint={hint()}
+                    warning={hearsAnother}
                     disabled={busy}
                 />
             </View>
