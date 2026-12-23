@@ -214,6 +214,13 @@ export const TRACK_CHANGE_GUARD_MS = 6000;
  */
 export const REMOTE_PREVIOUS_JUMP_MS = 3000;
 /**
+ * Spotify reports changes only, so how far a track has come is mostly worked
+ * out from the time since the last report. That must be at least this far for
+ * a report near the start to count as a restart: a track that stalls while it
+ * loads is also reported twice near its start.
+ */
+export const RESTART_ESTIMATE_MS = 10000;
+/**
  * How long a new command waits for a player call of the command it cancelled
  * before going ahead without it.
  */
@@ -308,8 +315,8 @@ export class PlaybackEngine {
     /** What Spotify last reported. */
     private observed: { uri: string; isPaused: boolean; position: number; at: number } | null = null;
     private guard: { uri: string; until: number } | null = null;
-    /** How many reports have come in; tells whether one came since a given moment. */
-    private reports = 0;
+    /** The track the engine has just told Spotify to play, and whether Spotify has reported it since. */
+    private awaited: { uri: string; arrived: boolean } | null = null;
     /** A report came while a command was driving the player, and has not been looked at. */
     private missed = false;
     /** The track that Next or Previous was pressed for, while it is being cued. */
@@ -524,7 +531,11 @@ export class PlaybackEngine {
             }
             this.failedEntry = null;
         }
-        if (this.isSteppingTo(this.upcoming[0])) {
+        const back = this.history[this.history.length - 1];
+        if (this.isSteppingTo(back)) {
+            // Previous was pressed just before: this takes it back.
+            this.commit(back, 'back');
+        } else if (this.isSteppingTo(this.upcoming[0])) {
             // Pressed again before the track has started: one track further.
             if (this.upcoming.length < 2) {
                 return;
@@ -543,7 +554,10 @@ export class PlaybackEngine {
     /** Goes back to the track played before this one. */
     previous(): void {
         const last = this.history[this.history.length - 1];
-        if (this.isSteppingTo(last)) {
+        if (this.isSteppingTo(this.upcoming[0])) {
+            // Next was pressed just before: this takes it back.
+            this.commit(this.upcoming[0], 'forward');
+        } else if (this.isSteppingTo(last)) {
             // Pressed again before the track has started: one track further back.
             if (this.history.length < 2) {
                 return;
@@ -636,10 +650,9 @@ export class PlaybackEngine {
     /**
      * The instructor takes over during a rest: the music stays paused when the
      * rest was to end, until they press play. When the rest was before the
-     * next track, that track is cued and waits, paused. `repause` is for a
-     * play pressed outside the app, which has already started the music.
+     * next track, that track is cued and waits, paused.
      */
-    holdRest(repause = false): void {
+    holdRest(): void {
         if (this.phase !== 'resting' || !this.rest) {
             return;
         }
@@ -649,10 +662,8 @@ export class PlaybackEngine {
                 this.stabilise();
                 return;
             }
+            await this.keepQuiet(flow);
             this.rest = null;
-            if (repause) {
-                await this.attempt(flow.call(() => this.player.pause()), 'pause to hold the rest');
-            }
             const next = rest.then === 'nextTrack' ? this.upcoming[0] : undefined;
             if (next) {
                 await this.cue(flow, next, 'forward', false);
@@ -704,8 +715,21 @@ export class PlaybackEngine {
                 this.stabilise();
                 return;
             }
+            await this.keepQuiet(flow);
             await this.finishRest(flow);
         });
+    }
+
+    /**
+     * The rest goes on, or the music is to stay paused after it. It may have
+     * started all the same: by a play on a remote, or by the resume at the end
+     * of the rest that this command cancelled.
+     */
+    private async keepQuiet(flow: Flow): Promise<void> {
+        const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+        if (!(state ?? this.observed)?.isPaused) {
+            await this.attempt(flow.call(() => this.player.pause()), 'pause for the rest');
+        }
     }
 
     /** Tries again what failed. */
@@ -748,6 +772,7 @@ export class PlaybackEngine {
         this.observed = null;
         this.guard = null;
         this.missed = false;
+        this.awaited = null;
         this.steppedTo = null;
         this.publish();
     }
@@ -766,16 +791,26 @@ export class PlaybackEngine {
     handlePlayerState(state: PlayerState): void {
         const before = this.observed;
         const uri = state.track.uri;
-        this.reports++;
+        // Worked out before the new report takes the place of the old one.
+        const reached = this.reachedPosition();
         this.observed = { uri, isPaused: state.isPaused, position: state.playbackPosition, at: this.clock.now() };
         const current = this.current;
+        if (this.awaited?.uri === uri) {
+            this.awaited.arrived = true;
+        }
         const sameTrackBefore = before !== null && before.uri === uri;
-        let jumpedBack = sameTrackBefore && state.playbackPosition < before.position - REMOTE_PREVIOUS_JUMP_MS;
-        if (jumpedBack && this.ownJump) {
+        const wentBack = sameTrackBefore && (
+            state.playbackPosition < before.position - REMOTE_PREVIOUS_JUMP_MS
+            || (reached >= RESTART_ESTIMATE_MS && state.playbackPosition < reached - REMOTE_PREVIOUS_JUMP_MS)
+        );
+        // To the start, that is: somebody moving back within the track in
+        // Spotify is not a restart.
+        let jumpedBack = wentBack && state.playbackPosition < REMOTE_PREVIOUS_JUMP_MS;
+        if (wentBack && this.ownJump) {
             // The engine started the same track again, or moved back to its
             // intro. Counted also while a command runs, so that it covers one
             // jump and no more.
-            jumpedBack = this.ownJump.uri !== uri || this.clock.now() >= this.ownJump.until;
+            jumpedBack = jumpedBack && (this.ownJump.uri !== uri || this.clock.now() >= this.ownJump.until);
             this.ownJump = null;
         }
         if (this.guard?.uri === uri) {
@@ -882,7 +917,7 @@ export class PlaybackEngine {
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             const uri = state?.track.uri ?? this.observed?.uri ?? current.track.uri;
             if (state?.isPaused ?? this.observed?.isPaused ?? true) {
-                if (uri !== current.track.uri) {
+                if (uri !== current.track.uri || jumpedBack) {
                     this.wentOnBeforeRest(uri);
                 }
                 await this.finishRest(flow);
@@ -902,7 +937,7 @@ export class PlaybackEngine {
             } else {
                 // Play: the instructor takes over. The music is paused again
                 // and stays so until they press play once more.
-                this.holdRest(true);
+                this.holdRest();
             }
         });
     }
@@ -1096,8 +1131,8 @@ export class PlaybackEngine {
     /** Starts a track the user picked, from its beginning. */
     private async start(flow: Flow, entry: PlanEntry): Promise<void> {
         this.announce('starting', entry);
-        const seen = this.reports;
         this.expectJumpTo(entry.track.uri, 0);
+        this.awaited = { uri: entry.track.uri, arrived: false };
         try {
             await flow.call(() => this.player.playUri(entry.track.uri));
         } catch (err) {
@@ -1106,7 +1141,7 @@ export class PlaybackEngine {
             await this.attempt(flow.call(() => this.player.pause()), 'pause after a failed play');
             return;
         }
-        this.commit(entry, 'start', this.reportedSince(seen, entry));
+        this.commit(entry, 'start', this.awaited?.arrived);
         this.target = undefined;
         this.setCountdown(0, entry.track.duration_ms, true);
         this.phase = 'playing';
@@ -1126,8 +1161,8 @@ export class PlaybackEngine {
     private async cue(flow: Flow, entry: PlanEntry, direction: Direction, resume: boolean, intoRest = false): Promise<boolean> {
         const again: FlowBody = next => this.cue(next, entry, direction, true).then(() => undefined);
         this.announce('introSkip', entry);
-        const seen = this.reports;
         this.expectJumpTo(entry.track.uri, 0);
+        this.awaited = { uri: entry.track.uri, arrived: false };
         try {
             await flow.call(() => this.player.playUri(entry.track.uri));
         } catch (err) {
@@ -1136,21 +1171,14 @@ export class PlaybackEngine {
             await this.attempt(flow.call(() => this.player.pause()), 'pause after a failed play');
             return false;
         }
-        this.commit(entry, direction, this.reportedSince(seen, entry));
+        this.commit(entry, direction, this.awaited?.arrived);
         await this.attempt(flow.call(() => this.player.pause()), 'pause to cue');
         await flow.sleepUntil(this.clock.now() + SEEK_SETTLE_MS);
         await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
         if (resume) {
-            // Resume only when paused: Spotify refuses a resume when nothing is.
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
-            if (!state || state.isPaused) {
-                try {
-                    await flow.call(() => this.player.resume());
-                } catch (err) {
-                    this.rethrowCancelled(err);
-                    this.fail(entry.track, err, next => this.resumeCurrent(next));
-                    return false;
-                }
+            if (!await this.ensurePlaying(flow, entry.track, state)) {
+                return false;
             }
         }
         this.target = undefined;
@@ -1174,17 +1202,14 @@ export class PlaybackEngine {
             this.stabilise();
             return;
         }
-        // Resume only when paused: Spotify refuses a resume when nothing is,
-        // and the music may have been started from outside the app.
         const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
-        if (!state || state.isPaused) {
-            try {
-                await flow.call(() => this.player.resume());
-            } catch (err) {
-                this.rethrowCancelled(err);
-                this.fail(current.track, err, next => this.resumeCurrent(next));
-                return;
-            }
+        if (state && state.track.uri !== current.track.uri) {
+            // Spotify was used for something else meanwhile: resuming would play that.
+            await this.cue(flow, current, 'start', true);
+            return;
+        }
+        if (!await this.ensurePlaying(flow, current.track, state)) {
+            return;
         }
         this.clearError();
         this.rest = null;
@@ -1282,8 +1307,9 @@ export class PlaybackEngine {
 
     /** The rest is over and the paused track goes on. */
     private async resumeAfterRest(flow: Flow): Promise<void> {
+        // The rest is kept until the music is on: a button pressed until then
+        // still acts on the rest.
         const current = this.current;
-        this.rest = null;
         if (!current) {
             this.stabilise();
             return;
@@ -1301,15 +1327,10 @@ export class PlaybackEngine {
             }
             return;
         }
-        if (!state || state.isPaused) {
-            try {
-                await flow.call(() => this.player.resume());
-            } catch (err) {
-                this.rethrowCancelled(err);
-                this.fail(current.track, err, next => this.resumeCurrent(next));
-                return;
-            }
+        if (!await this.ensurePlaying(flow, current.track, state)) {
+            return;
         }
+        this.rest = null;
         if (this.countdown.remaining !== null) {
             // The track was cued before the rest and its countdown is waiting.
             this.unfreezeCountdown();
@@ -1327,6 +1348,32 @@ export class PlaybackEngine {
         this.publish();
         this.armCountdownTimer();
         await this.seed(flow);
+    }
+
+    /**
+     * Resumes, unless the music is on already: Spotify refuses a resume when
+     * nothing is paused. `state` is what Spotify just said. When the resume is
+     * refused Spotify is asked again, as somebody may have pressed play
+     * meanwhile.
+     *
+     * @returns whether the music is on; when not, the engine is in the error phase
+     */
+    private async ensurePlaying(flow: Flow, track: TrackObject, state: PlayerState | undefined): Promise<boolean> {
+        if (state && !state.isPaused) {
+            return true;
+        }
+        try {
+            await flow.call(() => this.player.resume());
+            return true;
+        } catch (err) {
+            this.rethrowCancelled(err);
+            const now = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+            if (now && !now.isPaused && now.track.uri === track.uri) {
+                return true;
+            }
+            this.fail(track, err, next => this.resumeCurrent(next));
+            return false;
+        }
     }
 
     /** Nothing is left to play: pause, so the last track does not run on into its outro. */
@@ -1356,9 +1403,18 @@ export class PlaybackEngine {
             this.run(flow => this.land(flow, next, 'forward', isPaused));
         } else if (!wasSeeded && previous && previous.track.uri === uri) {
             this.run(flow => this.land(flow, previous, 'back', isPaused));
+        } else if (next && isPaused) {
+            // Something else, and it is not playing: start nothing by itself.
+            // Play goes on with our own track.
+            this.stopCountdownTimer();
+            this.freezeCountdown();
+            this.phase = 'paused';
+            this.publish();
         } else if (next) {
             // Not a track of ours (an old one from Spotify's queue, or
-            // something played in Spotify): go to our own next track.
+            // something played in Spotify): go to our own next track. Spotify
+            // plays its queue before anything else, so ours is gone from it.
+            this.seeded = null;
             this.next();
         } else {
             // Nothing of ours to go to: let go of the playback.
@@ -1397,8 +1453,7 @@ export class PlaybackEngine {
 
     /** The engine is about to move to `position` of a track: when Spotify is further into that same track, its report will show a jump back. */
     private expectJumpTo(uri: string, position: number): void {
-        const observed = this.observed;
-        const back = observed !== null && observed.uri === uri && observed.position - position > REMOTE_PREVIOUS_JUMP_MS;
+        const back = this.observed?.uri === uri && this.reachedPosition() - position > REMOTE_PREVIOUS_JUMP_MS;
         this.ownJump = back ? { uri, until: this.clock.now() + TRACK_CHANGE_GUARD_MS } : null;
     }
 
@@ -1449,10 +1504,6 @@ export class PlaybackEngine {
     }
 
     // ---- Queue --------------------------------------------------------------
-
-    private reportedSince(seen: number, entry: PlanEntry): boolean {
-        return this.reports > seen && this.observed?.uri === entry.track.uri;
-    }
 
     /**
      * The engine is now on `entry`: move the queue and the history to match.
@@ -1684,8 +1735,13 @@ export class PlaybackEngine {
 
     /** Where the current track is now, going by what Spotify last reported. */
     private estimatePosition(): number {
-        const observed = this.observed;
-        if (!observed || !this.current || observed.uri !== this.current.track.uri) {
+        return this.current && this.observed?.uri === this.current.track.uri ? this.reachedPosition() : 0;
+    }
+
+    /** Where the track Spotify last reported is now. */
+    private reachedPosition(): number {
+        const { observed } = this;
+        if (!observed) {
             return 0;
         }
         return observed.isPaused ? observed.position : observed.position + (this.clock.now() - observed.at);
