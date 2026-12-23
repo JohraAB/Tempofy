@@ -929,6 +929,28 @@ describe('with the timer off', () => {
     });
 });
 
+describe('tracks with hardly anything between their intro and their outro', () => {
+    it.each([
+        ['skip', 15000, 5000, 19000],
+        ['skip', 60000, 60000, 115000],
+        ['skip', 15000, 5000, 4000],
+        ['rest', 60000, 60000, 115000],
+    ] as const)('are heard from the start, and do not go round without a pause (%s, %s, %s, %s)', async (timerMode, introSkipTime, outroSkipTime, duration) => {
+        const short = [track('s1', 120, duration), track('s2', 120, duration)];
+        const ctx = setup({ config: { timerMode, introSkipTime, outroSkipTime } });
+        ctx.engine.selectTrack(short[0], sourceOf(short), [short[1]]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(60000);
+        const before = ctx.player.callsOf('play').length;
+        await ctx.advance(60000);
+        const starts = ctx.player.callsOf('play').length - before;
+        expect(starts).toBeGreaterThanOrEqual(1);
+        expect(starts).toBeLessThanOrEqual(12);
+        expect(ctx.player.callsOf('seek').every(call => call === 'seek 0')).toBe(true);
+    });
+});
+
 describe('a list of one track', () => {
     const only = track('only', 120, 60000);
 

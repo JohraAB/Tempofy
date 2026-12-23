@@ -1288,7 +1288,7 @@ export class PlaybackEngine {
             // A track that waits at an intro of a few seconds does not jump far
             // when it starts over, but play would have gone on from the intro.
             const restarted = jumpedBack || (rest.cued && state !== undefined
-                && state.playbackPosition < this.config.introSkipTime - EARLY_RESTART_MS);
+                && state.playbackPosition < this.intro() - EARLY_RESTART_MS);
             if (state?.isPaused ?? this.observed?.isPaused ?? true) {
                 if (uri !== current.track.uri || jumpedBack) {
                     this.wentOnBeforeRest(uri);
@@ -1566,7 +1566,7 @@ export class PlaybackEngine {
         const resume = goOn && !this.pauseWhenStarted;
         await this.attempt(flow.call(() => this.player.pause()), 'pause to cue');
         await flow.sleepUntil(this.clock.now() + SEEK_SETTLE_MS);
-        await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
+        await this.attempt(flow.call(() => this.player.seek(this.intro())), 'seek to the intro');
         if (resume) {
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (!await this.ensurePlaying(flow, entry.track, state)) {
@@ -1581,7 +1581,7 @@ export class PlaybackEngine {
             // The countdown is set when the music goes on.
             return true;
         }
-        this.setCountdown(this.config.introSkipTime, entry.track.duration_ms, resume);
+        this.setPart(resume);
         this.phase = resume ? 'playing' : 'paused';
         this.publish();
         if (resume) {
@@ -2059,7 +2059,7 @@ export class PlaybackEngine {
 
     /** The next track is cued and stays paused until play is pressed. */
     private holdCued(): void {
-        this.setCountdown(this.config.introSkipTime, this.current?.track.duration_ms, false);
+        this.setPart(false);
         this.phase = 'paused';
         this.publish();
     }
@@ -2096,8 +2096,8 @@ export class PlaybackEngine {
         }
         if (cued && !state) {
             const awake = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
-            if (awake?.track.uri === current.track.uri && awake.playbackPosition < this.config.introSkipTime - EARLY_RESTART_MS) {
-                await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
+            if (awake?.track.uri === current.track.uri && awake.playbackPosition < this.intro() - EARLY_RESTART_MS) {
+                await this.attempt(flow.call(() => this.player.seek(this.intro())), 'seek to the intro');
             } else if (awake) {
                 // It went on from the intro: a jump back after this is a press.
                 this.ownJump = null;
@@ -2106,7 +2106,7 @@ export class PlaybackEngine {
         this.rest = null;
         if (cued) {
             // The track was waiting at its intro.
-            this.setCountdown(this.config.introSkipTime, current.track.duration_ms, true);
+            this.setPart(true);
         } else {
             // The same track goes on. Counting from where it is means the
             // countdown gets shorter towards the outro, and the last one ends
@@ -2192,13 +2192,17 @@ export class PlaybackEngine {
         if (!whole) {
             this.phase = 'introSkip';
             this.publish();
-            this.expectJumpTo(entry.track.uri, this.config.introSkipTime);
-            await this.attempt(flow.call(() => this.player.seek(this.config.introSkipTime)), 'seek to the intro');
+            this.expectJumpTo(entry.track.uri, this.intro());
+            await this.attempt(flow.call(() => this.player.seek(this.intro())), 'seek to the intro');
         }
         // The engine did not play or pause anything here, so the latest report
         // tells whether the music is on.
         const paused = this.observed?.uri === entry.track.uri ? this.observed.isPaused : wasPaused;
-        this.setCountdown(whole ? this.estimatePosition() : this.config.introSkipTime, entry.track.duration_ms, !paused);
+        if (whole) {
+            this.setCountdown(this.estimatePosition(), entry.track.duration_ms, !paused);
+        } else {
+            this.setPart(!paused);
+        }
         this.phase = paused ? 'paused' : 'playing';
         this.publish();
         if (!paused) {
@@ -2531,6 +2535,27 @@ export class PlaybackEngine {
         this.countdown = running
             ? { endsAt: this.clock.now() + total, remaining: null, total, capped }
             : { endsAt: null, remaining: total, total, capped };
+    }
+
+    /** Sets the countdown for the current track, from its intro. */
+    private setPart(running: boolean): void {
+        const duration = this.current?.track.duration_ms;
+        this.setCountdown(this.intro(), duration, running);
+        // A track shorter than its outro is heard too. In a list that goes
+        // round, a part of nothing would start tracks as fast as Spotify can.
+        const least = Math.min(SHORTEST_PART_MS, this.config.autoSkipTime);
+        if (this.countdown.capped && (this.countdown.total ?? 0) < least) {
+            this.countdown = running
+                ? { endsAt: this.clock.now() + least, remaining: null, total: least, capped: true }
+                : { endsAt: null, remaining: least, total: least, capped: true };
+        }
+    }
+
+    /** Where the current track is cued to: past its intro, unless hardly anything would be left before its outro. */
+    private intro(): number {
+        const { introSkipTime } = this.config;
+        const duration = this.current?.track.duration_ms;
+        return duration && duration > 0 && duration - this.outro() - introSkipTime < SHORTEST_PART_MS ? 0 : introSkipTime;
     }
 
     private outro(): number {
