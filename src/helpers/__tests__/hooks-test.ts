@@ -75,47 +75,87 @@ describe('useTempoCounter', () => {
         expect(result.current.bpm).toBe(85.71);
     });
 
-    it('starts a new count after a pause of more than 3 seconds, keeping the old bpm until then', async () => {
+    it('starts over after a pause of more than 2 seconds, keeping the old bpm until the new count has one', async () => {
         const { result, tapAt } = await setup();
 
         await tapAt(0);
         await tapAt(500);
         expect(result.current.bpm).toBe(120);
+        expect(result.current.taps).toBe(2);
 
-        // More than 3 s after the previous tap: this tap only resets.
-        await tapAt(4000);
+        // 2001 ms after the previous tap: the first tap of a new count.
+        await tapAt(2501);
         expect(result.current.bpm).toBe(120);
+        expect(result.current.taps).toBe(1);
 
-        // The next tap is the first of the new count...
-        await tapAt(5000);
-        expect(result.current.bpm).toBe(120);
-
-        // ...and the one after it gives the new tempo: 1 interval of 1000 ms.
-        await tapAt(6000);
+        // The next one gives the new tempo: 1 interval of 1000 ms.
+        await tapAt(3501);
         expect(result.current.bpm).toBe(60);
+        expect(result.current.taps).toBe(2);
     });
 
-    it('does not reset when exactly 3 seconds have passed', async () => {
+    it('starts over when the pause comes right after the first tap', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+        await tapAt(5000);
+        expect(result.current.bpm).toBe(0);
+
+        await tapAt(5500);
+        expect(result.current.bpm).toBe(120);
+    });
+
+    it('goes on counting when exactly 2 seconds have passed', async () => {
         const { result, tapAt } = await setup();
 
         await tapAt(0);
         await tapAt(1000);
-        await tapAt(4000);
+        await tapAt(3000);
 
-        // 2 intervals in 4000 ms
-        expect(result.current.bpm).toBe(30);
+        // 2 intervals in 3000 ms
+        expect(result.current.bpm).toBe(40);
     });
 
-    // Current behaviour, pinned so a change to it is deliberate: the 3 second
-    // reset is measured from the previous tap, and the first tap is not
-    // recorded as one. A slow second tap therefore counts instead of resetting.
-    it('counts a second tap that comes more than 3 seconds after the first', async () => {
+    it('counts taps that come before React has rendered', async () => {
+        const { result } = await setup();
+
+        await act(async () => {
+            const { tap } = result.current;
+            tap();
+            jest.setSystemTime(START + 500);
+            tap();
+            jest.setSystemTime(START + 1000);
+            tap();
+        });
+
+        expect(result.current.taps).toBe(3);
+        expect(result.current.bpm).toBe(120);
+    });
+
+    it('ignores a second tap in the same millisecond', async () => {
         const { result, tapAt } = await setup();
 
         await tapAt(0);
-        await tapAt(5000);
+        await tapAt(0);
 
-        expect(result.current.bpm).toBe(12);
+        expect(result.current.bpm).toBe(0);
+        expect(result.current.taps).toBe(1);
+    });
+
+    it('starts a new count after the bpm was set by hand', async () => {
+        const { result, tapAt } = await setup();
+
+        await tapAt(0);
+        await tapAt(500);
+        await act(async () => {
+            result.current.setBpm(60);
+        });
+        expect(result.current.taps).toBe(0);
+
+        await tapAt(1000);
+        expect(result.current.bpm).toBe(60);
+        await tapAt(1400);
+        expect(result.current.bpm).toBe(150);
     });
 
     it('lets the caller set the bpm', async () => {

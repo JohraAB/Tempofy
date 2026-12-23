@@ -1,50 +1,33 @@
-import React from "react";
-import { ListItem, Avatar, Icon } from '@rneui/themed'
+import React from 'react';
+import { Playlist, coverUrlOf, describeTrackCount } from '../helpers/playlists';
+import { Artwork, IconButton, ListRow } from './ui';
 
-export const PlaylistListItem: React.FC<{
-    onPress?: (item: SpotifyApi.PlaylistObjectSimplified) => void,
-    onLongPress?: (item: SpotifyApi.PlaylistObjectSimplified) => void,
-    onTogglePin?: (item: SpotifyApi.PlaylistObjectSimplified) => void,
-    isPinned?: boolean,
-    item: SpotifyApi.PlaylistObjectSimplified
-}> = ({
-    item,
-    onPress,
-    onLongPress,
-    onTogglePin,
-    isPinned = false,
-  }) => {
-    const {
-        name,
-        images
-    } = item;
-    const previewImage = images && images.length > 0 ? images[images.length-1] : null;
+const COVER_SIZE = 48;
+
+export interface PlaylistListItemProps {
+    item: Playlist;
+    pinned: boolean;
+    onPress: (item: Playlist) => void;
+    onTogglePin: (item: Playlist) => void;
+}
+
+export const PlaylistListItem = ({ item, pinned, onPress, onTogglePin }: PlaylistListItemProps) => {
+    const name = item.name || 'Untitled playlist';
     return (
-        <ListItem
-            onPress={() => onPress && onPress(item)}
-            onLongPress={() => onLongPress && onLongPress(item)}
-            bottomDivider
-        >
-            {previewImage &&
-                <Avatar
-                    source={{ uri: previewImage.url }}
+        <ListRow
+            title={name}
+            subtitle={describeTrackCount(item)}
+            leading={<Artwork title={name} uri={coverUrlOf(item, COVER_SIZE)} size={COVER_SIZE} />}
+            onPress={() => onPress(item)}
+            trailing={
+                <IconButton
+                    icon={pinned ? 'pin' : 'pin-outline'}
+                    iconSize={22}
+                    color={pinned ? 'link' : 'textMuted'}
+                    label={`${pinned ? 'Unpin' : 'Pin'} ${name}`}
+                    onPress={() => onTogglePin(item)}
                 />
             }
-            <ListItem.Content>
-                <ListItem.Title>{name}</ListItem.Title>
-                <ListItem.Subtitle numberOfLines={1}>
-                    {item.owner?.display_name ? `${item.owner.display_name} · ` : ''}
-                    {item.tracks?.total ?? 0} tracks
-                    {item.collaborative ? ' · Collaborative' : ''}
-                </ListItem.Subtitle>
-            </ListItem.Content>
-            {onTogglePin && <Icon
-                name={isPinned ? 'star' : 'star-outline'}
-                type="material"
-                color={isPinned ? '#f5c542' : undefined}
-                onPress={() => onTogglePin(item)}
-            />}
-            <ListItem.Chevron />
-        </ListItem>
-    )
-  }
+        />
+    );
+};

@@ -1,4 +1,5 @@
-import { StyleSheet, SafeAreaView } from "react-native";
+import { Platform, StyleSheet } from "react-native";
+import { Edge, SafeAreaProvider, SafeAreaView, initialWindowMetrics } from "react-native-safe-area-context";
 import { AppContextProvider} from './src/context/SpotifyContext';
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -14,6 +15,7 @@ import { TempoContextProvider } from './src/context/TempoContext';
 import { NowPlayingContextProvider } from './src/context/NowPlayingContext';
 import { Icon, ThemeProvider } from '@rneui/themed';
 import { theme } from './src/helpers/theme';
+import { useAppFonts } from './src/theme/fonts';
 import { useKeepAwake } from 'expo-keep-awake';
 import { SettingScreen } from "./src/screens/Settings";
 import * as Sentry from '@sentry/react-native';
@@ -42,20 +44,38 @@ const NavigationTheme = {
     },
 };
 
+// On Android the navigator's own bar already makes room for the status bar and
+// for what is at the sides, so only the bottom is cleared here; the screens
+// that draw their own header clear the rest.
+const SAFE_EDGES: readonly Edge[] = Platform.OS === 'android'
+    ? ['bottom']
+    : ['top', 'right', 'bottom', 'left'];
+
 function App() {
     useKeepAwake();
-    
+    const fontsReady = useAppFonts();
+
+    if (!fontsReady) {
+        return null;
+    }
+
+    // The safe area is cleared here for the screens and for the bar under them. The inner provider measures again inside it, so a screen
+    // that asks for the safe area does not add the same space twice.
     return (
-        <SafeAreaView style={styles.container}>
-            <Providers>
-                <NavigationContainer theme={NavigationTheme}>
-                    <NavigationRoutes />
-                </NavigationContainer>
-                <NowPlayingBar />
-                <AuthenticateScreen />
-                <PremiumRequiredScreen />
-            </Providers>
-        </SafeAreaView>
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+            <SafeAreaView edges={SAFE_EDGES} style={styles.container}>
+                <SafeAreaProvider>
+                    <Providers>
+                        <NavigationContainer theme={NavigationTheme}>
+                            <NavigationRoutes />
+                        </NavigationContainer>
+                        <NowPlayingBar />
+                        <AuthenticateScreen />
+                        <PremiumRequiredScreen />
+                    </Providers>
+                </SafeAreaProvider>
+            </SafeAreaView>
+        </SafeAreaProvider>
     )
 }
 
