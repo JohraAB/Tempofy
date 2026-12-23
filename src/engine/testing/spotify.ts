@@ -28,6 +28,8 @@ export interface SpotifyOptions {
     reportDelay?: number;
     /** Spotify goes on to the next track this long before the end. */
     crossfade?: number;
+    /** Every call without a connection waits for it, for this long at most. Otherwise asking for the state and queueing fail at once. */
+    waits?: number;
 }
 
 /** Everything that is waiting for a promise gets its turn. */
@@ -59,9 +61,10 @@ export class PlayingSpotify {
     private isLocked = false;
     private isConnected = true;
     private lastReport = 0;
+    private waiting: (() => void)[] = [];
 
     constructor(options: SpotifyOptions = {}) {
-        this.options = { seed: 1, reportDelay: 150, crossfade: 0, ...options };
+        this.options = { seed: 1, reportDelay: 150, crossfade: 0, waits: 0, ...options };
         this.random = numbers(this.options.seed);
     }
 
@@ -138,6 +141,7 @@ export class PlayingSpotify {
         engine.sync();
         this.after(connectedAfter, () => {
             this.isConnected = true;
+            this.waiting.splice(0).forEach(goOn => goOn());
             this.report();
         }, false);
         await this.run(connectedAfter + 1000);
@@ -192,7 +196,13 @@ export class PlayingSpotify {
 
     private note(): void {
         if (!this.isPaused && this.at() > this.position) {
-            this.heard.push({ id: this.on, from: this.position / 1000, to: this.at() / 1000 });
+            const last = this.heard[this.heard.length - 1];
+            const [from, to] = [this.position / 1000, this.at() / 1000];
+            if (last?.id === this.on && last.to === from) {
+                last.to = to;
+            } else {
+                this.heard.push({ id: this.on, from, to });
+            }
         }
         this.position = this.at();
         this.since = this.now;
@@ -234,8 +244,18 @@ export class PlayingSpotify {
     }
 
     private call<T>(name: string, effect: () => T): Promise<T> {
-        this.calls.push(name);
         const [kind] = name.split(' ');
+        // Asking and queueing do not wake Spotify. The other calls do, and wait for it.
+        const isRefused = !this.options.waits && (kind === 'state' || kind === 'queue');
+        if (!this.isConnected && !isRefused) {
+            return new Promise<void>((resolve, reject) => {
+                this.waiting.push(resolve);
+                if (this.options.waits) {
+                    this.after(this.options.waits, () => reject(new Error('Not connected')), true);
+                }
+            }).then(() => this.call(name, effect));
+        }
+        this.calls.push(name);
         if (!this.isConnected) {
             return kind === 'state' ? Promise.resolve(undefined as T) : Promise.reject(new Error('Not connected'));
         }
