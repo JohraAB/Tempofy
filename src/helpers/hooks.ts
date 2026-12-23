@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type Delay = number | null;
 type TimerHandler = (...args: any[]) => void;
@@ -52,35 +52,46 @@ export function useDeferredPromise<DeferType>() {
   return { defer, deferRef: deferRef.current };
 }
 
-export const useTempoCounter = () => {
-    const [count, setCount] = useState(0) ;
-    const [timeFirst, setTimeFirst] = useState(0);
-    const [timePrevious, setTimePrevious] = useState(0);
-    const [bpm, setBpm] = useState(0);
+/** A pause between taps longer than this starts a new count. */
+export const TAP_PAUSE_MS = 2000;
 
-    const tap = () => {
-        const timeSeconds = new Date();
-        const time = timeSeconds.getTime();
-    
-        //if its been 3 seconds since last click reset the counter & previous time
-        if (timePrevious !== 0 && time - timePrevious > 3000) {
-            setCount(0);
-            setTimePrevious(time);
-            return false;
+/**
+ * The tempo of a series of taps: the average over every tap since the first.
+ * After a pause the next tap is the first of a new count, and the tempo stays
+ * what it was until the tap after that.
+ */
+export const useTempoCounter = () => {
+    const [bpm, setBpmValue] = useState(0);
+    // How many taps the current count has. For telling the user what to do.
+    const [taps, setTaps] = useState(0);
+    // The count itself. A ref, because two quick taps can come before React
+    // has rendered the first.
+    const countRef = useRef({ taps: 0, first: 0, last: 0 });
+
+    const tap = useCallback(() => {
+        const now = Date.now();
+        const count = countRef.current;
+        if (count.taps === 0 || now - count.last > TAP_PAUSE_MS) {
+            countRef.current = { taps: 1, first: now, last: now };
+            setTaps(1);
+            return;
         }
-        //if first click set the initial time and count 
-        if (count === 0) {
-            setTimeFirst(time);
-            setCount(a => a+1);
-        } else {
-            const bpmAvg = (60000 * count) / (time - timeFirst);
-            let newBpm = Math.round(bpmAvg * 100) / 100;
-            setBpm(newBpm);
-            setCount(a => a+1);
-            setTimePrevious(time);
+        const elapsed = now - count.first;
+        if (elapsed <= 0) {
+            // Two taps in the same millisecond, or the clock was set back.
+            return;
         }
-    };
-  
-    return {bpm, tap, setBpm}
-  }
-  
+        countRef.current = { taps: count.taps + 1, first: count.first, last: now };
+        setTaps(count.taps + 1);
+        setBpmValue(Math.round((60000 * count.taps / elapsed) * 100) / 100);
+    }, []);
+
+    /** Sets the tempo by hand. The next tap then starts a new count. */
+    const setBpm = useCallback((value: number) => {
+        countRef.current = { taps: 0, first: 0, last: 0 };
+        setTaps(0);
+        setBpmValue(value);
+    }, []);
+
+    return { bpm, taps, tap, setBpm };
+};

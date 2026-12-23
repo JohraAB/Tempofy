@@ -1,154 +1,244 @@
-import React, { useState, useEffect, useContext, useMemo } from "react";
-import { FlatList, Pressable, StyleSheet, TextInput, View } from "react-native";
-import { Text } from '@rneui/themed';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PlaylistListItem } from "../components/PlaylistListItem";
-import { AppContext} from '../context/SpotifyContext';
-import { LoadingScreen } from "../components/Loading";
-import { ErrorScreen } from "../components/Error";
-import { getUserPlaylists } from "../helpers/data";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { SectionList, StyleSheet, View } from 'react-native';
+import { PlaylistListItem } from '../components/PlaylistListItem';
+import {
+    AppText,
+    Button,
+    Icon,
+    IconButton,
+    IconName,
+    ScreenContainer,
+    ScreenHeader,
+    SearchField,
+    SectionHeading,
+    SkeletonRow,
+    SortChip,
+    useOwnHeader,
+} from '../components/ui';
+import { AppContext } from '../context/SpotifyContext';
+import { getUserPlaylists } from '../helpers/data';
+import { Playlist, PlaylistSort, buildPlaylistSections } from '../helpers/playlists';
+import { usePinnedPlaylists } from '../helpers/usePinnedPlaylists';
+import { statusOf } from '../spotify/webApi';
+import { colors, radii, spacing } from '../theme';
 
-type Filter = 'all' | 'mine' | 'collaborative';
-type Sort = 'recent' | 'name';
+const SORTS: { value: PlaylistSort; label: string }[] = [
+    { value: 'spotify', label: 'Spotify order' },
+    { value: 'name', label: 'A to Z' },
+    { value: 'tracks', label: 'Most tracks' },
+];
 
-const pinStorageKey = (userId?: string) => `@tempofy:pinned-playlists:${userId ?? 'anonymous'}`;
+const SKELETON_WIDTHS = [180, 140, 200, 120, 168, 150, 190, 130];
+
+type Load =
+    | { status: 'loading' }
+    | { status: 'failed'; message: string }
+    | { status: 'loaded'; items: Playlist[] };
+
+/** What to tell the user. A status means Spotify was reached, so the connection is not to blame. */
+const describeFailure = (err: unknown): string => {
+    const status = statusOf(err);
+    return status === undefined
+        ? "Check your internet connection and try again. You're still signed in to Spotify."
+        : `Spotify answered with an error (${status}). Wait a moment and try again. You're still signed in to Spotify.`;
+};
 
 export const PlaylistScreen = ({ navigation }: any) => {
-    const { isConnected, api, user } = useContext(AppContext);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | undefined>(undefined);
-    const [items, setItems] = useState<SpotifyApi.PlaylistObjectSimplified[]>([]);
-    const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+    const { isConnected, api, user, setUserPressedConnected } = useContext(AppContext);
+    const [load, setLoad] = useState<Load>({ status: 'loading' });
     const [query, setQuery] = useState('');
-    const [filter, setFilter] = useState<Filter>('all');
-    const [sort, setSort] = useState<Sort>('recent');
-    
-    const fetchItems = async () => {
-        setLoading(true);
-        setError(undefined);
-        try {
-            const result = await getUserPlaylists(api);
-            setItems(result);
-        } catch (err: any) {
-            setError(err.message);
-        }
-        setLoading(false);
-    };
+    const [sort, setSort] = useState<PlaylistSort>('spotify');
+    const { pinnedIds, togglePin } = usePinnedPlaylists(user.id);
+    useOwnHeader(navigation);
 
-    const handleItemClick = (item: SpotifyApi.PlaylistObjectSimplified) => {
-        navigation.navigate('Tracks', {parent: item});
-    }
+    // The answer to an older request is dropped: another one was made since,
+    // or the session it belongs to is over.
+    const requestRef = useRef(0);
+
+    const fetchItems = useCallback(async () => {
+        requestRef.current += 1;
+        const request = requestRef.current;
+        setLoad({ status: 'loading' });
+        let result: Load;
+        try {
+            result = { status: 'loaded', items: await getUserPlaylists(api) };
+        } catch (err) {
+            result = { status: 'failed', message: describeFailure(err) };
+        }
+        if (request === requestRef.current) {
+            setLoad(result);
+        }
+    }, [api]);
 
     useEffect(() => {
-        if (isConnected) {
-            fetchItems();
-        }
-    }, [isConnected]);
+        if (!isConnected) return;
+        fetchItems();
+        return () => {
+            requestRef.current += 1;
+        };
+    }, [isConnected, fetchItems]);
 
     // A session that started offline is signed in before Spotify can be
     // reached, and the first fetch fails. The profile arriving means requests
     // work again, so a failed fetch is tried again then.
+    const failed = load.status === 'failed';
     useEffect(() => {
-        if (user.id && error !== undefined) {
+        if (user.id && failed) {
             fetchItems();
         }
+        // Only when the profile arrives, not when a fetch fails after it.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [user.id]);
 
-    useEffect(() => {
-        AsyncStorage.getItem(pinStorageKey(user.id))
-            .then((saved) => setPinnedIds(saved ? JSON.parse(saved) : []))
-            .catch(() => setPinnedIds([]));
-    }, [user.id]);
+    const items = load.status === 'loaded' ? load.items : undefined;
+    const sections = useMemo(
+        () => buildPlaylistSections(items ?? [], { query, sort, pinnedIds }),
+        [items, query, sort, pinnedIds],
+    );
 
-    const togglePin = async (playlist: SpotifyApi.PlaylistObjectSimplified) => {
-        const nextPinnedIds = pinnedIds.includes(playlist.id)
-            ? pinnedIds.filter((id) => id !== playlist.id)
-            : [...pinnedIds, playlist.id];
-        setPinnedIds(nextPinnedIds);
-        try {
-            await AsyncStorage.setItem(pinStorageKey(user.id), JSON.stringify(nextPinnedIds));
-        } catch {
-            // Keep the change for this session even if local persistence is unavailable.
+    const openPlaylist = (item: Playlist) => navigation.navigate('Tracks', { parent: item });
+    const canSearch = isConnected && (load.status === 'loading' || (items !== undefined && items.length > 0));
+
+    const body = () => {
+        if (!isConnected) {
+            return (
+                <Message
+                    icon="playlist-music-outline"
+                    title="Connect Spotify to see your playlists"
+                    text="Tempofy plays the playlists you have in Spotify."
+                    action="Connect Spotify"
+                    onAction={() => setUserPressedConnected(true)}
+                />
+            );
         }
+        if (load.status === 'loading') {
+            return (
+                <View style={styles.skeleton}>
+                    <SectionHeading title="Loading your playlists from Spotify" />
+                    {SKELETON_WIDTHS.map((width, index) => (
+                        <SkeletonRow key={width} titleWidth={width} opacity={Math.max(0.2, 1 - index * 0.11)} />
+                    ))}
+                </View>
+            );
+        }
+        if (load.status === 'failed') {
+            return (
+                <Message
+                    icon="alert-outline"
+                    warning
+                    title="Couldn't load your playlists"
+                    text={load.message}
+                    action="Try again"
+                    onAction={fetchItems}
+                />
+            );
+        }
+        if (load.items.length === 0) {
+            return (
+                <Message
+                    icon="playlist-music-outline"
+                    title="No playlists yet"
+                    text="Make or follow a playlist in Spotify, then load the list again."
+                    action="Load again"
+                    onAction={fetchItems}
+                />
+            );
+        }
+        return (
+            <>
+                <View accessibilityRole="radiogroup" accessibilityLabel="Sort playlists" style={styles.sorts}>
+                    {SORTS.map(({ value, label }) => (
+                        <SortChip key={value} label={label} selected={sort === value} onPress={() => setSort(value)} />
+                    ))}
+                </View>
+                <SectionList
+                    sections={sections}
+                    keyExtractor={(item) => item.id}
+                    keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="on-drag"
+                    stickySectionHeadersEnabled={false}
+                    style={styles.list}
+                    contentContainerStyle={styles.listContent}
+                    renderSectionHeader={({ section }) => <SectionHeading title={section.title} />}
+                    renderItem={({ item }) => (
+                        <PlaylistListItem
+                            item={item}
+                            pinned={pinnedIds.includes(item.id)}
+                            onPress={openPlaylist}
+                            onTogglePin={() => togglePin(item.id)}
+                        />
+                    )}
+                    ListEmptyComponent={
+                        <View style={styles.noMatch}>
+                            <AppText color="textMuted" align="center" accessibilityLiveRegion="polite">
+                                No playlists match “{query.trim()}”.
+                            </AppText>
+                            <Button title="Clear search" variant="quiet" onPress={() => setQuery('')} />
+                        </View>
+                    }
+                />
+            </>
+        );
     };
 
-    const visibleItems = useMemo(() => {
-        const normalisedQuery = query.trim().toLocaleLowerCase();
-        return [...items]
-            .filter((item) => {
-                if (filter === 'mine' && item.owner?.id !== user.id) return false;
-                if (filter === 'collaborative' && !item.collaborative) return false;
-                return !normalisedQuery || [item.name, item.description, item.owner?.display_name]
-                    .filter(Boolean)
-                    .some((value) => value!.toLocaleLowerCase().includes(normalisedQuery));
-            })
-            .sort((a, b) => {
-                const pinDifference = Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id));
-                if (pinDifference) return pinDifference;
-                return sort === 'name' ? a.name.localeCompare(b.name) : 0;
-            });
-    }, [filter, items, pinnedIds, query, sort, user.id]);
-
-    if(loading) return <LoadingScreen />;
-    if(error) return <ErrorScreen message={error} />;
-
     return (
-        <FlatList
-            data={visibleItems}
-            keyExtractor={(item) => item.id}
-            keyboardShouldPersistTaps="handled"
-            ListHeaderComponent={
-                <View style={styles.header}>
-                    <Text h3>Your library</Text>
-                    <TextInput
-                        value={query}
-                        onChangeText={setQuery}
-                        placeholder="Search playlists"
-                        placeholderTextColor="#8e9098"
-                        style={styles.search}
-                        returnKeyType="search"
-                    />
-                    <View style={styles.row}>
-                        <FilterButton label="All" selected={filter === 'all'} onPress={() => setFilter('all')} />
-                        <FilterButton label="Yours" selected={filter === 'mine'} onPress={() => setFilter('mine')} />
-                        <FilterButton label="Collaborative" selected={filter === 'collaborative'} onPress={() => setFilter('collaborative')} />
-                    </View>
-                    <View style={styles.sortRow}>
-                        <Text style={styles.resultCount}>{visibleItems.length} playlists</Text>
-                        <Pressable onPress={() => setSort(sort === 'recent' ? 'name' : 'recent')}>
-                            <Text style={styles.sort}>Sort: {sort === 'name' ? 'Name' : 'Spotify order'}</Text>
-                        </Pressable>
-                    </View>
-                </View>
+        <ScreenContainer
+            scroll={false}
+            padded={false}
+            header={
+                <ScreenHeader
+                    title="Playlists"
+                    onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
+                    actions={<IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />}
+                />
             }
-            ListEmptyComponent={<Text style={styles.empty}>No playlists match this view.</Text>}
-            renderItem={({ item }) => <PlaylistListItem
-                onPress={handleItemClick}
-                onTogglePin={togglePin}
-                isPinned={pinnedIds.includes(item.id)}
-                item={item}
-            />}
-        />
-    )
+        >
+            {canSearch && (
+                <SearchField value={query} onChangeText={setQuery} placeholder="Search playlists" style={styles.search} />
+            )}
+            {body()}
+        </ScreenContainer>
+    );
+};
+
+interface MessageProps {
+    icon: IconName;
+    warning?: boolean;
+    title: string;
+    text: string;
+    action: string;
+    onAction: () => void;
 }
 
-const FilterButton = ({ label, selected, onPress }: { label: string, selected: boolean, onPress: () => void }) => (
-    <Pressable onPress={onPress} style={[styles.filterButton, selected && styles.filterButtonSelected]}>
-        <Text style={[styles.filterText, selected && styles.filterTextSelected]}>{label}</Text>
-    </Pressable>
+/** One message in the middle of the screen, with one thing to do about it. */
+const Message = ({ icon, warning = false, title, text, action, onAction }: MessageProps) => (
+    <ScreenContainer edges={[]} contentStyle={styles.message}>
+        <View style={styles.messageIcon}>
+            <Icon name={icon} size={28} color={warning ? 'warning' : 'link'} />
+        </View>
+        <AppText variant="trackTitle" heading align="center" style={styles.messageTitle}>{title}</AppText>
+        <AppText variant="line" color="textMuted" align="center" style={styles.messageText}>{text}</AppText>
+        <Button title={action} size="medium" onPress={onAction} style={styles.messageAction} />
+    </ScreenContainer>
 );
 
 const styles = StyleSheet.create({
-    header: { padding: 16, gap: 12 },
-    search: { backgroundColor: '#2a2b33', borderRadius: 8, color: '#fff', fontSize: 16, paddingHorizontal: 12, paddingVertical: 10 },
-    row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    filterButton: { borderColor: '#666a78', borderRadius: 16, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6 },
-    filterButtonSelected: { backgroundColor: '#4f6cdd', borderColor: '#4f6cdd' },
-    filterText: { fontSize: 13 },
-    filterTextSelected: { fontWeight: '700' },
-    sortRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-    resultCount: { color: '#a7a9b2', fontSize: 13 },
-    sort: { color: '#b9c5ff', fontSize: 13 },
-    empty: { color: '#a7a9b2', padding: 24, textAlign: 'center' },
+    search: { marginHorizontal: spacing.lg, marginTop: spacing.sm },
+    sorts: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
+    list: { flex: 1 },
+    listContent: { paddingBottom: spacing.sm, paddingTop: spacing.xs },
+    skeleton: { flex: 1, marginTop: spacing.md, overflow: 'hidden' },
+    noMatch: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl },
+    message: { alignItems: 'center', justifyContent: 'center', paddingBottom: 80, paddingHorizontal: spacing.xxl },
+    messageIcon: {
+        alignItems: 'center',
+        backgroundColor: colors.raised,
+        borderRadius: radii.card,
+        height: 56,
+        justifyContent: 'center',
+        width: 56,
+    },
+    messageTitle: { marginTop: 20 },
+    messageText: { lineHeight: 22, marginTop: spacing.sm },
+    messageAction: { marginTop: spacing.xl },
 });

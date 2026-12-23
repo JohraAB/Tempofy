@@ -1,0 +1,58 @@
+import React from 'react';
+import { ScrollView, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Edge, SafeAreaView } from 'react-native-safe-area-context';
+import { MAX_CONTENT_WIDTH, colors, spacing } from '../../theme';
+
+export interface ScreenContainerProps {
+    children: React.ReactNode;
+    /** Stays at the top while the content scrolls, such as a ScreenHeader. */
+    header?: React.ReactNode;
+    /**
+     * Lets the content scroll when it does not fit, which it may not with
+     * large text or in landscape. False for a screen that is a list.
+     */
+    scroll?: boolean;
+    /** Space at the sides, and a widest width. False for a list, whose rows go edge to edge. */
+    padded?: boolean;
+    edges?: readonly Edge[];
+    contentStyle?: StyleProp<ViewStyle>;
+}
+
+const ALL_EDGES: readonly Edge[] = ['top', 'right', 'bottom', 'left'];
+
+/** The ground of a screen, kept clear of the notch and the home indicator. */
+export const ScreenContainer = ({
+    children,
+    header,
+    scroll = true,
+    padded = true,
+    edges = ALL_EDGES,
+    contentStyle,
+}: ScreenContainerProps) => {
+    const content = [styles.content, padded && styles.padded, contentStyle];
+    return (
+        <SafeAreaView edges={edges} style={styles.screen}>
+            {header}
+            {scroll ? (
+                <ScrollView contentContainerStyle={content} keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}>
+                    {children}
+                </ScrollView>
+            ) : (
+                <View style={[styles.fill, content]}>{children}</View>
+            )}
+        </SafeAreaView>
+    );
+};
+
+const styles = StyleSheet.create({
+    screen: { backgroundColor: colors.ground, flex: 1 },
+    fill: { flex: 1 },
+    content: { flexGrow: 1 },
+    padded: {
+        alignSelf: 'center',
+        maxWidth: MAX_CONTENT_WIDTH,
+        paddingBottom: spacing.lg,
+        paddingHorizontal: spacing.xl,
+        width: '100%',
+    },
+});

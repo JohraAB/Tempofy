@@ -1,0 +1,89 @@
+import React from 'react';
+import { Pressable, StyleProp, StyleSheet, View, ViewStyle, useWindowDimensions } from 'react-native';
+import { colors, spacing } from '../../theme';
+import { AppText } from './AppText';
+import { Icon } from './Icon';
+
+export interface ListRowProps {
+    title: string;
+    subtitle?: string;
+    /** In front of the text, such as an Artwork. */
+    leading?: React.ReactNode;
+    /** After the text and outside the row's own press area, such as an IconButton. */
+    trailing?: React.ReactNode;
+    /** The row is not pressable without it. */
+    onPress?: () => void;
+    onLongPress?: () => void;
+    /** Marks the track that is playing: an icon, the colour, and in words. */
+    playing?: boolean;
+    /** Default: the title and the subtitle. */
+    accessibilityLabel?: string;
+    accessibilityHint?: string;
+    style?: StyleProp<ViewStyle>;
+}
+
+/** A row in a list, 60 px high and higher when the text is large. */
+export const ListRow = ({
+    title,
+    subtitle,
+    leading,
+    trailing,
+    onPress,
+    onLongPress,
+    playing = false,
+    accessibilityLabel,
+    accessibilityHint,
+    style,
+}: ListRowProps) => {
+    // Large text gets a second line instead of losing most of the name.
+    const lines = useWindowDimensions().fontScale > 1.3 ? 2 : 1;
+    const spoken = accessibilityLabel ?? [playing && 'Playing', title, subtitle].filter(Boolean).join(', ');
+    const pressable = onPress !== undefined || onLongPress !== undefined;
+    return (
+        <View style={[styles.row, trailing ? styles.withTrailing : styles.withoutTrailing, style]}>
+            <Pressable
+                onPress={onPress}
+                onLongPress={onLongPress}
+                disabled={!pressable}
+                accessible
+                accessibilityRole={pressable ? 'button' : undefined}
+                accessibilityLabel={spoken}
+                accessibilityHint={accessibilityHint}
+                accessibilityState={playing ? { selected: true } : undefined}
+                style={({ pressed }) => [styles.main, pressed && styles.pressed]}
+            >
+                {leading}
+                <View style={styles.text}>
+                    <View style={styles.titleLine}>
+                        {playing && <Icon name="equalizer" size={16} color="link" />}
+                        <AppText variant="rowTitle" color={playing ? 'link' : 'text'} numberOfLines={lines} style={styles.title}>
+                            {title}
+                        </AppText>
+                    </View>
+                    {subtitle !== undefined && subtitle !== '' && (
+                        <AppText variant="secondary" color="textMuted" numberOfLines={lines}>{subtitle}</AppText>
+                    )}
+                </View>
+            </Pressable>
+            {trailing}
+        </View>
+    );
+};
+
+const styles = StyleSheet.create({
+    row: { alignItems: 'center', flexDirection: 'row', minHeight: 60, paddingLeft: spacing.lg },
+    withTrailing: { paddingRight: spacing.xs },
+    withoutTrailing: { paddingRight: spacing.lg },
+    main: {
+        alignItems: 'center',
+        flex: 1,
+        flexDirection: 'row',
+        gap: spacing.md,
+        minHeight: 60,
+        paddingVertical: 6,
+    },
+    pressed: { backgroundColor: colors.raised },
+    text: { flex: 1, minWidth: 0 },
+    titleLine: { alignItems: 'center', flexDirection: 'row', gap: 6 },
+    title: { flexShrink: 1 },
+});

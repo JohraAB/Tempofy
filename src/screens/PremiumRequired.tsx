@@ -1,12 +1,11 @@
-import React, { useContext, useEffect } from 'react';
-import Constants from 'expo-constants';
-import * as Updates from 'expo-updates';
+import React, { useContext, useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import * as Linking from 'expo-linking';
-import { AppContext } from '../context/SpotifyContext';
-import { StyleSheet, Modal, Image, View } from "react-native";
-import { Button, Text } from '@rneui/themed';
-import { Background } from '../components/Background';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
+import { AppContext } from '../context/SpotifyContext';
+import { BpmCounter } from '../components/BpmCounter';
+import { AppText, Artwork, Button, FullScreenModal, Icon, ScreenContainer } from '../components/ui';
+import { colors, radii, spacing } from '../theme';
 
 // Shown when the user authenticated successfully but their Spotify account is
 // not Premium. Spotify's App Remote only allows on-demand playback for Premium
@@ -14,6 +13,7 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 // silent no-op. This blocks that dead-end with an explanation and a way out.
 export const PremiumRequiredScreen = () => {
     const { isConnected, isPremium, user, disconnect } = useContext(AppContext);
+    const [counting, setCounting] = useState(false);
 
     const visible = isConnected && isPremium === false;
 
@@ -23,75 +23,78 @@ export const PremiumRequiredScreen = () => {
         }
     }, [visible, user?.product]);
 
+    // Spotify calls the free plan "free" or "open". Anything else is not
+    // called free here, because it may not be.
+    const free = user.product === 'free' || user.product === 'open';
+    const name = user.display_name || 'Your Spotify account';
+
+    const useAnotherAccount = () => {
+        setCounting(false);
+        disconnect();
+    };
+
     return (
-        <Modal
-            animationType="slide"
-            presentationStyle="overFullScreen"
-            supportedOrientations={["portrait", "landscape"]}
-            visible={visible}
-        >
-            <Background style={styles.container}>
-                <View style={styles.top}>
-                    <Image
-                        style={styles.logo}
-                        source={require('../../assets/transparent-icon.png')}
-                    />
-                </View>
-                <View style={styles.center}>
-                    <Text h1>Spotify Premium required</Text>
-                    <Text style={styles.body}>
-                        Tempofy plays music through Spotify, and Spotify only lets apps
-                        control playback for Premium accounts. Your account isn't Premium,
-                        so tracks won't start from here.
-                    </Text>
+        <FullScreenModal visible={visible} onRequestClose={() => setCounting(false)}>
+            {counting ? (
+                <BpmCounter onBack={() => setCounting(false)} />
+            ) : (
+                <ScreenContainer contentStyle={styles.content}>
+                    <View style={styles.icon}>
+                        <Icon name="lock-outline" size={28} color="link" />
+                    </View>
+                    <AppText variant="message" heading style={styles.title}>Spotify Premium is needed</AppText>
+                    <AppText color="textMuted" style={styles.text}>
+                        Spotify only lets apps like Tempofy control playback on Premium accounts.{' '}
+                        {free ? 'The account you connected is on the free plan.' : 'The account you connected is not on Premium.'}
+                    </AppText>
+
+                    <View style={styles.account}>
+                        <Artwork title={name} size={44} radius={radii.full} />
+                        <View style={styles.accountText}>
+                            <AppText variant="rowTitle">{name}</AppText>
+                            <AppText variant="secondary" color="textMuted">{free ? 'Spotify Free' : 'Not Premium'}</AppText>
+                        </View>
+                    </View>
+
+                    <View style={styles.spacer} />
+
                     <Button
-                        onPress={() => Linking.openURL('https://www.spotify.com/premium/')}
-                        title="Get Spotify Premium"
-                        icon={{
-                            name: 'spotify',
-                            type: 'font-awesome'
-                        }}
-                        iconRight
+                        title="See Premium plans"
+                        accessibilityHint="Opens Spotify's website"
+                        onPress={() => { Linking.openURL('https://www.spotify.com/premium/').catch(() => {}); }}
                     />
-                    <Button
-                        type="clear"
-                        onPress={() => disconnect()}
-                        title="Use a different account"
-                    />
-                </View>
-                <View style={styles.bottom}>
-                    <Text>{Constants.expoConfig?.version} - {Constants.nativeAppVersion} ({Updates.channel})</Text>
-                    <Text>{Updates.updateId}</Text>
-                </View>
-            </Background>
-        </Modal>
+                    <Button title="Use another account" variant="secondary" onPress={useAnotherAccount} style={styles.second} />
+                    <Button title="BPM counter only, no music" variant="quiet" onPress={() => setCounting(true)} style={styles.third} />
+                </ScreenContainer>
+            )}
+        </FullScreenModal>
     );
-}
+};
 
 const styles = StyleSheet.create({
-    container: {
-        justifyContent: 'space-evenly',
+    content: { paddingTop: spacing.xxl },
+    icon: {
         alignItems: 'center',
+        backgroundColor: colors.raised,
+        borderRadius: radii.card,
+        height: 56,
+        justifyContent: 'center',
+        width: 56,
     },
-    top: {
-        flex: 2,
-        justifyContent: 'space-evenly',
-    },
-    logo: {
-        width: 150,
-        height: 150,
-    },
-    center: {
-        flex: 2,
+    title: { marginTop: spacing.xl },
+    text: { marginTop: spacing.md },
+    account: {
         alignItems: 'center',
-        justifyContent: 'space-evenly',
-        paddingHorizontal: 24,
+        backgroundColor: colors.raised,
+        borderRadius: radii.card,
+        flexDirection: 'row',
+        gap: spacing.md,
+        marginTop: spacing.xl,
+        paddingHorizontal: spacing.lg,
+        paddingVertical: 14,
     },
-    body: {
-        textAlign: 'center',
-    },
-    bottom: {
-        flex: 0,
-        alignItems: 'center',
-    }
+    accountText: { flex: 1 },
+    spacer: { flexGrow: 1, minHeight: spacing.xl },
+    second: { marginTop: spacing.md },
+    third: { marginTop: spacing.xs },
 });

@@ -984,6 +984,16 @@
     "@eslint/core" "^0.17.0"
     levn "^0.4.1"
 
+"@expo-google-fonts/inter@^0.4.3":
+  version "0.4.3"
+  resolved "https://registry.yarnpkg.com/@expo-google-fonts/inter/-/inter-0.4.3.tgz#38939b32cc907b72952a937149a702a18c076668"
+  integrity sha512-wXmsU0xo/mE4B6MblYXLa0QAXbSnkHXqqaX31sXVbI2ZH9A+dMX7zukR+a0UeU3s46GdUt9ehZtsqKsJoDoptw==
+
+"@expo-google-fonts/space-grotesk@^0.4.1":
+  version "0.4.1"
+  resolved "https://registry.yarnpkg.com/@expo-google-fonts/space-grotesk/-/space-grotesk-0.4.1.tgz#cb1f58e17e9bc91d2b87270d37cb26cd6b6773ac"
+  integrity sha512-ZVQYw4Ok/pgcSJiufP8oRZE3AVxS9xtmKEUfsurbHkHNdMc/GA1gDXP9G4Cr7KL4KqSc0haexR2TuMigotCn4Q==
+
 "@expo/cli@^57.0.35":
   version "57.0.35"
   resolved "https://registry.yarnpkg.com/@expo/cli/-/cli-57.0.35.tgz#f8e1c7b0381badcd15e68498443628cd2fcbf85b"
