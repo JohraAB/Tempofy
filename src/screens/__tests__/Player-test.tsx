@@ -244,6 +244,13 @@ describe('the player', () => {
         expect(screen.getByText('From the next round')).toBeTruthy();
     });
 
+    it('gives every track the same room, however long its names are', async () => {
+        await player();
+        await play();
+        expect(screen.getByText('Track a').props.numberOfLines).toBe(1);
+        expect(screen.getAllByText(a.artists[0].name)[0].props.numberOfLines).toBe(1);
+    });
+
     it('takes Next at once in a rest after which the same track goes on', async () => {
         const { advance, settle } = await player({ settings: { afterRest: 'sameTrack' } });
         await play();
@@ -695,6 +702,27 @@ describe('the mini-player', () => {
         await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Try again'));
         await advance(0);
         expect(screen.queryByText("Couldn't play Track a")).toBeNull();
+    });
+
+    it.each([
+        ['Playlist', 1, 1],
+        ['Settings', 1.6, 1],
+        // That screen has a banner with it.
+        ['Tracks', 1, 0],
+    ])('offers to reconnect when Spotify is lost (%s, text %s)', async (route, fontScale, times) => {
+        mockRoute = route;
+        const { player: spotify, advance, setApp } = await bar({ fontScale });
+        spotify.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+        await play();
+        await setApp({ remoteConnected: false });
+        expect(screen.getByText(/^Stopped, no connection/)).toBeTruthy();
+        expect(screen.queryAllByRole('button', { name: 'Reconnect' })).toHaveLength(times);
+        if (times === 0) return;
+        spotify.succeed('playUri');
+        await press('Reconnect');
+        await advance(0);
+        expect(now.phase).toBe('playing');
+        expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
     });
 
     it('says that it is trying again', async () => {

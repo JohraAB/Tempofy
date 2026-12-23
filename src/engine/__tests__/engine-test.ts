@@ -3058,6 +3058,25 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
         expect(player.state.isPaused).toBe(true);
     });
 
+    it('follows the music when it could not be paused after the last track', async () => {
+        const { engine, flush, player, report, settleCue, snapshot } = setup({ config: { timerMode: 'rest', afterRest } });
+        player.state.duration = 100000;
+        engine.selectTrack(short[0], sourceOf(short), [short[1]]);
+        await flush();
+        engine.next();
+        await settleCue();
+        report();
+        jest.setSystemTime(Date.now() + 130000);
+        player.fail('pause', new Error('No'));
+        Object.assign(player.state, { uri: short[0].uri, position: 45000 });
+        engine.sync();
+        report();
+        report();
+        await settleCue();
+        // It plays, so it must not say that it is paused.
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[0] });
+    });
+
     it('takes over our own next track, that Spotify plays already', async () => {
         const { player, snapshot } = await back(1, short[2].uri, true);
         expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[2] });
@@ -3582,6 +3601,38 @@ describe('what the screens show', () => {
         await skipping.advance(30000);
         await skipping.settleCue();
         expect(skipping.snapshot().rest).toMatchObject({ startsTrack: true, trackAfter: b });
+    });
+
+    it('says that the list is shuffled after a pick from it, as long as it is in that order', async () => {
+        const { engine, flush, snapshot } = setup();
+        engine.playShuffled(all, null);
+        await flush();
+        const listed = [...snapshot().selection.listed];
+        engine.selectTrack(listed[2], all, listed.slice(3), null, listed);
+        await flush();
+        expect(snapshot().selection.shuffled).toBe(true);
+        // Again, and with one that is new in the playlist.
+        const more = [...listed, track('new')];
+        engine.selectTrack(more[1], sourceOf(more), more.slice(2), null, more);
+        expect(snapshot().selection.shuffled).toBe(true);
+        // In another order.
+        const turned = [...listed].reverse();
+        engine.selectTrack(turned[0], all, turned.slice(1), null, turned);
+        expect(snapshot().selection.shuffled).toBe(false);
+        // From another playlist.
+        engine.playShuffled(all, null);
+        engine.selectTrack(listed[0], sourceOf(listed, 'playlist-2'), listed.slice(1), null, listed);
+        expect(snapshot().selection.shuffled).toBe(false);
+    });
+
+    it('a pick from a shuffled list does not shuffle the steps of a tempo pattern', async () => {
+        const { engine, flush, snapshot } = setup();
+        engine.playShuffled(all, null);
+        await flush();
+        const { listed } = snapshot().selection;
+        engine.selectTrack(listed[0], all, listed.slice(1), null, listed);
+        engine.configure({ ...baseConfig, tempoMode: 'pattern' });
+        expect(snapshot().selection.shuffled).toBe(false);
     });
 
     it('names the playlist, and says whether its queue is shuffled', async () => {

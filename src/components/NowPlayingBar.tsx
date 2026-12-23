@@ -12,7 +12,7 @@ import { PauseProgressBar } from './PauseProgressBar';
 import { PlayPauseButton } from './player/PlayPauseButton';
 import { useNowPlayingView } from './player/useNowPlayingView';
 import { useRetry } from './player/useRetry';
-import { AppText, Artwork, IconButton, Reserved, Toast } from './ui';
+import { AppText, Artwork, Button, IconButton, Reserved, Toast, useLargeText } from './ui';
 
 /** The mini-player, under every screen but the player itself. */
 export const NowPlayingBar = () => {
@@ -25,6 +25,7 @@ export const NowPlayingBar = () => {
     const route = useCurrentRoute();
     // Android, on its side: App only clears the bottom there.
     const { left, right } = useSafeAreaInsets();
+    const largeText = useLargeText();
 
     if (!isConnected || view.status === 'none' || route === 'Player') {
         return null;
@@ -33,6 +34,10 @@ export const NowPlayingBar = () => {
     const { status, title, artist } = view;
     const resting = status === 'resting';
     const disconnected = status === 'disconnected';
+    // The track list has a banner with it.
+    const reconnect = disconnected && route !== 'Tracks'
+        ? <Button title="Reconnect" size="compact" onPress={retry} loading={retrying} style={largeText && styles.reconnectUnder} />
+        : null;
 
     const openPlayer = () => {
         if (navigationRef.isReady()) navigationRef.navigate('Player');
@@ -97,6 +102,7 @@ export const NowPlayingBar = () => {
                             <AppText variant="secondary" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={1.5}>{secondLine}</AppText>
                         </View>
                     </Pressable>
+                    {!largeText && reconnect}
                     {!disconnected && (
                         <>
                             {resting
@@ -109,6 +115,7 @@ export const NowPlayingBar = () => {
                         </>
                     )}
                 </View>
+                {largeText && reconnect}
             </View>
         </View>
     );
@@ -124,4 +131,6 @@ const styles = StyleSheet.create({
     text: { flex: 1, minWidth: 0 },
     dimmed: { opacity: 0.45 },
     pressed: { opacity: 0.7 },
+    // Beside it, large text would leave no room for what happened.
+    reconnectUnder: { marginBottom: 10, marginHorizontal: 10 },
 });

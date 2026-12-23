@@ -16,6 +16,7 @@ import {
     SectionHeading,
     SkeletonRow,
     useFits,
+    useLargeText,
 } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
@@ -28,7 +29,7 @@ import { TrackObject } from '../helpers/types';
 import { useCurrentRoute } from '../navigation';
 import { usePlaylistTracks } from '../helpers/usePlaylistTracks';
 import { useTempoStepper } from '../helpers/useTempoStepper';
-import { colors, spacing } from '../theme';
+import { MIN_TOUCH_SIZE, colors, spacing } from '../theme';
 
 const SKELETON_WIDTHS = [160, 120, 180, 140, 170, 130, 150, 110];
 
@@ -38,8 +39,8 @@ interface Row {
     step: number | null;
 }
 
-/** The list's first item: how many tracks there are, and Play and Shuffle. It stays in view while the rest scrolls. */
-const ACTIONS = 'actions';
+/** The list's first item: how many tracks there are, and "Any tempo". It stays in view while the rest scrolls. */
+const COUNT = 'count';
 
 /** The most rows to draw before the list is shown. Past these the way to the playing track takes a few steps. */
 const MOST_AT_ONCE = 100;
@@ -74,8 +75,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
     });
     const { shown: tempo, pending, cancel, choose, flush } = stepper;
 
-    // Both buttons on one line, in points at normal text size.
-    const longNames = useFits(326, 2 * spacing.lg);
+    // Both buttons with their longest names on one line, in points at normal text size.
+    const oneLine = useFits(326, 2 * spacing.lg);
+    const largeText = useLargeText();
 
     const rows = useMemo<Row[]>(() => {
         if (pattern) {
@@ -102,20 +104,20 @@ export const TrackScreen = ({ route, navigation }: any) => {
         index === 0 || (rows[index - 1].track.tempo ?? 0) <= (track.tempo ?? 0)
     )), [rows]);
 
-    const data = useMemo<(Row | typeof ACTIONS)[]>(() => [ACTIONS, ...rows], [rows]);
+    const data = useMemo<(Row | typeof COUNT)[]>(() => [COUNT, ...rows], [rows]);
 
     // Opened while one of its tracks plays, the list shows where that is.
     // Once: after that the list is the user's to move.
-    const listRef = useRef<FlatList<Row | typeof ACTIONS>>(null);
+    const listRef = useRef<FlatList<Row | typeof COUNT>>(null);
     const toPlayingRef = useRef(true);
-    const actionsHeightRef = useRef(0);
+    const countHeightRef = useRef(0);
     const playingAt = rows.findIndex(({ track }) => track.uri === nowPlaying.uri);
     const showPlaying = () => {
         if (!toPlayingRef.current) return;
         toPlayingRef.current = false;
         // The first one is under the controls already.
         if (playingAt < 1) return;
-        listRef.current?.scrollToIndex({ index: playingAt + 1, viewOffset: actionsHeightRef.current, animated: false });
+        listRef.current?.scrollToIndex({ index: playingAt + 1, viewOffset: countHeightRef.current, animated: false });
     };
     // Too far down to be known yet: as far as it goes now, and again when more is there.
     const latestShowRef = useRef(showPlaying);
@@ -198,13 +200,29 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const editRests = () => navigation.navigate('RestPattern');
 
     const header = (
-        <ScreenHeader
-            title={name}
-            variant="compact"
-            onBack={() => navigation.goBack()}
-            backLabel="Back to playlists"
-            actions={<IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />}
-        />
+        <>
+            <ScreenHeader
+                title={name}
+                variant="compact"
+                onBack={() => navigation.goBack()}
+                backLabel="Back to playlists"
+                actions={<IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />}
+            />
+            {/* Not in the list, which can be scrolled away from it: here the mini-player leaves "Reconnect" to this. */}
+            {connectionLost && (
+                <Banner
+                    title="Lost the connection to Spotify"
+                    // With large text it would leave no room for the list. The mini-player names the track.
+                    message={largeText ? undefined : `Playback has stopped. Reconnect to play ${nowPlaying.title}.`}
+                    actionLabel="Reconnect"
+                    onAction={retry}
+                    actionLoading={retrying}
+                    // The player says it too.
+                    silent={playerInFront}
+                    style={styles.banner}
+                />
+            )}
+        </>
     );
 
     if (status !== 'loaded' || tracks.length === 0) {
@@ -246,38 +264,38 @@ export const TrackScreen = ({ route, navigation }: any) => {
         if (pattern) {
             return `${rows.length} of ${total}, ${shuffled && nowPlaying.track !== undefined ? 'shuffled' : 'in pattern order'}`;
         }
-        const count = tempo === null ? total : `${rows.length} of ${total}`;
-        if (connectionLost && tempo !== null) return `${count} · ${tempo} to ${tempo + bpmRange} BPM`;
+        const of = tempo === null ? total : `${rows.length} of ${total}`;
+        if (connectionLost && tempo !== null) return `${of} · ${tempo} to ${tempo + bpmRange} BPM`;
         const order = rows.length < 2 ? null : sorted ? 'slowest first' : shuffled ? 'shuffled' : null;
-        return order ? `${count}, ${order}` : count;
+        return order ? `${of}, ${order}` : of;
     };
 
     const showsAny = !connectionLost && !pattern && tempo !== null && !none;
-    // Once something is on, both of them take its place.
-    const actions = (
+    const count = (
         <View
-            testID="list-actions"
+            testID="list-count"
             onLayout={({ nativeEvent }) => {
-                actionsHeightRef.current = nativeEvent.layout.height;
+                countHeightRef.current = nativeEvent.layout.height;
             }}
-            style={[styles.actions, (showsAny || active) && styles.actionsOnTwoLines]}
+            style={styles.count}
         >
-            <View style={styles.count}>
-                <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.fill}>{countText()}</AppText>
-                {showsAny && <Button title="Any tempo" variant="quiet" size="compact" onPress={onAnyTempo} style={styles.any} />}
-            </View>
-            {!connectionLost && !none && (
-                <View style={styles.buttons}>
-                    <Button title={!active ? 'Play' : longNames ? 'Play from top' : 'From top'} icon="play" size="compact" onPress={onPlay} accessibilityLabel="Play from top" />
-                    <Button title={!active ? 'Shuffle' : longNames ? 'Shuffle and restart' : 'Reshuffle'} icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} />
-                </View>
-            )}
+            <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.fill}>{countText()}</AppText>
+            {showsAny && <Button title="Any tempo" variant="quiet" size="compact" onPress={onAnyTempo} style={styles.any} />}
+        </View>
+    );
+
+    // Under the list, so that they are in reach wherever it is. Once something
+    // is on, both of them take its place, and say so.
+    const footer = connectionLost || settledNone ? undefined : (
+        <View style={[styles.buttons, !oneLine && styles.stacked]}>
+            <Button title={active ? 'Play from top' : 'Play'} icon="play" size="compact" onPress={onPlay} disabled={none} accessibilityLabel="Play from top" style={styles.button} />
+            <Button title={active ? 'Shuffle and restart' : 'Shuffle'} icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} disabled={none} style={styles.button} />
         </View>
     );
 
     return (
-        <ScreenContainer scroll={false} padded={false} header={header}>
-            <FlatList<Row | typeof ACTIONS>
+        <ScreenContainer scroll={false} padded={false} header={header} footer={footer}>
+            <FlatList<Row | typeof COUNT>
                 ref={listRef}
                 // Down to the playing track at once, so that the list can open there.
                 initialNumToRender={Math.min(MOST_AT_ONCE, Math.max(10, playingAt + 12))}
@@ -286,22 +304,11 @@ export const TrackScreen = ({ route, navigation }: any) => {
                 onScrollToIndexFailed={onTooFar}
                 onScrollBeginDrag={leaveList}
                 data={data}
-                keyExtractor={item => (item === ACTIONS ? ACTIONS : item.track.id)}
-                // The header above the list is 0.
-                stickyHeaderIndices={[1]}
+                keyExtractor={item => (item === COUNT ? COUNT : item.track.id)}
+                // The controls above the list are 0, when they are there.
+                stickyHeaderIndices={connectionLost ? [0] : [1]}
                 contentContainerStyle={styles.list}
-                ListHeaderComponent={connectionLost ? (
-                    <Banner
-                        title="Lost the connection to Spotify"
-                        message={`Playback has stopped. Reconnect to play ${nowPlaying.title}.`}
-                        actionLabel="Reconnect"
-                        onAction={retry}
-                        actionLoading={retrying}
-                        // The player says it too.
-                        silent={playerInFront}
-                        style={styles.banner}
-                    />
-                ) : (
+                ListHeaderComponent={connectionLost ? null : (
                     <TrackFilterHeader
                         stepper={stepper}
                         limits={limits}
@@ -312,7 +319,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
                         showTimer={!settledNone}
                     />
                 )}
-                renderItem={({ item, index }) => (item === ACTIONS ? actions : (
+                renderItem={({ item, index }) => (item === COUNT ? count : (
                     <TrackListItem
                         item={item.track}
                         index={index - 1}
@@ -392,21 +399,26 @@ const styles = StyleSheet.create({
     list: { paddingBottom: spacing.sm },
     skeleton: { flex: 1, overflow: 'hidden' },
     banner: { marginHorizontal: spacing.lg, marginTop: spacing.sm },
-    actions: {
+    count: {
         alignItems: 'center',
         backgroundColor: colors.ground,
-        columnGap: 6,
         flexDirection: 'row',
-        flexWrap: 'wrap',
-        minHeight: 52,
+        // As high as with "Any tempo" in it.
+        minHeight: MIN_TOUCH_SIZE,
         paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.xs,
     },
-    count: { minWidth: 90, alignItems: 'center', flexDirection: 'row', flexGrow: 1, flexShrink: 1 },
-    // With longer names on the buttons, or one more of them.
-    actionsOnTwoLines: { alignItems: 'stretch', flexDirection: 'column', flexWrap: 'nowrap' },
     fill: { flex: 1 },
-    buttons: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, justifyContent: 'flex-end', marginLeft: 'auto' },
+    buttons: {
+        borderTopColor: colors.raised,
+        borderTopWidth: 1,
+        flexDirection: 'row',
+        gap: spacing.sm,
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.sm,
+    },
+    // Decided by the window and not by the names, which change when something starts to play.
+    stacked: { flexDirection: 'column' },
+    button: { flexGrow: 1 },
     any: { paddingHorizontal: spacing.sm },
     tip: { paddingHorizontal: spacing.xl, paddingVertical: spacing.md },
     none: { alignItems: 'center', paddingHorizontal: spacing.xxl, paddingTop: spacing.lg },

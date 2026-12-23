@@ -1,9 +1,9 @@
 import React from 'react';
-import { FlatList } from 'react-native';
-import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
+import { FlatList, StyleSheet } from 'react-native';
+import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
-import { ScreenOptions, navigation, renderScreen } from '../testing/harness';
+import { ScreenOptions, navigation, renderScreen, setWindow } from '../testing/harness';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { TrackScreen } from '../Tracks';
 
@@ -239,12 +239,55 @@ it('names no order when a correction left the list in none', async () => {
     expect(screen.getByText('5 tracks')).toBeTruthy();
 });
 
-it('has shorter names on the buttons where both do not fit on a line', async () => {
-    const { advance } = await open({ fontScale: 1.2 });
-    await press(/^Track slow/);
+describe('Play and Shuffle', () => {
+    const inList = (name: string) => within(screen.getByTestId('tracks')).queryByRole('button', { name });
+
+    it('are under the list, in reach wherever that is scrolled to', async () => {
+        const { advance } = await open();
+        for (const name of ['Play from top', 'Shuffle']) {
+            expect(button(name)).toBeEnabled();
+            expect(inList(name)).toBeNull();
+        }
+        await press(/^Track slow/);
+        await advance(0);
+        expect(button('Play from top')).toBeEnabled();
+        expect(button('Shuffle and restart')).toBeEnabled();
+        expect(inList('Shuffle and restart')).toBeNull();
+    });
+
+    it.each([[390, 1, 'row'], [375, 1, 'row'], [320, 1, 'column'], [390, 1.6, 'column']])('keep their full names, and their place when something starts (%s wide, text %s)', async (width, fontScale, direction) => {
+        const { advance, setSetting } = await open({ fontScale });
+        setWindow({ width, fontScale });
+        await setSetting('bpmRange', 6);
+        const layout = () => StyleSheet.flatten(button('Play from top').parent!.props.style).flexDirection;
+        expect(layout()).toBe(direction);
+        await press(/^Track slow/);
+        await advance(0);
+        expect(screen.getByText('Play from top')).toBeTruthy();
+        expect(screen.getByText('Shuffle and restart')).toBeTruthy();
+        expect(layout()).toBe(direction);
+    });
+
+    it('make room for what to do when no track has the tempo', async () => {
+        await open({ settings: { tempoMode: 'pattern', tempoPattern: [70, 80] } });
+        expect(screen.queryByRole('button', { name: 'Shuffle' })).toBeNull();
+        expect(button('Edit the pattern')).toBeTruthy();
+    });
+});
+
+it('still says that the tracks are shuffled after Play and after a pick', async () => {
+    const order = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const { advance } = await open();
+    await press('Shuffle');
+    const shuffled = rows();
+    await press('Play from top');
     await advance(0);
-    expect(screen.getByText('From top')).toBeTruthy();
-    expect(screen.getByText('Reshuffle')).toBeTruthy();
+    expect(rows()).toEqual(shuffled);
+    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
+    await press(/^(Track|Playing\W+Track) mid2/);
+    await advance(0);
+    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
+    order.mockRestore();
 });
 
 it('says in which order the tracks are', async () => {
@@ -283,17 +326,17 @@ describe('opened while one of its tracks plays', () => {
         await ctx.advance(0);
         const list = () => screen.getByTestId('tracks');
         const measured = async () => {
-            await fireEvent(screen.getByTestId('list-actions'), 'layout', { nativeEvent: { layout: { height: 96 } } });
+            await fireEvent(screen.getByTestId('list-count'), 'layout', { nativeEvent: { layout: { height: 44 } } });
             await fireEvent(list(), 'contentSizeChange', 390, 900);
         };
         return { ...ctx, list, measured };
     };
 
-    it('goes to that track once, under the buttons', async () => {
+    it('goes to that track once, under the count', async () => {
         const { measured } = await openPlaying(mid2);
         await measured();
-        // The row of the buttons comes first.
-        expect(go.mock.calls).toEqual([[{ index: 4, viewOffset: 96, animated: false }]]);
+        // The row with the count comes first.
+        expect(go.mock.calls).toEqual([[{ index: 4, viewOffset: 44, animated: false }]]);
         await measured();
         expect(go).toHaveBeenCalledTimes(1);
     });
@@ -357,7 +400,7 @@ describe('the timer', () => {
     it('shows a pattern of rests, to be changed on its own screen', async () => {
         await open({ settings: { restPattern: [20000, 20000, 60000] } });
         expect(screen.queryByRole('button', { name: 'Rest 5 seconds less' })).toBeNull();
-        expect(screen.getByText('Plays 60 s, rests 20, 20, 60 s,\nthen the next track.')).toBeTruthy();
+        expect(screen.getByText('Plays 60 s, rests 20, 20, 60 s in turn,\nthen the next track.')).toBeTruthy();
         await press('Rest pattern, 20, 20, 60 s');
         expect(navigation.navigate).toHaveBeenCalledWith('RestPattern');
     });
@@ -373,8 +416,29 @@ it('offers to reconnect in place of the controls when Spotify is lost', async ()
     // It is not playing, so no row says so.
     expect(screen.queryByRole('button', { name: /^Playing/ })).toBeNull();
     expect(screen.queryByText('Timer')).toBeNull();
+    // Outside the list, so that scrolling does not take it away.
+    expect(within(screen.getByTestId('tracks')).queryByText('Reconnect')).toBeNull();
+    expect(screen.getByTestId('tracks').props.stickyHeaderIndices).toEqual([0]);
+    expect(screen.queryByRole('button', { name: 'Play from top' })).toBeNull();
     player.succeed('playUri');
     await press('Reconnect');
     await advance(0);
     expect(screen.getByText('Timer')).toBeTruthy();
+});
+
+it.each([1, 1.6])('offers to reconnect also when the tracks cannot be loaded (text %s)', async (fontScale) => {
+    mockedGet.mockRejectedValue(new Error('Network request failed'));
+    let start = () => {};
+    const WithPlayer = () => {
+        const { selectTrack } = React.useContext(NowPlayingContext);
+        start = () => selectTrack(mid, { id: 'p2', name: 'Other', tracks: all }, []);
+        return <TrackScreen route={route} navigation={navigation} />;
+    };
+    const { player, advance, setApp } = await renderScreen(<WithPlayer />, { fontScale });
+    player.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+    await act(async () => start());
+    await advance(0);
+    await setApp({ remoteConnected: false });
+    expect(screen.getByText("Couldn't load the tracks")).toBeTruthy();
+    expect(button('Reconnect')).toBeTruthy();
 });

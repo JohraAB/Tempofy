@@ -182,7 +182,7 @@ export interface EngineSnapshot {
         tempo: number | null;
         /** The matching tracks: in playing order under one tempo, in playlist order under a pattern. */
         listed: TrackObject[];
-        /** Whether the queue was last built shuffled. */
+        /** Whether the list is in a shuffled order. */
         shuffled: boolean;
         /** Goes up every time the selection was rebuilt. */
         revision: number;
@@ -304,6 +304,13 @@ const describeError = (err: unknown): string => {
     return typeof err === 'string' && err !== '' ? err : 'Unknown error';
 };
 
+/** Whether the tracks that are in both lists are in the same order there. */
+const inSameOrder = (one: readonly TrackObject[], other: readonly TrackObject[]): boolean => {
+    const at = new Map(other.map((track, index) => [track.id, index]));
+    const places = one.flatMap(track => at.get(track.id) ?? []);
+    return places.length > 0 && places.every((place, index) => index === 0 || places[index - 1] < place);
+};
+
 export class PlaybackEngine {
     private readonly player: PlaybackControls;
     private readonly clock: Clock;
@@ -341,6 +348,8 @@ export class PlaybackEngine {
     private revision = 0;
     /** Whether the queue was last built shuffled; decides the order within a tempo step. */
     private shuffled = true;
+    /** Whether the track was picked from a list that was shuffled, and that is still in that order. */
+    private pickedFromShuffled = false;
     private plan: TempoPlan | null = null;
 
     /**
@@ -578,6 +587,8 @@ export class PlaybackEngine {
         listed?: readonly TrackObject[],
         step: number | null = null,
     ): void {
+        this.pickedFromShuffled = this.config.tempoMode === 'single' && this.isListShuffled() && source.id === this.source?.id
+            && listed !== undefined && inSameOrder(listed, this.listed);
         this.source = source;
         this.shuffled = false;
         this.restIndex = 0;
@@ -1878,6 +1889,10 @@ export class PlaybackEngine {
         });
     }
 
+    private isListShuffled(): boolean {
+        return this.shuffled || (this.pickedFromShuffled && this.config.tempoMode === 'single');
+    }
+
     private mayBeQueued(uri: string): boolean {
         return this.seeds.some(seed => seed.uri === uri);
     }
@@ -2253,7 +2268,7 @@ export class PlaybackEngine {
                 tracks: this.source?.tracks ?? NO_TRACKS,
                 tempo: this.selectionTempo,
                 listed: this.listed,
-                shuffled: this.shuffled,
+                shuffled: this.isListShuffled(),
                 revision: this.revision,
             },
             error: this.error,
