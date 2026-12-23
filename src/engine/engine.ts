@@ -1097,7 +1097,7 @@ export class PlaybackEngine {
             }
             this.guard = null;
         }
-        if (this.endedAtCountdown(reached) || this.skipIsOverdue(observed)) {
+        if (this.endedAtCountdown(reached) || this.partIsOverdue(observed)) {
             this.takeSeed(observed.uri);
             this.run(flow => this.countdownReached(flow));
         } else if (this.phase !== 'resting') {
@@ -1122,15 +1122,14 @@ export class PlaybackEngine {
     }
 
     /**
-     * With Auto-skip: the app was away past the end of the part, and Spotify
-     * went on by itself, maybe to a track left in its queue. Nobody pressed
-     * anything, so what the countdown leads to follows. Our own next track is
-     * where it leads to already. After the last track
-     * something that is not from this playlist is left alone: it was picked in
-     * Spotify.
+     * The app was away past the end of the part, and Spotify went on by
+     * itself, maybe to a track left in its queue. Nobody pressed anything, so
+     * what the countdown leads to follows. Our own next track is where it
+     * leads to already. After the last track something that is not from this
+     * playlist is left alone: it was picked in Spotify.
      */
-    private skipIsOverdue({ uri, isPaused }: { uri: string; isPaused: boolean }): boolean {
-        return this.phase === 'playing' && !isPaused && this.config.timerMode === 'skip' && this.isCountdownLate()
+    private partIsOverdue({ uri, isPaused }: { uri: string; isPaused: boolean }): boolean {
+        return this.phase === 'playing' && !isPaused && this.config.timerMode !== 'off' && this.isCountdownLate()
             && uri !== this.upcoming[0]?.track.uri
             && (this.upcoming.length > 0 || this.mayBeQueued(uri) || (this.source?.tracks.some(track => track.uri === uri) ?? false));
     }
