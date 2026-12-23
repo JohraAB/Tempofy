@@ -1,7 +1,7 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ReactNative from 'react-native';
-import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { AppContext } from '../../context/SpotifyContext';
 import { getUserPlaylists } from '../../helpers/data';
 import { PlaylistScreen } from '../Playlist';
@@ -32,8 +32,14 @@ const tree = (context: object = {}) => (
 /** The playlist rows, top to bottom. */
 const rows = () => screen.queryAllByRole('button', { name: /, \d+ tracks$/ }).map(row => row.props.accessibilityLabel.split(',')[0]);
 
+// Jest's own window has text twice the normal size.
+const useWindow = (window: object = {}) => {
+    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1, ...window });
+};
+
 beforeEach(async () => {
     jest.clearAllMocks();
+    useWindow();
     await AsyncStorage.clear();
     mockedGet.mockResolvedValue(playlists);
 });
@@ -140,12 +146,32 @@ it('asks to connect when signed out, and drops an answer for the old session', a
     expect(setUserPressedConnected).toHaveBeenCalledWith(true);
 });
 
-it('still searches and sorts in landscape, where the controls scroll with the list', async () => {
-    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({ width: 844, height: 390, scale: 3, fontScale: 1 });
+it('says when the access to Spotify could not be renewed', async () => {
+    mockedGet.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'TOKEN_SWAP_FAILED' }));
     await render(tree());
-    expect(screen.getAllByLabelText('Search playlists')).toHaveLength(1);
-    await userEvent.press(screen.getByRole('radio', { name: 'A to Z' }));
-    await fireEvent.changeText(screen.getByLabelText('Search playlists'), 'un');
-    expect(rows()).toEqual(['Sunday long run']);
-    jest.restoreAllMocks();
+    expect(screen.getByText(/couldn't renew its access to Spotify/)).toBeTruthy();
+    expect(screen.queryByText(/internet connection/)).toBeNull();
+});
+
+describe('the search field and the sort buttons', () => {
+    const list = () => within(screen.getByTestId('playlists'));
+
+    it('stay above the list', async () => {
+        await render(tree());
+        expect(screen.getByLabelText('Search playlists')).toBeTruthy();
+        expect(list().queryByLabelText('Search playlists')).toBeNull();
+        expect(list().queryByRole('radio', { name: 'A to Z' })).toBeNull();
+    });
+
+    it.each([
+        ['in landscape', { width: 844, height: 390 }],
+        ['with large text', { fontScale: 2 }],
+    ])('scroll with the list %s, and still work', async (_name, window) => {
+        useWindow(window);
+        await render(tree());
+        expect(screen.getAllByLabelText('Search playlists')).toHaveLength(1);
+        await userEvent.press(list().getByRole('radio', { name: 'A to Z' }));
+        await fireEvent.changeText(list().getByLabelText('Search playlists'), 'un');
+        expect(rows()).toEqual(['Sunday long run']);
+    });
 });

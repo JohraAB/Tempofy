@@ -23,10 +23,17 @@ export const PremiumRequiredScreen = () => {
         }
     }, [visible, user?.product]);
 
+    // The account stays on the card while the screen slides away after "Use
+    // another account", when the session and its user are already gone.
+    const [shownUser, setShownUser] = useState(user);
+    if (visible && user !== shownUser) {
+        setShownUser(user);
+    }
+
     // Spotify calls the free plan "free" or "open". Anything else is not
     // called free here, because it may not be.
-    const free = user.product === 'free' || user.product === 'open';
-    const name = user.display_name || 'Your Spotify account';
+    const free = shownUser.product === 'free' || shownUser.product === 'open';
+    const name = shownUser.display_name || 'Your Spotify account';
 
     const useAnotherAccount = () => {
         setCounting(false);

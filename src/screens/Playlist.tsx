@@ -19,6 +19,7 @@ import { AppContext } from '../context/SpotifyContext';
 import { getUserPlaylists } from '../helpers/data';
 import { Playlist, PlaylistSort, buildPlaylistSections } from '../helpers/playlists';
 import { usePinnedPlaylists } from '../helpers/usePinnedPlaylists';
+import { codeOf } from '../spotify/errors';
 import { statusOf } from '../spotify/webApi';
 import { colors, radii, spacing } from '../theme';
 
@@ -35,12 +36,16 @@ type Load =
     | { status: 'failed'; message: string }
     | { status: 'loaded'; items: Playlist[] };
 
-/** What to tell the user. A status means Spotify was reached, so the connection is not to blame. */
+/** What to tell the user. The connection is only blamed when Spotify and its sign-in were not reached at all. */
 const describeFailure = (err: unknown): string => {
     const status = statusOf(err);
-    return status === undefined
-        ? "Check your internet connection and try again. You're still signed in to Spotify."
-        : `Spotify answered with an error (${status}). Wait a moment and try again. You're still signed in to Spotify.`;
+    if (status !== undefined) {
+        return `Spotify answered with an error (${status}). Wait a moment and try again. You're still signed in to Spotify.`;
+    }
+    if (codeOf(err) === 'TOKEN_SWAP_FAILED') {
+        return "Tempofy couldn't renew its access to Spotify. Wait a moment and try again. You're still signed in to Spotify.";
+    }
+    return "Check your internet connection and try again. You're still signed in to Spotify.";
 };
 
 export const PlaylistScreen = ({ navigation }: any) => {
@@ -101,8 +106,8 @@ export const PlaylistScreen = ({ navigation }: any) => {
     // would leave little room for the list, so they scroll away with it.
     const { height, fontScale } = useWindowDimensions();
     const roomy = height >= 560 && fontScale <= 1.5;
+    const loading = isConnected && load.status === 'loading';
     const listShown = isConnected && items !== undefined && items.length > 0;
-    const canSearch = isConnected && (load.status === 'loading' || listShown);
 
     const search = <SearchField value={query} onChangeText={setQuery} placeholder="Search playlists" style={styles.search} />;
     const sorts = (
@@ -160,6 +165,7 @@ export const PlaylistScreen = ({ navigation }: any) => {
         }
         return (
             <SectionList
+                testID="playlists"
                 sections={sections}
                 keyExtractor={(item) => item.id}
                 keyboardShouldPersistTaps="handled"
@@ -201,8 +207,8 @@ export const PlaylistScreen = ({ navigation }: any) => {
                 />
             }
         >
-            {canSearch && (roomy || !listShown) && search}
-            {listShown && roomy && sorts}
+            {roomy && (loading || listShown) && search}
+            {roomy && listShown && sorts}
             {body()}
         </ScreenContainer>
     );

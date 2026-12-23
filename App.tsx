@@ -45,10 +45,11 @@ const NavigationTheme = {
     },
 };
 
-// On Android the navigator's own bar already makes room for the status bar, so
-// the top is left to the screens there.
+// On Android the navigator's own bar already makes room for the status bar and
+// for what is at the sides, so only the bottom is cleared here; the screens
+// that draw their own header clear the rest.
 const SAFE_EDGES: readonly Edge[] = Platform.OS === 'android'
-    ? ['right', 'bottom', 'left']
+    ? ['bottom']
     : ['top', 'right', 'bottom', 'left'];
 
 function App() {
@@ -59,8 +60,7 @@ function App() {
         return null;
     }
 
-    // The safe area is cleared once, here, for the screens and for the bar
-    // under them. The inner provider measures again inside it, so a screen
+    // The safe area is cleared here for the screens and for the bar under them. The inner provider measures again inside it, so a screen
     // that asks for the safe area does not add the same space twice.
     return (
         <SafeAreaProvider initialMetrics={initialWindowMetrics}>
