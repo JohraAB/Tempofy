@@ -1,4 +1,4 @@
-import { TempoPlan } from '../tempoPlan';
+import { TempoPlan, planOrder } from '../tempoPlan';
 import { track } from '../testing/harness';
 
 const f1 = track('f1', 150);
@@ -111,5 +111,21 @@ describe('TempoPlan', () => {
         plan.markPlayed(between);
 
         expect(take(plan, 2)).toEqual(['0:f2', '1:s1']);
+    });
+});
+
+describe('planOrder', () => {
+    it('gives every track once, in the order the pattern plays them', () => {
+        const order = planOrder(tracks, [150, 110], 5);
+        expect(order.map(entry => `${entry.step}:${entry.track.id}`)).toEqual(take(new TempoPlan(tracks, [150, 110], 5, inOrder), 4));
+    });
+
+    it('goes on with the steps that have tracks left', () => {
+        const order = planOrder([s1, s2, f1], [150, 110], 5);
+        expect(order.map(entry => entry.track.id)).toEqual(['f1', 's1', 's2']);
+    });
+
+    it('is empty when no track is at any tempo', () => {
+        expect(planOrder(tracks, [200, 90], 5)).toEqual([]);
     });
 });

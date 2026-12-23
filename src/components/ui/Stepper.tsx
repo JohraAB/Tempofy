@@ -1,13 +1,17 @@
 import React, { useEffect, useRef } from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { ColorName, MIN_TOUCH_SIZE, colors, radii, spacing } from '../../theme';
+import { ColorName, MIN_TOUCH_SIZE, TypographyName, colors, radii, spacing } from '../../theme';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
 import { usePressAndHold } from './usePressAndHold';
+import { useLargeText } from './useLargeText';
 
 export interface StepperProps {
     /** What the number is, such as "Play" or "Rest". Always visible. */
     label: string;
+    /** A second line under the label. */
+    description?: string;
+    descriptionColor?: ColorName;
     value: number;
     onChange: (value: number) => void;
     min: number;
@@ -20,6 +24,7 @@ export interface StepperProps {
     /** The unit in words, for the buttons' labels: "Play 5 seconds more". */
     unit?: string;
     valueColor?: ColorName;
+    valueVariant?: TypographyName;
     /** plain: bare icons, for a row in a card. filled: each button on a square. */
     variant?: 'plain' | 'filled';
     disabled?: boolean;
@@ -29,6 +34,8 @@ export interface StepperProps {
 /** A labelled number with less and more buttons. Holding a button repeats it. */
 export const Stepper = ({
     label,
+    description,
+    descriptionColor = 'textMuted',
     value,
     onChange,
     min,
@@ -38,10 +45,12 @@ export const Stepper = ({
     format = String,
     unit,
     valueColor = 'text',
+    valueVariant = 'numeral',
     variant = 'plain',
     disabled = false,
     style,
 }: StepperProps) => {
+    const largeText = useLargeText();
     const canLess = !disabled && value > min;
     const canMore = !disabled && value < max;
 
@@ -75,7 +84,7 @@ export const Stepper = ({
             <View
                 accessible
                 accessibilityRole="adjustable"
-                accessibilityLabel={label}
+                accessibilityLabel={description ? `${label}, ${description}` : label}
                 accessibilityValue={{ text: formatted }}
                 accessibilityState={{ disabled }}
                 accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
@@ -83,9 +92,10 @@ export const Stepper = ({
                     if (nativeEvent.actionName === 'increment') move(step);
                     if (nativeEvent.actionName === 'decrement') move(-step);
                 }}
-                style={styles.label}
+                style={[styles.label, description !== undefined && (largeText ? styles.wide : styles.described)]}
             >
                 <AppText variant="rowTitle">{label}</AppText>
+                {description !== undefined && <AppText variant="secondary" color={descriptionColor}>{description}</AppText>}
             </View>
             <View style={styles.controls}>
                 {bigStep !== undefined && (
@@ -93,7 +103,7 @@ export const Stepper = ({
                 )}
                 <StepButton variant={variant} label={`${label} ${amount(step)} less`} icon="minus" move={() => move(-step)} disabled={!canLess} />
                 <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.value}>
-                    <AppText variant="numeral" color={valueColor} align="center">{formatted}</AppText>
+                    <AppText variant={valueVariant} color={valueColor} align="center">{formatted}</AppText>
                 </View>
                 <StepButton variant={variant} label={`${label} ${amount(step)} more`} icon="plus" move={() => move(step)} disabled={!canMore} />
                 {bigStep !== undefined && (
@@ -133,6 +143,10 @@ const styles = StyleSheet.create({
     // With large text the buttons move under the label as one group.
     row: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', minHeight: MIN_TOUCH_SIZE },
     label: { flexGrow: 1, justifyContent: 'center', maxWidth: '100%', minHeight: MIN_TOUCH_SIZE },
+    // Text that breaks into lines beside the buttons, not above them.
+    described: { flexBasis: 130, flexShrink: 1 },
+    // Large text gets the whole width, with the buttons under it.
+    wide: { width: '100%' },
     controls: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, marginLeft: 'auto' },
     value: { minWidth: 52 },
     button: {

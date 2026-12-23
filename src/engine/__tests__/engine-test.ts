@@ -183,7 +183,7 @@ describe('skip mode: rest, then the next track', () => {
 
         await advance(30000);
         phases.push(snapshot().phase);
-        expect(snapshot().rest).toEqual({ endsAt: Date.now() + 5000, total: 5000, index: 0, then: 'nextTrack', trackAfter: b });
+        expect(snapshot().rest).toEqual({ endsAt: Date.now() + 5000, total: 5000, index: 0, then: 'nextTrack', startsTrack: true, trackAfter: b });
         expect(snapshot().currentTrack).toBe(a);
         expect(snapshot().nextTrack).toBe(b);
 
@@ -483,7 +483,7 @@ describe('making a rest longer', () => {
 
         expect(snapshot().phase).toBe('resting');
         expect(snapshot().rest).toEqual({
-            endsAt: Date.now() + 3000 + 15000, total: 20000, index: 0, then: 'nextTrack', trackAfter: b,
+            endsAt: Date.now() + 3000 + 15000, total: 20000, index: 0, then: 'nextTrack', startsTrack: true, trackAfter: b,
         });
 
         await advance(17999);
@@ -3398,5 +3398,62 @@ describe('a rest in skip mode, as the app does it: the next track is cued first'
         await settleCue();
         expect(snapshot().phase).toBe('playing');
         expect(snapshot().currentTrack).toBe(c);
+    });
+});
+
+describe('what the screens show', () => {
+    it('says after a rest whether a new track starts or the same one goes on', async () => {
+        const { advance, settleCue, snapshot } = await playing({ config: { autoSkipMode: AutoSkipMode.Pause } });
+        await advance(30000);
+        await settleCue();
+        expect(snapshot().phase).toBe('resting');
+        expect(snapshot().rest).toMatchObject({ startsTrack: false, trackAfter: a });
+
+        const skipping = await playing();
+        await skipping.advance(30000);
+        await skipping.settleCue();
+        expect(skipping.snapshot().rest).toMatchObject({ startsTrack: true, trackAfter: b });
+    });
+
+    it('names the playlist, and says whether its queue is shuffled', async () => {
+        const { engine, flush, snapshot } = setup();
+        expect(snapshot().selection).toMatchObject({ sourceName: null, tracks: [] });
+        engine.selectTrack(a, { ...all, name: 'Spin' }, [b]);
+        await flush();
+        expect(snapshot().selection).toMatchObject({ sourceName: 'Spin', tracks: all.tracks, shuffled: false });
+        engine.playShuffled({ ...all, name: 'Spin' }, null);
+        await flush();
+        expect(snapshot().selection.shuffled).toBe(true);
+    });
+
+    it('knows how far the track has come', async () => {
+        const { engine, report, advance } = await playing();
+        report({ position: 4000 });
+        await advance(3000);
+        expect(engine.getPosition()).toBe(7000);
+        report({ isPaused: true, position: 7000 });
+        await advance(5000);
+        expect(engine.getPosition()).toBe(7000);
+        expect(setup().engine.getPosition()).toBeNull();
+    });
+
+    it('goes on from the step a track was picked for, when more than one holds it', async () => {
+        const both = track('both', 112);
+        const low = track('low', 109);
+        const high = track('high', 115);
+        const source = sourceOf([both, low, high]);
+        const config = { tempoMode: 'pattern', tempoPattern: [108, 112] } as const;
+
+        const first = setup({ config: { ...config, tempoPattern: [108, 112] } });
+        first.engine.selectTrack(both, source, [], null, source.tracks, 0);
+        await first.flush();
+        expect(first.snapshot().tempo.step).toBe(0);
+        expect(first.snapshot().nextTrack).toBe(high);
+
+        const second = setup({ config: { ...config, tempoPattern: [108, 112] } });
+        second.engine.selectTrack(both, source, [], null, source.tracks, 1);
+        await second.flush();
+        expect(second.snapshot().tempo.step).toBe(1);
+        expect(second.snapshot().nextTrack).toBe(low);
     });
 });

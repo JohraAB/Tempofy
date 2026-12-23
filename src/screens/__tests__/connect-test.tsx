@@ -228,3 +228,11 @@ describe('PremiumRequiredScreen', () => {
         expect(screen.getByText('Spotify Premium is needed')).toBeTruthy();
     });
 });
+
+it('waits with the connect screen until it is known whether somebody is signed in', async () => {
+    const { rerender } = await render(<Spotify restoring><WelcomeScreen navigation={navigation} /></Spotify>);
+    expect(screen.getByLabelText('Starting Tempofy')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Connect/ })).toBeNull();
+    await rerender(<Spotify restoring={false} isConnected user={{ display_name: 'Alex' }}><WelcomeScreen navigation={navigation} /></Spotify>);
+    expect(screen.getByText('Welcome, Alex')).toBeTruthy();
+});

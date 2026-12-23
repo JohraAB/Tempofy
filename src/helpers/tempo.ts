@@ -1,3 +1,6 @@
+import { tempoBounds } from './trackSelection';
+import { TempoMap, TrackObject } from './types';
+
 // The tempos that can be saved for a track by hand.
 export const MIN_TEMPO = 40;
 export const MAX_TEMPO = 240;
@@ -24,3 +27,48 @@ export const tempoAdjustments = (tempo: number) => ({
     up: within(tempo + 1, tempo),
     double: within(tempo * 2, tempo),
 });
+
+/** The tempo Tempofy has saved for a track, or null. */
+const savedTempo = (saved: TempoMap, id: string): number | null => {
+    const tempo = Math.trunc(Number(saved[id]?.tempo));
+    return Number.isFinite(tempo) && tempo > 0 ? tempo : null;
+};
+
+/** The tempo to show for a track: a correction that was saved since it was loaded comes first. */
+export const tempoOf = (track: Pick<TrackObject, 'id' | 'tempo'>, saved: TempoMap): number | null => (
+    savedTempo(saved, track.id) ?? track.tempo
+);
+
+/** The tracks with the tempos that were saved since they were loaded. A track without one stays the same object. */
+export const withSavedTempos = (tracks: readonly TrackObject[], saved: TempoMap): TrackObject[] => (
+    tracks.map((track) => {
+        const tempo = tempoOf(track, saved);
+        return tempo === track.tempo ? track : { ...track, tempo };
+    })
+);
+
+export interface TempoLimits {
+    min: number;
+    max: number;
+}
+
+/** What the tempo control runs over: 60 to 200, and further when the playlist does. */
+export const tempoLimits = (tracks: readonly TrackObject[]): TempoLimits => {
+    const bounds = tempoBounds(tracks);
+    return { min: Math.min(60, bounds?.min ?? 60), max: Math.max(200, bounds?.max ?? 200) };
+};
+
+/** The tempo of the track nearest to a window that holds none, or null when no track has a tempo. */
+export const closestTempo = (tracks: readonly TrackObject[], tempo: number, range: number): number | null => {
+    let closest: number | null = null;
+    let distance = Infinity;
+    for (const track of tracks) {
+        if (track.tempo === null || track.tempo <= 0) continue;
+        const away = track.tempo < tempo ? tempo - track.tempo : Math.max(0, track.tempo - (tempo + range));
+        if (away < distance) {
+            closest = track.tempo;
+            distance = away;
+        }
+    }
+    return closest;
+};

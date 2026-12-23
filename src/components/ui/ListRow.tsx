@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleProp, StyleSheet, View, ViewStyle, useWindowDimensions } from 'react-native';
+import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { colors, spacing } from '../../theme';
 import { AppText } from './AppText';
+import { useLargeText } from './useLargeText';
 import { Icon } from './Icon';
 
 export interface ListRowProps {
@@ -11,9 +12,13 @@ export interface ListRowProps {
     leading?: React.ReactNode;
     /** After the text and outside the row's own press area, such as an IconButton. */
     trailing?: React.ReactNode;
+    /** After the text, as part of the row: pressing it presses the row. */
+    end?: React.ReactNode;
     /** The row is not pressable without it. */
     onPress?: () => void;
     onLongPress?: () => void;
+    /** What else can be done with the row, for screen readers: a long press alone cannot be found. */
+    actions?: { name: string; label: string; onPress: () => void }[];
     /** Marks the track that is playing: an icon, the colour, and in words. */
     playing?: boolean;
     /** Default: the title and the subtitle. */
@@ -28,15 +33,17 @@ export const ListRow = ({
     subtitle,
     leading,
     trailing,
+    end,
     onPress,
     onLongPress,
+    actions,
     playing = false,
     accessibilityLabel,
     accessibilityHint,
     style,
 }: ListRowProps) => {
     // Large text gets a second line instead of losing most of the name.
-    const lines = useWindowDimensions().fontScale > 1.3 ? 2 : 1;
+    const lines = useLargeText() ? 2 : 1;
     const spoken = accessibilityLabel ?? [playing && 'Playing', title, subtitle].filter(Boolean).join(', ');
     const pressable = onPress !== undefined || onLongPress !== undefined;
     return (
@@ -49,6 +56,10 @@ export const ListRow = ({
                 accessibilityRole={pressable ? 'button' : undefined}
                 accessibilityLabel={spoken}
                 accessibilityHint={accessibilityHint}
+                accessibilityActions={actions?.map(({ name, label }) => ({ name, label }))}
+                onAccessibilityAction={actions && (({ nativeEvent }) => {
+                    actions.find(({ name }) => name === nativeEvent.actionName)?.onPress();
+                })}
                 accessibilityState={playing ? { selected: true } : undefined}
                 style={({ pressed }) => [styles.main, pressed && styles.pressed]}
             >
@@ -64,6 +75,7 @@ export const ListRow = ({
                         <AppText variant="secondary" color="textMuted" numberOfLines={lines}>{subtitle}</AppText>
                     )}
                 </View>
+                {end}
             </Pressable>
             {trailing}
         </View>

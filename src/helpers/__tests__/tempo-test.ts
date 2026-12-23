@@ -1,4 +1,5 @@
-import { isSavableTempo, tempoAdjustments } from '../tempo';
+import { track } from '../../engine/testing/harness';
+import { closestTempo, isSavableTempo, tempoAdjustments, tempoLimits, tempoOf, withSavedTempos } from '../tempo';
 
 describe('tempoAdjustments', () => {
     it('halves, steps and doubles', () => {
@@ -24,5 +25,33 @@ describe('tempoAdjustments', () => {
 describe('isSavableTempo', () => {
     it.each([[40, true], [240, true], [39, false], [241, false], [0, false], [120.5, false], [NaN, false]])('%p: %p', (tempo, expected) => {
         expect(isSavableTempo(tempo)).toBe(expected);
+    });
+});
+
+describe('saved tempos', () => {
+    const a = track('a', 120);
+    const b = track('b', 130);
+
+    it('come before the tempo the track was loaded with', () => {
+        expect(tempoOf(a, { a: { tempo: 126.7 } } as never)).toBe(126);
+        expect(tempoOf(a, { a: { tempo: 'nonsense' } } as never)).toBe(120);
+        const [first, second] = withSavedTempos([a, b], { a: { tempo: 126 } } as never);
+        expect(first).toEqual({ ...a, tempo: 126 });
+        expect(second).toBe(b);
+    });
+});
+
+describe('the tempo control', () => {
+    it('runs from 60 to 200, and further when the playlist does', () => {
+        expect(tempoLimits([track('a', 120)])).toEqual({ min: 60, max: 200 });
+        expect(tempoLimits([track('a', 48), track('b', 214)])).toEqual({ min: 48, max: 214 });
+        expect(tempoLimits([])).toEqual({ min: 60, max: 200 });
+    });
+
+    it('finds the tempo nearest to a window without tracks', () => {
+        const tracks = [track('a', 120), track('b', 150), track('c', null)];
+        expect(closestTempo(tracks, 130, 5)).toBe(120);
+        expect(closestTempo(tracks, 141, 5)).toBe(150);
+        expect(closestTempo([track('c', null)], 130, 5)).toBeNull();
     });
 });

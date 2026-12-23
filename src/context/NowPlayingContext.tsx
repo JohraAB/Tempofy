@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import { systemClock } from '../engine/clock';
 import { DeadlineTicker } from '../engine/deadlineTicker';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
-import { TrackObject } from '../helpers/types';
+import { PlayerState, TrackObject } from '../helpers/types';
 import { QueueContext } from './QueueContext';
 import { SettingsContext } from './SettingsContext';
 import { AppContext } from './SpotifyContext';
@@ -27,6 +27,7 @@ interface NowPlayingContextValue {
      * Plays a track picked from a playlist; `upcoming` is what plays after it
      * under one tempo. `tempo` and `listed` say what the playlist was narrowed
      * to when the track was picked (null and the whole list when it was not).
+     * `step` is the step of the tempo pattern the track was picked for.
      */
     selectTrack: (
         track: TrackObject,
@@ -34,6 +35,7 @@ interface NowPlayingContextValue {
         upcoming: readonly TrackObject[],
         tempo?: number | null,
         listed?: readonly TrackObject[],
+        step?: number | null,
     ) => void;
     /** "Play shuffle" for a playlist narrowed to `tempo` (null for every track). */
     playShuffled: (source: TrackSource, tempo: number | null) => void;
@@ -45,6 +47,15 @@ interface NowPlayingContextValue {
     setSelectedTempo: (tempo: number | null) => void;
     /** The playlist the queue comes from and its matching tracks. */
     selection: EngineSnapshot['selection'];
+    /** The track being started or cued, while that is going on. */
+    targetTrack: TrackObject | undefined;
+    /**
+     * What Spotify last said it is on. Kept when the connection to Spotify
+     * drops, so that what is on screen does not come and go with it.
+     */
+    spotifyState: PlayerState | undefined;
+    /** How far the current track has come, in ms; null when that is not known. */
+    getPosition: () => number | null;
     /** Time left of the countdown as whole seconds, in ms; null when there is none. */
     timeLeft: number | null;
     /** Time left of the rest as whole seconds, in ms; null outside a rest. */
@@ -69,6 +80,8 @@ interface NowPlayingContextValue {
     extendRest: (ms: number) => void;
     /** The track that plays when the rest is over; undefined outside a rest. */
     trackAfterRest: TrackObject | undefined;
+    /** Whether a new track starts after the rest. False when the same track goes on. */
+    restStartsTrack: boolean;
     nextTrack: TrackObject | undefined;
     /** The rest pattern, and which rest comes next. */
     restPattern: EngineSnapshot['restPattern'];
@@ -93,7 +106,10 @@ const defaultValue: NowPlayingContextValue = {
     chooseTempo: noop,
     selectedTempo: null,
     setSelectedTempo: noop,
-    selection: { sourceId: null, tempo: null, listed: [], revision: 0 },
+    selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], shuffled: false, revision: 0 },
+    targetTrack: undefined,
+    spotifyState: undefined,
+    getPosition: () => null,
     timeLeft: null,
     restTimeLeft: null,
     isAutoPausing: false,
@@ -106,6 +122,7 @@ const defaultValue: NowPlayingContextValue = {
     skipRest: noop,
     extendRest: noop,
     trackAfterRest: undefined,
+    restStartsTrack: false,
     nextTrack: undefined,
     restPattern: { lengths: [], nextIndex: 0, nextLength: 0 },
     tempo: { mode: 'single', selected: null, stepCount: 0, step: null, current: null, nextStep: null, next: null },
@@ -179,17 +196,12 @@ export const NowPlayingContextProvider = (props: Props) => {
         return () => subscription.remove();
     }, [engine, countdownTicker, restTicker]);
 
-    // Until the rebuilt screens show the error state themselves, a failed
-    // play is put in front of the user here.
-    const { error } = snapshot;
-    useEffect(() => {
-        if (error) {
-            Alert.alert(`Couldn't play ${error.track.name}`, error.message, [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Try again', onPress: () => engine.retry() },
-            ]);
-        }
-    }, [engine, error]);
+    // The last report outlives the connection it came over, but not the session.
+    const [spotifyState, setSpotifyState] = useState<PlayerState | undefined>(undefined);
+    const latestState = isConnected ? playerState ?? spotifyState : undefined;
+    if (latestState !== spotifyState) {
+        setSpotifyState(latestState);
+    }
 
     const commands = useMemo(() => ({
         skipToNext: () => engine.next(),
@@ -201,7 +213,9 @@ export const NowPlayingContextProvider = (props: Props) => {
             upcoming: readonly TrackObject[],
             tempo: number | null = null,
             listed?: readonly TrackObject[],
-        ) => engine.selectTrack(track, source, upcoming, tempo, listed),
+            step?: number | null,
+        ) => engine.selectTrack(track, source, upcoming, tempo, listed, step),
+        getPosition: () => engine.getPosition(),
         playShuffled: (source: TrackSource, tempo: number | null) => engine.playShuffled(source, tempo),
         chooseTempo: (tempo: number | null, source: TrackSource) => engine.chooseTempo(tempo, source),
         setSelectedTempo: (tempo: number | null) => engine.setTempo(tempo),
@@ -216,6 +230,8 @@ export const NowPlayingContextProvider = (props: Props) => {
         phase: snapshot.phase,
         selectedTempo: snapshot.tempo.selected,
         selection: snapshot.selection,
+        targetTrack: snapshot.targetTrack,
+        spotifyState: latestState,
         timeLeft,
         restTimeLeft,
         isAutoPausing: snapshot.phase === 'resting',
@@ -230,7 +246,8 @@ export const NowPlayingContextProvider = (props: Props) => {
         error: snapshot.error,
         connectionLost: snapshot.error?.connection ?? false,
         trackAfterRest: snapshot.rest?.trackAfter,
-    }), [commands, snapshot, timeLeft, restTimeLeft]);
+        restStartsTrack: snapshot.rest?.startsTrack ?? false,
+    }), [commands, snapshot, latestState, timeLeft, restTimeLeft]);
 
     const queueValue = useMemo(() => ({
         queue: snapshot.queue,

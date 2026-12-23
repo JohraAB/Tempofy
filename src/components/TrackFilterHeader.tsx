@@ -1,186 +1,111 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { TouchableOpacity, View } from "react-native";
-import { Slider, Icon, Text, makeStyles } from '@rneui/themed';
-import { TrackObject } from "../helpers/types";
-import { clampTempo, tempoBounds } from "../helpers/trackSelection";
-import { SettingsContext } from "../context/SettingsContext";
-import { Background } from "./Background";
-import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
+import React, { useContext } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { SettingsContext } from '../context/SettingsContext';
+import { TempoMode } from '../engine/patterns';
+import { formatTempos } from '../helpers/format';
+import { TempoLimits } from '../helpers/tempo';
+import { TempoStepper } from '../helpers/useTempoStepper';
+import { colors, radii, spacing } from '../theme';
+import { StepButton } from './StepButton';
+import { TempoBars } from './TempoBars';
+import { TimerControls } from './TimerControls';
+import { AppText, Button, Card, SegmentOption, SegmentedControl, Slider } from './ui';
 
-// With no track tempos to go by, the slider runs over this.
-const DEFAULT_BOUNDS = { min: 0, max: 100 };
+const MODES: SegmentOption<TempoMode>[] = [
+    { value: 'single', label: 'One tempo', tone: 'light' },
+    { value: 'pattern', label: 'Tempo pattern', tone: 'light' },
+];
 
-export const TrackFilterHeader: React.FC<{
-    data: TrackObject[],
-    // The chosen tempo, or null when none is: the slider then rests in the middle.
-    value: number | null,
-    // The slider is being dragged over this tempo.
-    onValueChange: (value: number) => void,
-    // This tempo was chosen: the slider was let go, or plus or minus was pressed.
-    onSlidingComplete: (value: number) => void,
-    onShuffle: () => void,
-    onSlideValue?: (value: number | null) => void
-}> = ({
-    data,
-    value,
-    onValueChange,
-    onSlidingComplete,
-    onShuffle,
-    onSlideValue
-  }) => {
-    const { autoSkipMode, setAutoSkipMode, autoSkipTime, setAutoSkipTime } = useContext(SettingsContext);
-    const styles = useStyles();
-    // The slider runs from the slowest to the fastest track of the playlist.
-    const knownBounds = useMemo(() => tempoBounds(data), [data]);
-    const bounds = knownBounds ?? DEFAULT_BOUNDS;
-    const { min, max } = bounds;
-    // Where the thumb is while it is being dragged; null when it is not.
-    const [dragValue, setDragValue] = useState<number | null>(null);
-    const currentValue = dragValue ?? (value === null ? Math.floor((min + max) / 2) : clampTempo(value, bounds));
-    // Hides the floating value bubble a moment after a +/- press (a button has
-    // no "sliding complete" event to hide it).
-    const hideBubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    useEffect(() => {
-        return () => {
-            if(hideBubbleTimer.current) {
-                clearTimeout(hideBubbleTimer.current);
-            }
-        };
-    }, []);
-
-    // Plus and minus choose a tempo the same way letting go of the slider
-    // does, so the queue follows; they stop at the ends of the slider.
-    const incrementValue = (increment: number) => {
-        if(knownBounds === null) {
-            // No track has a tempo: there is nothing to choose between.
-            return;
-        }
-        const newValue = clampTempo(currentValue + increment, bounds);
-        if(newValue === currentValue && value !== null) {
-            // Already at the end of the slider.
-            return;
-        }
-        onSlidingComplete(newValue);
-        // Show the same floating value bubble dragging shows, so the user sees
-        // what they're setting, then hide it shortly after.
-        if(onSlideValue) {
-            onSlideValue(newValue);
-            if(hideBubbleTimer.current) {
-                clearTimeout(hideBubbleTimer.current);
-            }
-            hideBubbleTimer.current = setTimeout(() => onSlideValue(null), 1000);
-        }
-        logEvent(getAnalytics(),'increment_tempo');
-    }
-
-    const toggleAutoSkipMode = () => {
-        setAutoSkipMode(autoSkipMode === 2 ? 0 : autoSkipMode+1);
-        logEvent(getAnalytics(),'toggle_auto_skip_mode');
-    }
-
-    const toggleAutoSkipTime = () => {
-        const step = 15000;
-        const newValue = autoSkipTime + step
-        setAutoSkipTime(newValue > 120000 ? step : newValue);
-        logEvent(getAnalytics(),'toggle_auto_skip_time');
-    }
-    
-    return (
-        <Background>
-        <View style={styles.container}>
-            <TouchableOpacity onPress={() => incrementValue(-1)}>
-                <Text style={styles.number}>{min} (-)</Text>
-            </TouchableOpacity>
-            <Slider
-                maximumValue={max}
-                minimumValue={min}
-                onValueChange={newValue => {
-                    onValueChange(newValue);
-                    setDragValue(newValue);
-                    onSlideValue && onSlideValue(newValue);
-                }}
-                onSlidingStart={() => {
-                    if(hideBubbleTimer.current) {
-                        clearTimeout(hideBubbleTimer.current);
-                    }
-                    onSlideValue && onSlideValue(currentValue);
-                }}
-                onSlidingComplete={newValue => {
-                    onSlidingComplete(newValue);
-                    setDragValue(null);
-                    onSlideValue && onSlideValue(null);
-                    logEvent(getAnalytics(),'set_tempo', {value: newValue});
-                }}
-                orientation="horizontal"
-                step={1}
-                thumbStyle={{ height: 20, width: 20 }}
-                style={{flex: 1}}
-                thumbProps={{
-                    children: (
-                    <Icon
-                        name="heartbeat"
-                        type="font-awesome"
-                        size={20}
-                        reverse
-                        containerStyle={{ bottom: 20, right: 20 }}
-                    />
-                    )
-                }}
-                thumbTouchSize={{ width: 40, height: 40 }}
-                trackStyle={{ height: 10, borderRadius: 20 }}
-                value={currentValue}
-            />
-            <TouchableOpacity onPress={() => incrementValue(1)}>
-                <Text style={styles.number}>{max} (+)</Text>
-            </TouchableOpacity>
-        </View>
-        <View style={styles.actions}>
-            <TouchableOpacity style={styles.button} onPress={() => toggleAutoSkipMode()}>
-                <View>
-                <Icon size={30} name={autoSkipMode > 0 ? (autoSkipMode === 1 ? 'timer' : 'pause') : 'timer-off'}/>
-                <Text>{autoSkipMode > 0 ? (autoSkipMode === 1 ? 'Skip' : 'Pause') : 'Play'}</Text>
-                </View>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.shuffle} onPress={onShuffle}>
-                <Icon name='shuffle-variant' type='material-design'/>
-                <Text>Play shuffle</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.button} onPress={() => toggleAutoSkipTime()}>
-                <View>
-                <Text h4>{autoSkipTime/1000}</Text>
-                <Text>sec</Text>
-                </View>
-            </TouchableOpacity>
-        </View>
-        </Background>
-    )
+export interface TrackFilterHeaderProps {
+    stepper: TempoStepper;
+    limits: TempoLimits;
+    onChangeMode: (mode: TempoMode) => void;
+    /** The slider was let go. */
+    onSlideEnd: (tempo: number) => void;
+    onEditTempos: () => void;
+    onEditRests: () => void;
+    /** Left out when no track matches: what to do about that needs the room. */
+    showTimer: boolean;
 }
 
-const useStyles = makeStyles((theme) => ({
-    container: {
-        paddingTop: 20,
-        paddingBottom: 20,
-        flexDirection: 'row'
-    },
-    number: {
-        padding: 14
-    },
-    actions: {
-        flexDirection: 'row',
-        flex: 1,
-        alignItems: 'center',
-        alignSelf: 'center'
-    },
-    shuffle: {
-        flex: 2,
-        alignItems: 'center',
-        backgroundColor: theme.colors.primary
-    },
-    button: {
-        flex: 1,
-        alignItems: 'center',
-        padding: 5
-    }
-}));
-  
+/** Which tracks of the playlist to play, and for how long. */
+export const TrackFilterHeader = ({
+    stepper, limits, onChangeMode, onSlideEnd, onEditTempos, onEditRests, showTimer,
+}: TrackFilterHeaderProps) => {
+    const { bpmRange, tempoMode, tempoPattern } = useContext(SettingsContext);
+    const { shown, at, step, preview, canLess, canMore } = stepper;
+    const middle = Math.round((limits.min + limits.max) / 2);
+    const rangeText = shown === null ? 'tempo' : `to ${shown + bpmRange} BPM`;
+
+    return (
+        <Card style={styles.card}>
+            <SegmentedControl label="Tempo mode" options={MODES} value={tempoMode} onChange={onChangeMode} onCard />
+
+            {tempoMode === 'single' ? (
+                <View>
+                    <View style={styles.tempo}>
+                        <View
+                            accessible
+                            accessibilityLabel={shown === null ? 'Only play tracks at any tempo' : `Only play tracks at ${shown} ${rangeText}`}
+                            style={styles.number}
+                        >
+                            <AppText variant="secondary" color="textMuted">Only play tracks at</AppText>
+                            <View style={styles.baseline}>
+                                <AppText variant="tempo" color="link">{shown ?? 'Any'}</AppText>
+                                <AppText variant="secondary" color="textMuted">{rangeText}</AppText>
+                            </View>
+                        </View>
+                        <View style={styles.buttons}>
+                            <StepButton icon="minus" label="2 BPM slower" step={() => step(-2)} disabled={!canLess} />
+                            <StepButton icon="plus" label="2 BPM faster" step={() => step(2)} disabled={!canMore} />
+                        </View>
+                    </View>
+                    <View style={styles.slider}>
+                        <StepButton text="−10" label="10 BPM slower" step={() => step(-10)} disabled={!canLess} />
+                        <View style={styles.grow}>
+                            <Slider
+                                label="Tempo"
+                                value={shown ?? at ?? middle}
+                                min={limits.min}
+                                max={limits.max}
+                                step={2}
+                                valueText={shown === null ? 'Any tempo' : `${shown} ${rangeText}`}
+                                onSlide={preview}
+                                onSlideEnd={onSlideEnd}
+                                muted={shown === null}
+                            />
+                            <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.ends}>
+                                <AppText variant="secondary" color="textMuted" maxFontSizeMultiplier={1.5}>{limits.min}</AppText>
+                                <AppText variant="secondary" color="textMuted" maxFontSizeMultiplier={1.5}>{limits.max} BPM</AppText>
+                            </View>
+                        </View>
+                        <StepButton text="+10" label="10 BPM faster" step={() => step(10)} disabled={!canMore} />
+                    </View>
+                </View>
+            ) : (
+                <View style={styles.pattern}>
+                    <TempoBars tempos={tempoPattern} />
+                    <View accessible style={styles.grow}>
+                        <AppText variant="trackTitle" color="link" maxFontSizeMultiplier={1.3}>{formatTempos(tempoPattern)}</AppText>
+                        <AppText variant="secondary" color="textMuted">One track at each, then again</AppText>
+                    </View>
+                    <Button title="Edit" variant="tonal" size="compact" onPress={onEditTempos} accessibilityLabel="Edit the tempo pattern" />
+                </View>
+            )}
+
+            {showTimer && <TimerControls onEditRests={onEditRests} />}
+        </Card>
+    );
+};
+
+const styles = StyleSheet.create({
+    card: { backgroundColor: colors.raised, borderRadius: radii.card, gap: spacing.sm, marginHorizontal: spacing.lg, marginTop: spacing.sm },
+    tempo: { alignItems: 'flex-end', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap' },
+    number: { flexGrow: 1, flexShrink: 1 },
+    baseline: { alignItems: 'baseline', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap' },
+    buttons: { flexDirection: 'row', gap: spacing.sm, marginLeft: 'auto' },
+    slider: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+    grow: { flex: 1 },
+    ends: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 },
+    pattern: { alignItems: 'center', flexDirection: 'row', gap: 14, minHeight: 56 },
+});

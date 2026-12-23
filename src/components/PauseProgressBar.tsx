@@ -1,91 +1,69 @@
-import React, { useContext, useEffect, useRef } from "react";
-import { Animated, Easing, StyleSheet, View, ViewStyle } from "react-native";
-import { NowPlayingContext } from "../context/NowPlayingContext";
+import React, { useContext, useEffect, useState } from 'react';
+import { Animated, Easing, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { NowPlayingContext } from '../context/NowPlayingContext';
+import { colors } from '../theme';
 
-// A single bar that drains across both phases of a cycle:
-//  - while playing, over the countdown to the next skip/pause (countdownEndsAt)
-//  - during the Pause-mode rest gap, over the pause itself (pauseEndsAt)
-// Both phases expose a wall-clock end time and a total, so the same timing
-// animation tracks either one and picks up the true remaining fraction when
-// mounted partway through (e.g. opening fullscreen mid-cycle). The fill colour
-// switches on the phase so playing and pausing read differently at a glance.
-export const PauseProgressBar: React.FC<{
+export interface PauseProgressBarProps {
     height?: number;
-    playColor?: string;
-    pauseColor?: string;
-    trackColor?: string;
-    style?: ViewStyle;
-}> = ({
-    height = 6,
-    playColor = '#4f6cdd',
-    pauseColor = '#e8a13a',
-    trackColor = 'rgba(255,255,255,0.15)',
-    style,
-}) => {
-    const { isAutoPausing, pauseEndsAt, pauseTotal, countdownEndsAt, countdownTotal } = useContext(NowPlayingContext);
-    const progress = useRef(new Animated.Value(0)).current;
+    style?: StyleProp<ViewStyle>;
+}
 
-    // Pause takes precedence over the play countdown (the countdown is parked
-    // while paused anyway). Each phase supplies its own end time and total.
-    const pausing = isAutoPausing;
-    const endsAt = pausing ? pauseEndsAt : countdownEndsAt;
-    const total = pausing ? pauseTotal : countdownTotal;
-    const active = endsAt != null && total != null && total > 0;
+/**
+ * How much of the running play time or rest has passed. Pink or blue: blue
+ * means a rest, or a play time that ends in one. The time left is in words
+ * beside it, so it says nothing to screen readers.
+ */
+export const PauseProgressBar = ({ height = 6, style }: PauseProgressBarProps) => {
+    const {
+        isAutoPausing, pauseEndsAt, pauseTotal, countdownEndsAt, countdownTotal, countdownEndsWith, timeLeft,
+    } = useContext(NowPlayingContext);
+    const [progress] = useState(() => new Animated.Value(0));
+
+    const endsAt = isAutoPausing ? pauseEndsAt : countdownEndsAt;
+    const total = isAutoPausing ? pauseTotal : countdownTotal;
+    // With the timer off the countdown goes round and leads to nothing.
+    const shown = total !== null && total > 0 && (isAutoPausing || (countdownEndsWith !== null && countdownEndsWith !== 'repeat'));
+    // What is left while it stands still.
+    const standing = shown && endsAt === null ? timeLeft ?? total : null;
 
     useEffect(() => {
-        if(active) {
-            // Start from how much of the phase actually remains, then drain over
-            // just that time — not a fresh full duration — so a bar mounted
-            // mid-phase lines up with reality.
-            const remaining = Math.max(0, endsAt! - Date.now());
-            progress.setValue(remaining / total!);
-            const animation = Animated.timing(progress, {
-                toValue: 0,
-                duration: remaining,
-                // Linear so it drains at a constant rate over the whole phase; the
-                // default ease-in-out would crawl at the ends.
-                easing: Easing.linear,
-                // scaleX runs on the native driver (UI thread), so the drain stays
-                // smooth over a long play phase even while the 1s timeLeft tick
-                // re-renders every NowPlayingContext consumer. The end time only
-                // changes on phase start/pause/resume, so the animation isn't
-                // restarted per tick.
-                useNativeDriver: true,
-            });
-            animation.start();
-            return () => animation.stop();
+        if (!shown || total === null) {
+            progress.setValue(0);
+            return;
         }
-        progress.setValue(0);
-    }, [active, endsAt, total]);
+        if (endsAt === null) {
+            progress.setValue(1 - Math.min(1, (standing ?? total) / total));
+            return;
+        }
+        // From where it is now, over the time that is really left: right also
+        // when it is first shown halfway.
+        const left = Math.max(0, endsAt - Date.now());
+        progress.setValue(1 - Math.min(1, left / total));
+        const animation = Animated.timing(progress, {
+            toValue: 1,
+            duration: left,
+            easing: Easing.linear,
+            // On the UI thread: it moves smoothly whatever is rendered meanwhile.
+            useNativeDriver: true,
+        });
+        animation.start();
+        return () => animation.stop();
+    }, [progress, shown, endsAt, total, standing]);
 
-    if(!active) {
-        return null;
-    }
-
+    const rest = isAutoPausing || countdownEndsWith === 'rest';
     return (
-        <View style={[styles.track, { height, backgroundColor: trackColor }, style]}>
-            <Animated.View
-                style={[
-                    styles.fill,
-                    { backgroundColor: pausing ? pauseColor : playColor, transform: [{ scaleX: progress }] },
-                ]}
-            />
+        <View
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.track, { height, borderRadius: height / 2 }, style]}
+        >
+            <Animated.View style={[styles.fill, { backgroundColor: rest ? colors.info : colors.primary, transform: [{ scaleX: progress }] }]} />
         </View>
     );
 };
 
 const styles = StyleSheet.create({
-    track: {
-        width: '100%',
-        borderRadius: 999,
-        overflow: 'hidden',
-    },
-    fill: {
-        width: '100%',
-        height: '100%',
-        borderRadius: 999,
-        // Scale from the left edge so scaleX drains right-to-left instead of
-        // shrinking toward the centre.
-        transformOrigin: 'left',
-    },
+    track: { backgroundColor: colors.borderStrong, overflow: 'hidden', width: '100%' },
+    fill: { height: '100%', transformOrigin: 'left', width: '100%' },
 });

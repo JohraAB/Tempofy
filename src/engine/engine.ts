@@ -109,6 +109,8 @@ export const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
 export interface TrackSource {
     /** The playlist's id. */
     id: string;
+    /** The playlist's name, for a screen to show. */
+    name?: string;
     /** Every track of the playlist. */
     tracks: readonly TrackObject[];
 }
@@ -144,6 +146,8 @@ export interface EngineSnapshot {
         then: 'nextTrack' | 'resume';
         /** The track that plays when the rest is over. */
         trackAfter: TrackObject | undefined;
+        /** Whether that is a new track (true), or the one from before the rest goes on (false). */
+        startsTrack: boolean;
     } | null;
     restPattern: {
         lengths: number[];
@@ -169,10 +173,15 @@ export interface EngineSnapshot {
     /** The playlist the queue comes from and which of its tracks match. */
     selection: {
         sourceId: string | null;
+        sourceName: string | null;
+        /** Every track of that playlist. */
+        tracks: readonly TrackObject[];
         /** The one tempo the list was narrowed to, or null for every track. */
         tempo: number | null;
         /** The matching tracks: in playing order under one tempo, in playlist order under a pattern. */
         listed: TrackObject[];
+        /** Whether the queue was last built shuffled. */
+        shuffled: boolean;
         /** Goes up every time the selection was rebuilt. */
         revision: number;
     };
@@ -280,6 +289,8 @@ interface Rest {
     cued: boolean;
 }
 
+const NO_TRACKS: readonly TrackObject[] = [];
+
 const NO_COUNTDOWN: Countdown = { endsAt: null, remaining: null, total: null, capped: false };
 
 const describeError = (err: unknown): string => {
@@ -385,6 +396,19 @@ export class PlaybackEngine {
         };
     };
 
+    /**
+     * How far the track on screen has come, in ms, worked out from what Spotify
+     * last reported; null when Spotify is not on that track. It moves all the
+     * time, so it is asked for and not part of the snapshot.
+     */
+    getPosition(): number | null {
+        const track = this.target?.track ?? this.current?.track;
+        if (!this.observed || (track && this.observed.uri !== track.uri)) {
+            return null;
+        }
+        return this.reachedPosition();
+    }
+
     /** Resolves when no command is in flight. A rest in progress counts as in flight. */
     async settled(): Promise<void> {
         let seen: Promise<void>;
@@ -482,7 +506,8 @@ export class PlaybackEngine {
     /**
      * Plays a track the user picked, from its beginning. Under one tempo
      * `upcoming` is what plays after it; under a tempo pattern the pattern
-     * goes on from the step after the track's.
+     * goes on from the step after the track's. `step` is the step it was
+     * picked for, which decides when more than one step has the track.
      */
     selectTrack(
         track: TrackObject,
@@ -490,6 +515,7 @@ export class PlaybackEngine {
         upcoming: readonly TrackObject[],
         tempo: number | null = null,
         listed?: readonly TrackObject[],
+        step: number | null = null,
     ): void {
         this.source = source;
         this.shuffled = false;
@@ -504,7 +530,7 @@ export class PlaybackEngine {
         let entry: PlanEntry;
         if (this.config.tempoMode === 'pattern') {
             const plan = this.makePlan();
-            entry = { track, step: plan.stepOf(track) };
+            entry = { track, step: plan.stepOf(track, step) };
             plan.markPlayed(track);
             plan.continueAfter(entry.step);
             this.plan = plan;
@@ -2057,6 +2083,7 @@ export class PlaybackEngine {
                 index: this.rest.index,
                 then: this.rest.then,
                 trackAfter: this.rest.then === 'nextTrack' ? next?.track : this.current?.track,
+                startsTrack: this.rest.cued || this.rest.then === 'nextTrack',
             } : null,
             restPattern: { lengths, nextIndex, nextLength: lengths[nextIndex] },
             tempo: {
@@ -2070,8 +2097,11 @@ export class PlaybackEngine {
             },
             selection: {
                 sourceId: this.source?.id ?? null,
+                sourceName: this.source?.name ?? null,
+                tracks: this.source?.tracks ?? NO_TRACKS,
                 tempo: this.selectionTempo,
                 listed: this.listed,
+                shuffled: this.shuffled,
                 revision: this.revision,
             },
             error: this.error,

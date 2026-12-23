@@ -1,52 +1,37 @@
-import React, { useContext } from "react";
-import { ListItem, makeStyles } from '@rneui/themed'
-import { TrackObject } from "../helpers/types";
-import { Text } from '@rneui/themed';
-import { AppContext } from "../context/SpotifyContext";
-import { TouchableOpacity } from "react-native";
+import React, { memo } from 'react';
+import { artistsOf } from '../helpers/format';
+import { TrackObject } from '../helpers/types';
+import { BpmPill } from './BpmPill';
+import { Artwork, ListRow } from './ui';
 
-export const TrackListItem: React.FC<{ 
-    onPress?: (item: TrackObject) => void, 
-    onPressTempo?: (item: TrackObject) => void, 
-    item: TrackObject
- }> = ({
-    item,
-    onPress,
-    onPressTempo
-  }) => {
-    const {
-        name,
-        artists,
-        tempo
-    } = item;
-
-    const { playerState } = useContext(AppContext);
-    const styles = useStyles();
-    
-    const isPlaying = playerState && playerState.track.uri == item.uri;
-    
-    return (
-        <TouchableOpacity onPress={() => onPress && onPress(item)}>
-            <ListItem bottomDivider>
-                <ListItem.Content>
-                    <ListItem.Title style={isPlaying ? styles.playingText : styles.defaultText}>{name}</ListItem.Title>
-                    <ListItem.Subtitle>{artists && artists.map(artist => artist.name).join(' - ')}</ListItem.Subtitle>
-                </ListItem.Content>
-                <TouchableOpacity onPress={() => onPressTempo && onPressTempo(item)} style={{padding: 10}}>
-                    <Text>{tempo}</Text>
-                </TouchableOpacity>
-            </ListItem>
-        </TouchableOpacity>
-    )
+export interface TrackListItemProps {
+    item: TrackObject;
+    index: number;
+    /** The step of the tempo pattern it is played for, from 0. */
+    step?: number | null;
+    playing: boolean;
+    onPress: (item: TrackObject, index: number) => void;
+    /** Corrects the track's tempo. */
+    onFixTempo: (item: TrackObject) => void;
 }
 
-
-const useStyles = makeStyles((theme) => ({
-    defaultText: {
-        color: theme.colors.black
-    },
-    playingText: {
-        color: theme.colors.primary,
-        fontWeight: 'bold'
-    }
-}));
+/** A track in a playlist: press to play it, hold to correct its tempo. */
+export const TrackListItem = memo(({ item, index, step, playing, onPress, onFixTempo }: TrackListItemProps) => {
+    const artists = artistsOf(item);
+    const subtitle = typeof step === 'number' ? [`Tempo ${step + 1}`, artists].filter(Boolean).join(' · ') : artists;
+    return (
+        <ListRow
+            title={item.name}
+            subtitle={subtitle}
+            leading={<Artwork title={item.name} size={44} />}
+            end={<BpmPill tempo={item.tempo} />}
+            playing={playing}
+            onPress={() => onPress(item, index)}
+            onLongPress={() => onFixTempo(item)}
+            actions={[{ name: 'fixTempo', label: 'Fix tempo', onPress: () => onFixTempo(item) }]}
+            accessibilityLabel={[playing && 'Playing', item.name, subtitle, item.tempo ? `${item.tempo} BPM` : 'no BPM'].filter(Boolean).join(', ')}
+            accessibilityHint="Plays this track. Hold to fix its tempo."
+        />
+    );
+});
+TrackListItem.displayName = 'TrackListItem';

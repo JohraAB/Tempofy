@@ -1,5 +1,4 @@
 import React, { useContext } from 'react';
-import { Alert } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { NowPlayingContext, NowPlayingContextProvider } from '../NowPlayingContext';
 import { QueueContext } from '../QueueContext';
@@ -180,7 +179,6 @@ describe('NowPlayingContext', () => {
     });
 
     it('says when Spotify could not be reached', async () => {
-        jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
         jest.spyOn(console, 'log').mockImplementation(() => undefined);
         const { player, result } = await mounted();
         player.fail('playUri', Object.assign(new Error('Connection attempt failed.'), { code: 'CONNECTION_FAILED' }));
@@ -206,7 +204,6 @@ describe('NowPlayingContext', () => {
     });
 
     it("says so when a track could not be played, and tries again when asked", async () => {
-        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
         // The engine logs the failure.
         jest.spyOn(console, 'log').mockImplementation(() => undefined);
         const { player, result } = await mounted();
@@ -219,16 +216,25 @@ describe('NowPlayingContext', () => {
 
         expect(result.current.now.error).toEqual({ track: a, message: 'Track is not available', connection: false });
         expect(result.current.now.connectionLost).toBe(false);
-        expect(alert).toHaveBeenCalledWith("Couldn't play Track a", 'Track is not available', expect.any(Array));
 
         player.succeed('playUri');
-        const buttons = alert.mock.calls[0][2] ?? [];
         await act(async () => {
-            buttons.find(button => button.text === 'Try again')?.onPress?.();
+            result.current.now.retry();
         });
         await waitFor(() => expect(result.current.now.phase).toBe('playing'));
 
         expect(result.current.now.error).toBeNull();
         expect(result.current.queue.currentTrack).toBe(a);
+    });
+
+    it('keeps what Spotify last said while the connection is down, and drops it at sign-out', async () => {
+        const { result, update } = await setup();
+        const playerState = { isPaused: false, playbackPosition: 0, track: { uri: 'spotify:track:x', name: 'x', duration: 1, artist: { name: 'y' } } };
+        await update({ playerState });
+        await update({ playerState: undefined });
+        expect(result.current.now.spotifyState).toEqual(playerState);
+        await update({ isConnected: false });
+        await update({ isConnected: true });
+        expect(result.current.now.spotifyState).toBeUndefined();
     });
 });

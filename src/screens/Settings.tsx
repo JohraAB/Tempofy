@@ -1,23 +1,116 @@
-import React, { useContext } from "react";
-import { FlatList, View, Alert } from "react-native";
-import { ListItem, Button } from '@rneui/themed';
-import { SettingsContext } from "../context/SettingsContext";
-import { AppContext } from "../context/SpotifyContext";
-import { snapRestLength } from "../engine/patterns";
+import React, { useContext } from 'react';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import Constants from 'expo-constants';
+import * as Linking from 'expo-linking';
+import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
+import { AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, SectionHeading, Stepper } from '../components/ui';
+import { SettingsContext } from '../context/SettingsContext';
+import { AppContext } from '../context/SpotifyContext';
+import { formatRests, formatSeconds } from '../helpers/format';
+import { colors, radii, spacing } from '../theme';
 
-export const SettingScreen = () => {
+/** Intro and outro, in seconds. */
+const SKIP = { min: 0, max: 60, step: 5 } as const;
+/** The width of the tempo window, in BPM. */
+const RANGE = { min: 1, max: 20 } as const;
+
+const seconds = (value: number) => formatSeconds(value * 1000);
+
+export const SettingScreen = ({ navigation }: any) => {
     const {
-        introSkipTime, setIntroSkipTime,
-        outroSkipTime, setOutroSkipTime,
-        restPattern, setRestPattern,
-        bpmRange, setBpmRange
+        introSkipTime, setIntroSkipTime, outroSkipTime, setOutroSkipTime, restPattern, bpmRange, setBpmRange,
     } = useContext(SettingsContext);
-    const { isConnected, remoteConnected, authenticate, disconnect, reconnect } = useContext(AppContext);
+
+    return (
+        <ScreenContainer
+            header={<ScreenHeader title="Settings" variant="compact" onBack={() => navigation.goBack()} />}
+            contentStyle={styles.content}
+        >
+            <SectionHeading title="Playback" style={styles.heading} />
+            <Card style={styles.card}>
+                <Stepper
+                    label="Skip intro"
+                    description={introSkipTime > 0
+                        ? `Starts each track ${formatSeconds(introSkipTime)} in. One you pick yourself starts from the top.`
+                        : 'Starts each track from the beginning.'}
+                    value={introSkipTime / 1000}
+                    {...SKIP}
+                    unit="seconds"
+                    format={seconds}
+                    onChange={value => setIntroSkipTime(value * 1000)}
+                    style={styles.row}
+                />
+                <Stepper
+                    label="Skip outro"
+                    description={outroSkipTime > 0
+                        ? `Moves on ${formatSeconds(outroSkipTime)} before a track ends, when the timer is on.`
+                        : 'Plays each track to its end.'}
+                    value={outroSkipTime / 1000}
+                    {...SKIP}
+                    unit="seconds"
+                    format={seconds}
+                    onChange={value => setOutroSkipTime(value * 1000)}
+                    style={[styles.row, styles.divided]}
+                />
+                <Stepper
+                    label="Tempo range"
+                    description={`Tracks up to ${bpmRange} BPM above the tempo you pick are included.`}
+                    value={bpmRange}
+                    {...RANGE}
+                    unit="BPM"
+                    format={value => `${value} BPM`}
+                    onChange={setBpmRange}
+                    style={[styles.row, styles.divided]}
+                />
+                <Pressable
+                    onPress={() => navigation.navigate('RestPattern')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Rest pattern, ${formatRests(restPattern)}`}
+                    accessibilityHint="Opens the rests, to change them"
+                    style={({ pressed }) => [styles.link, styles.divided, pressed && styles.pressed]}
+                >
+                    <View style={styles.linkText}>
+                        <AppText variant="rowTitle">Rest pattern</AppText>
+                        <AppText variant="secondary" color="textMuted">How long the music rests when the timer stops it.</AppText>
+                    </View>
+                    <AppText variant="numeral">{formatRests(restPattern)}</AppText>
+                    <Icon name="chevron-right" size={20} />
+                </Pressable>
+            </Card>
+
+            <SectionHeading title="Spotify" style={styles.heading} />
+            <SpotifyAccount />
+
+            <SectionHeading title="About" style={styles.heading} />
+            <Card style={styles.card}>
+                <Pressable
+                    onPress={() => {
+                        Linking.openURL('https://www.patreon.com/tempofy').catch(() => {});
+                        logEvent(getAnalytics(), 'read_more');
+                    }}
+                    accessibilityRole="link"
+                    accessibilityLabel="Support Tempofy on Patreon"
+                    style={({ pressed }) => [styles.line, pressed && styles.pressed]}
+                >
+                    <AppText variant="rowTitle" style={styles.linkText}>Support Tempofy on Patreon</AppText>
+                    <Icon name="chevron-right" size={20} />
+                </Pressable>
+                <View accessible style={[styles.line, styles.divided]}>
+                    <AppText variant="rowTitle" style={styles.linkText}>Version</AppText>
+                    <AppText variant="line" color="textMuted">{Constants.expoConfig?.version ?? '–'}</AppText>
+                </View>
+            </Card>
+        </ScreenContainer>
+    );
+};
+
+const SpotifyAccount = () => {
+    const { isConnected, remoteConnected, isPremium, user, authenticate, authenticating, disconnect, reconnect } = useContext(AppContext);
 
     const onDisconnect = () => {
         Alert.alert(
             'Disconnect Spotify?',
-            'You will need to reconnect to keep using Tempofy.',
+            'The music stops, and you will need to connect again to keep using Tempofy.',
             [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Disconnect', style: 'destructive', onPress: () => { disconnect(); } },
@@ -25,123 +118,60 @@ export const SettingScreen = () => {
         );
     };
 
-    // `scale` is the multiplier between the value shown in the input and the
-    // stored value. Times are entered in seconds but stored in ms (scale 1000);
-    // the BPM range is a raw number (scale 1). `min` is the lowest accepted
-    // value, in displayed units — it stops negative/zero entries that would
-    // break playback (negative timeouts, an empty/inverted BPM filter window).
-    const settings = [
-        {
-            key: 'introSkipTime',
-            name: 'Intro skip time',
-            value: introSkipTime,
-            dispatch: setIntroSkipTime,
-            scale: 1000,
-            unit: 'sec',
-            min: 0
-        },
-        {
-            key: 'outroSkipTime',
-            name: 'Outro skip time',
-            value: outroSkipTime,
-            dispatch: setOutroSkipTime,
-            scale: 1000,
-            unit: 'sec',
-            min: 0
-        },
-        {
-            // One rest length, used every time. The rest pattern can hold up
-            // to six; its editor comes with the rebuilt screens. A rest is 5
-            // to 300 s in steps of 5, so what is typed is taken to the
-            // nearest such length.
-            key: 'pauseTime',
-            name: 'Pause time',
-            value: restPattern[0],
-            dispatch: (value: number) => setRestPattern([snapRestLength(value)]),
-            scale: 1000,
-            unit: 'sec',
-            min: 0
-        },
-        {
-            key: 'bpmRange',
-            name: 'BPM range',
-            value: bpmRange,
-            dispatch: setBpmRange,
-            scale: 1,
-            unit: 'bpm',
-            min: 1
-        }
-    ];
-
-    function numberWithCommas(input: string) {
-        return parseFloat(input.replace(/,/g, '.'))
+    if (!isConnected) {
+        return (
+            <Card style={styles.account}>
+                <AppText variant="line" color="textMuted">Not connected. Tempofy plays through Spotify Premium.</AppText>
+                <Button title="Connect Spotify" size="medium" loading={authenticating} onPress={() => { authenticate(); }} />
+            </Card>
+        );
     }
 
-    const onChange = (setting: any, input: string) => {
-        const parsed = numberWithCommas(input);
-        // Ignore non-numeric / empty input rather than storing NaN.
-        if(isNaN(parsed)) {
-            return;
-        }
-        const value = Math.max(parsed, setting.min) * setting.scale;
-        setting.dispatch(value);
-    }
-
-    const renderItem = ({ item }:any) => (
-        <ListItem bottomDivider >
-            <ListItem.Content>
-                <ListItem.Title>{item.name}</ListItem.Title>
-            </ListItem.Content>
-            <ListItem.Input
-                keyboardType="decimal-pad"
-                placeholder={(item.value/item.scale).toString()}
-                onChangeText={(value: any) => onChange(item, value)}
-            />
-            <ListItem.Subtitle>{item.unit}</ListItem.Subtitle>
-        </ListItem>
-    )
-
+    const name = user.display_name || 'Your Spotify account';
+    const plan = isPremium === undefined ? '' : isPremium ? ' · Premium' : ' · Not Premium';
     return (
-        <View style={{ flex: 1 }}>
-            <FlatList
-                data={settings}
-                renderItem={renderItem}
-            />
-            {!isConnected ? (
-                // No token at all: log in.
-                <Button
-                    title="Connect to Spotify"
-                    onPress={() => authenticate()}
-                    icon={{ name: 'spotify', type: 'font-awesome' }}
-                    iconRight
-                    containerStyle={{ margin: 16 }}
-                />
-            ) : remoteConnected ? (
-                // Logged in and App Remote attached: the only action left is logout.
-                <Button
-                    title="Disconnect Spotify"
-                    type="outline"
-                    onPress={onDisconnect}
-                    containerStyle={{ margin: 16 }}
-                />
-            ) : (
-                // Logged in but App Remote dropped — the user reads this as
-                // "disconnected", so offer to reconnect, and keep logout reachable.
-                <View style={{ margin: 16 }}>
-                    <Button
-                        title="Reconnect Spotify"
-                        onPress={() => reconnect()}
-                        icon={{ name: 'spotify', type: 'font-awesome' }}
-                        iconRight
-                    />
-                    <Button
-                        title="Disconnect Spotify"
-                        type="clear"
-                        onPress={onDisconnect}
-                        containerStyle={{ marginTop: 8 }}
-                    />
+        <Card style={styles.card}>
+            <View style={styles.person}>
+                <Artwork title={name} size={40} radius={radii.full} />
+                <View accessible style={styles.linkText}>
+                    <AppText variant="rowTitle">{name}</AppText>
+                    {/* The Spotify app closes the connection by itself after a while without music. */}
+                    <AppText variant="secondary" color="textMuted">
+                        {remoteConnected ? `Connected${plan}` : `Signed in${plan}. The Spotify app is asleep.`}
+                    </AppText>
                 </View>
-            )}
-        </View>
-    )
-}
+                {!remoteConnected && (
+                    <Button
+                        title="Reconnect"
+                        variant="tonal"
+                        size="compact"
+                        accessibilityHint="Wakes the Spotify app. The music starts."
+                        onPress={() => { reconnect(); }}
+                    />
+                )}
+            </View>
+            <Pressable
+                onPress={onDisconnect}
+                accessibilityRole="button"
+                accessibilityLabel="Disconnect Spotify"
+                style={({ pressed }) => [styles.line, styles.divided, pressed && styles.pressed]}
+            >
+                <AppText variant="rowTitle" color="warning">Disconnect</AppText>
+            </Pressable>
+        </Card>
+    );
+};
+
+const styles = StyleSheet.create({
+    content: { paddingBottom: spacing.xl, paddingHorizontal: spacing.lg },
+    heading: { marginTop: spacing.sm, paddingBottom: 6, paddingHorizontal: spacing.xs },
+    card: { paddingVertical: 0 },
+    account: { gap: spacing.md, paddingVertical: spacing.lg },
+    row: { minHeight: 76, paddingVertical: 10 },
+    divided: { borderTopColor: colors.border, borderTopWidth: 1 },
+    link: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', minHeight: 76, paddingVertical: 10 },
+    linkText: { flexBasis: 120, flexGrow: 1, flexShrink: 1 },
+    line: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row', minHeight: 52, paddingVertical: spacing.sm },
+    person: { alignContent: 'center', alignItems: 'center', columnGap: spacing.md, flexDirection: 'row', flexWrap: 'wrap', minHeight: 68, paddingVertical: spacing.sm, rowGap: spacing.sm },
+    pressed: { opacity: 0.6 },
+});

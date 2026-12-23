@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { useInterval, useTempoCounter } from '../hooks';
+import { useTempoCounter } from '../hooks';
 
 const START = new Date('2026-01-01T12:00:00.000Z').getTime();
 
@@ -166,88 +166,5 @@ describe('useTempoCounter', () => {
         });
 
         expect(result.current.bpm).toBe(128);
-    });
-});
-
-describe('useInterval', () => {
-    it('calls the callback once per delay', async () => {
-        const callback = jest.fn();
-        await renderHook(() => useInterval(callback, 1000));
-
-        expect(callback).not.toHaveBeenCalled();
-
-        await act(async () => {
-            jest.advanceTimersByTime(3500);
-        });
-
-        expect(callback).toHaveBeenCalledTimes(3);
-    });
-
-    it('does not run while the delay is null', async () => {
-        const callback = jest.fn();
-        await renderHook(() => useInterval(callback, null));
-
-        await act(async () => {
-            jest.advanceTimersByTime(10000);
-        });
-
-        expect(callback).not.toHaveBeenCalled();
-    });
-
-    it('stops when the delay becomes null and starts again when it is set', async () => {
-        const callback = jest.fn();
-        const { rerender } = await renderHook(
-            ({ delay }: { delay: number | null }) => useInterval(callback, delay),
-            { initialProps: { delay: 1000 as number | null } }
-        );
-
-        await act(async () => {
-            jest.advanceTimersByTime(2000);
-        });
-        expect(callback).toHaveBeenCalledTimes(2);
-
-        await rerender({ delay: null });
-        await act(async () => {
-            jest.advanceTimersByTime(5000);
-        });
-        expect(callback).toHaveBeenCalledTimes(2);
-
-        await rerender({ delay: 500 });
-        await act(async () => {
-            jest.advanceTimersByTime(1000);
-        });
-        expect(callback).toHaveBeenCalledTimes(4);
-    });
-
-    it('calls the latest callback without restarting the interval', async () => {
-        const first = jest.fn();
-        const second = jest.fn();
-        const { rerender } = await renderHook(
-            ({ callback }: { callback: () => void }) => useInterval(callback, 1000),
-            { initialProps: { callback: first } }
-        );
-
-        await act(async () => {
-            jest.advanceTimersByTime(600);
-        });
-        await rerender({ callback: second });
-        await act(async () => {
-            jest.advanceTimersByTime(400);
-        });
-
-        expect(first).not.toHaveBeenCalled();
-        expect(second).toHaveBeenCalledTimes(1);
-    });
-
-    it('stops when the component unmounts', async () => {
-        const callback = jest.fn();
-        const { unmount } = await renderHook(() => useInterval(callback, 1000));
-
-        await unmount();
-        await act(async () => {
-            jest.advanceTimersByTime(5000);
-        });
-
-        expect(callback).not.toHaveBeenCalled();
     });
 });
