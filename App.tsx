@@ -11,6 +11,7 @@ import { NowPlayingBar } from './src/components/NowPlayingBar';
 import { TrackScreen } from './src/screens/Tracks';
 import { TempoScreen } from './src/screens/Tempo';
 import { SettingsContextProvider } from './src/context/SettingsContext';
+import { SetupsContextProvider } from './src/context/SetupsContext';
 import { TempoContextProvider } from './src/context/TempoContext';
 import { NowPlayingContextProvider } from './src/context/NowPlayingContext';
 import { navigationRef } from './src/navigation';
@@ -21,6 +22,9 @@ import { SettingScreen } from './src/screens/Settings';
 import { PlayerScreen } from './src/screens/Player';
 import { RestPatternScreen } from './src/screens/RestPattern';
 import { TempoPatternScreen } from './src/screens/TempoPattern';
+import { SetupsScreen } from './src/screens/Setups';
+import { SaveSetupScreen } from './src/screens/SaveSetup';
+import { ChangeSetupScreen } from './src/screens/ChangeSetup';
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
 
@@ -100,7 +104,9 @@ const Providers = (props: Props) => (
         <SettingsContextProvider>
             <TempoContextProvider>
                 <NowPlayingContextProvider>
-                    {props.children}
+                    <SetupsContextProvider>
+                        {props.children}
+                    </SetupsContextProvider>
                 </NowPlayingContextProvider>
             </TempoContextProvider>
         </SettingsContextProvider>
@@ -118,6 +124,9 @@ const NavigationRoutes = () => (
         <Stack.Screen name="Tempo" component={TempoScreen} />
         <Stack.Screen name="TempoPattern" component={TempoPatternScreen} />
         <Stack.Screen name="RestPattern" component={RestPatternScreen} />
+        <Stack.Screen name="Setups" component={SetupsScreen} />
+        <Stack.Screen name="SaveSetup" component={SaveSetupScreen} />
+        <Stack.Screen name="ChangeSetup" component={ChangeSetupScreen} />
         <Stack.Screen name="Settings" component={SettingScreen} />
     </Stack.Navigator>
 );

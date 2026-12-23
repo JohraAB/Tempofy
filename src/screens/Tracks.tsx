@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { TrackFilterHeader } from '../components/TrackFilterHeader';
 import { TrackListItem } from '../components/TrackListItem';
@@ -9,6 +9,7 @@ import {
     AppText,
     Banner,
     Button,
+    Icon,
     IconButton,
     Message,
     ScreenContainer,
@@ -16,22 +17,26 @@ import {
     SectionHeading,
     SkeletonRow,
     useFits,
+    useAnnouncement,
     useJustMoved,
     useLargeText,
     useLowWindow,
 } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
+import { SetupsContext } from '../context/SetupsContext';
 import { TempoMode } from '../engine/patterns';
 import { planOrder } from '../engine/tempoPlan';
 import { countOf } from '../helpers/format';
+import { setupInUse } from '../helpers/setups';
 import { closestTempo, middleTempo, tempoLimits } from '../helpers/tempo';
 import { filterByTempo, queueAfter } from '../helpers/trackSelection';
 import { TrackObject } from '../helpers/types';
 import { useCurrentRoute } from '../navigation';
 import { usePlaylistTracks } from '../helpers/usePlaylistTracks';
+import { useSettingsNow } from '../helpers/useSettingsNow';
 import { useTempoStepper } from '../helpers/useTempoStepper';
-import { MIN_TOUCH_SIZE, colors, spacing } from '../theme';
+import { MIN_TOUCH_SIZE, colors, radii, spacing } from '../theme';
 
 const SKELETON_WIDTHS = [160, 120, 180, 140, 170, 130, 150, 110];
 
@@ -55,7 +60,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const nowPlaying = useNowPlayingView();
     const { retry, retrying } = useRetry();
     const connectionLost = nowPlaying.status === 'disconnected';
-    const playerInFront = useCurrentRoute() === 'Player';
+    const inFront = useCurrentRoute();
+    const playerInFront = inFront === 'Player';
 
     // This playlist as the engine takes it: the queue is built from these
     // tracks, and built again from them when the tempo changes, whether or
@@ -76,6 +82,14 @@ export const TrackScreen = ({ route, navigation }: any) => {
         onChoose: tempo => chooseTempo(tempo, source),
     });
     const { shown: tempo, pending, cancel, choose, flush } = stepper;
+
+    // The saved setup these settings are, until one of them is changed.
+    const { setups, lastUsed } = useContext(SetupsContext);
+    const inUse = setupInUse(setups, useSettingsNow(tempo), lastUsed[playlistId]);
+    const setupName = setups.length === 0 ? undefined : inUse ? `Setup: ${inUse.name}` : null;
+    useAnnouncement(setupName ?? '');
+    // A double tap on a setup comes back here with its second tap.
+    const justBack = useJustMoved(inFront === 'Setups' ? 'setups' : 'tracks');
 
     // Both buttons with their longest names on one line, in points at normal text size.
     const oneLine = useFits(326, 2 * spacing.lg);
@@ -203,15 +217,29 @@ export const TrackScreen = ({ route, navigation }: any) => {
 
     const editTempos = () => navigation.navigate('TempoPattern', { tracks });
     const editRests = () => navigation.navigate('RestPattern');
+    const openSetups = () => {
+        // A tempo that was pressed a moment ago counts.
+        flush();
+        navigation.navigate('Setups', { parent: { id: playlistId, name }, tracks });
+    };
 
     const header = (
         <>
             <ScreenHeader
                 title={name}
+                subtitle={largeText ? undefined : setupName}
                 variant="compact"
                 onBack={() => navigation.goBack()}
                 backLabel="Back to playlists"
-                actions={<IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />}
+                actions={(
+                    <>
+                        {/* A setup is for the tracks, so it waits for them. Large text leaves no room for it here. */}
+                        {!largeText && (
+                            <Button title="Setups" icon="bookmark-outline" variant="tonal" size="compact" onPress={openSetups} disabled={status !== 'loaded' || tracks.length === 0} />
+                        )}
+                        <IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />
+                    </>
+                )}
             />
             {/* Not in the list, which can be scrolled away from it: here the mini-player leaves "Reconnect" to this. */}
             {connectionLost && (
@@ -301,6 +329,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
                 // Down to the playing track at once, so that the list can open there.
                 initialNumToRender={Math.min(MOST_AT_ONCE, Math.max(10, playingAt + 12))}
                 testID="tracks"
+                pointerEvents={justBack ? 'none' : 'auto'}
                 onContentSizeChange={showPlaying}
                 onScrollToIndexFailed={onTooFar}
                 onScrollBeginDrag={leaveList}
@@ -310,15 +339,30 @@ export const TrackScreen = ({ route, navigation }: any) => {
                 stickyHeaderIndices={connectionLost ? [0] : [1]}
                 contentContainerStyle={styles.list}
                 ListHeaderComponent={connectionLost ? null : (
-                    <TrackFilterHeader
-                        stepper={stepper}
-                        limits={limits}
-                        onChangeMode={onChangeMode}
-                        onSlideEnd={onSlideEnd}
-                        onEditTempos={editTempos}
-                        onEditRests={editRests}
-                        showTimer={!settledNone}
-                    />
+                    <>
+                        {largeText && (
+                            <Pressable
+                                onPress={openSetups}
+                                accessibilityRole="button"
+                                accessibilityLabel={['Setups', inUse?.name].filter(Boolean).join(', in use: ')}
+                                style={({ pressed }) => [styles.setups, pressed && styles.pressed]}
+                            >
+                                <Icon name="bookmark-outline" />
+                                {/* One line whatever the name is, so that the buttons under it stay. */}
+                                <AppText variant="rowTitle" numberOfLines={1} style={styles.fill}>{setupName ?? 'Setups'}</AppText>
+                                <Icon name="chevron-right" />
+                            </Pressable>
+                        )}
+                        <TrackFilterHeader
+                            stepper={stepper}
+                            limits={limits}
+                            onChangeMode={onChangeMode}
+                            onSlideEnd={onSlideEnd}
+                            onEditTempos={editTempos}
+                            onEditRests={editRests}
+                            showTimer={!settledNone}
+                        />
+                    </>
                 )}
                 renderItem={({ item, index }) => (item === COUNT ? count : (
                     <TrackListItem
@@ -409,6 +453,18 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.lg,
     },
     fill: { flex: 1 },
+    setups: {
+        alignItems: 'center',
+        backgroundColor: colors.border,
+        borderRadius: radii.control,
+        flexDirection: 'row',
+        gap: spacing.sm,
+        marginHorizontal: spacing.lg,
+        marginTop: spacing.sm,
+        minHeight: 52,
+        paddingHorizontal: spacing.md,
+    },
+    pressed: { opacity: 0.6 },
     buttons: {
         borderTopColor: colors.raised,
         borderTopWidth: 1,
