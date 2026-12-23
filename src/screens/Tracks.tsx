@@ -108,8 +108,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const settledNone = none && !pending;
     const active = nowPlaying.status !== 'none';
     const hasButtons = !connectionLost && !settledNone;
-    // They come where "Any tempo" and "Go to" were, and the mini-player moves them up.
-    const buttonsMoved = useJustMoved(status !== 'loaded' || tracks.length === 0 ? null : hasButtons ? `there ${active}` : 'gone');
+    // They come where "Any tempo" and "Go to" were, and the mini-player moves them up, more so with its "Try again".
+    const buttonsMoved = useJustMoved(status !== 'loaded' || tracks.length === 0 ? null : hasButtons ? `there ${active} ${nowPlaying.status === 'failed'}` : 'gone');
 
     // Not after a correction: the row stays where it was.
     const sorted = useMemo(() => rows.every(({ track }, index) => (
@@ -225,7 +225,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
                 <Banner
                     title="Lost the connection to Spotify"
                     // It would leave no room for the list then. The mini-player names the track.
-                    message={largeText || lowWindow ? undefined : `Playback has stopped. Reconnect to play ${nowPlaying.title}.`}
+                    brief={largeText || lowWindow}
+                    message={`Playback has stopped. Reconnect to play ${nowPlaying.title}.`}
                     actionLabel="Reconnect"
                     onAction={retry}
                     actionLoading={retrying}

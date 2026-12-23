@@ -4,12 +4,14 @@ import { act, fireEvent, screen, userEvent, within } from '@testing-library/reac
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
 import { ScreenOptions, navigation, renderScreen, setWindow } from '../testing/harness';
+import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { TrackScreen } from '../Tracks';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), logEvent: jest.fn() }));
 jest.mock('@react-native-firebase/database', () => ({}));
 jest.mock('../../helpers/data', () => ({ getPlaylistTracks: jest.fn() }));
@@ -295,6 +297,27 @@ describe('Play and Shuffle', () => {
         expect(player.callsOf('play')).toHaveLength(1);
     });
 
+    it('take no press in the moment "Try again" above the mini-player comes or goes', async () => {
+        const { player, advance } = await renderScreen(<><TrackScreen route={route} navigation={navigation} /><NowPlayingBar /></>);
+        await press(/^Track slow/);
+        await advance(500);
+        player.fail('playUri', new Error('No'));
+        await press('Play from top');
+        await advance(0);
+        expect(screen.getByText('Try again')).toBeTruthy();
+        const plays = () => player.callsOf('play').length;
+        const before = plays();
+        await press('Shuffle and restart');
+        expect(plays()).toBe(before);
+        await advance(500);
+        player.succeed('playUri');
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Try again'));
+        expect(screen.queryByText('Try again')).toBeNull();
+        await press('Shuffle and restart');
+        await advance(0);
+        expect(plays()).toBe(before + 1);
+    });
+
     it('stay, but do nothing, while the slider is where no track is', async () => {
         const { advance } = await open();
         await press('10 BPM faster');
@@ -497,4 +520,19 @@ it.each([[1, 844, 1], [1.6, 844, 0], [1, 390, 0]])('offers to reconnect also whe
     expect(screen.getByText("Couldn't load the tracks")).toBeTruthy();
     expect(button('Reconnect')).toBeTruthy();
     expect(screen.queryAllByText(/^Playback has stopped/)).toHaveLength(messages);
+});
+
+it('has Reconnect beside the text on a phone on its side, also with large text', async () => {
+    const { player, advance, setApp, setSetting } = await open({ fontScale: 1.6 });
+    player.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+    await press(/^Track mid,/);
+    await advance(0);
+    await setApp({ remoteConnected: false });
+    const direction = () => StyleSheet.flatten(screen.getByRole('alert').parent!.props.style).flexDirection;
+    expect(direction()).toBe('column');
+    setWindow({ width: 844, height: 390, fontScale: 1.6 });
+    await setSetting('bpmRange', 6);
+    expect(direction()).toBe('row');
+    // Read out in full, also where it is not shown.
+    expect(screen.getByRole('alert', { name: /Playback has stopped/ })).toBeTruthy();
 });

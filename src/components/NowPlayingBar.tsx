@@ -28,7 +28,7 @@ export const NowPlayingBar = () => {
     // "No connection" and "Reconnect" on one line, also while that turns.
     const beside = useFits(170, 147);
     // It comes up where something else was pressed.
-    const justCame = useJustMoved(view.status === 'none' ? 'gone' : 'there');
+    const justCame = useJustMoved(view.status === 'none' ? 'gone' : view.status === 'failed' ? 'with a message' : 'there');
 
     if (!isConnected || view.status === 'none' || route === 'Player') {
         return null;

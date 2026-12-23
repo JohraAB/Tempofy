@@ -764,6 +764,7 @@ describe('the mini-player', () => {
         await press('Play');
         await advance(0);
         await setApp({ remoteConnected: false });
+        await advance(500);
         const release = spotify.hold('resume');
         await press('Reconnect');
         expect(button('Reconnect')).toBeBusy();
@@ -780,7 +781,7 @@ describe('the mini-player', () => {
         await report(spotify.playerState());
         spotify.fail('resume', new Error('No'));
         await press('Play');
-        await advance(0);
+        await advance(500);
         const release = spotify.hold('resume');
         await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Try again'));
         expect(screen.getByText('Trying Track a again')).toBeTruthy();

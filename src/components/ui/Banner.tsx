@@ -10,6 +10,8 @@ import { useLowWindow } from './useLowWindow';
 export interface BannerProps {
     title: string;
     message?: string;
+    /** No room for the message: it is only read out. */
+    brief?: boolean;
     /** warning: a problem. info: something to do with a rest. */
     tone?: 'warning' | 'info';
     /** The way out. */
@@ -28,7 +30,7 @@ export interface BannerProps {
 }
 
 /** Something that stays true until it is dealt with, with a way out. */
-export const Banner = ({ title, message, tone = 'warning', actionLabel, onAction, actionLoading, otherLabel, onOther, stacked: big = false, silent = false, style }: BannerProps) => {
+export const Banner = ({ title, message, brief = false, tone = 'warning', actionLabel, onAction, actionLoading, otherLabel, onOther, stacked: big = false, silent = false, style }: BannerProps) => {
     // With large text the button goes under it instead of squeezing it. A
     // phone on its side has the width for both, and not the height.
     const largeText = useLargeText();
@@ -40,7 +42,7 @@ export const Banner = ({ title, message, tone = 'warning', actionLabel, onAction
         <View style={[styles.banner, stacked && styles.stacked, { borderColor: colors[tone] }, style]}>
             <View accessible accessibilityRole="alert" accessibilityLiveRegion="polite" accessibilityLabel={spoken} style={stacked ? undefined : styles.text}>
                 <AppText variant={big ? 'headerTitle' : 'rowTitle'}>{title}</AppText>
-                {message !== undefined && <AppText variant="secondary" color="textMuted">{message}</AppText>}
+                {message !== undefined && !brief && <AppText variant="secondary" color="textMuted">{message}</AppText>}
             </View>
             {actionLabel !== undefined && onAction && (
                 <View style={stacked && styles.actions}>
