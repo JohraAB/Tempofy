@@ -1,6 +1,7 @@
 import {
     codeOf,
     describeAuthError,
+    describeTokenError,
     isConnectionError,
     isNothingToPause,
     isRefreshTokenRejected,
@@ -95,5 +96,18 @@ describe('describeAuthError', () => {
     it('passes any other message through', () => {
         expect(describeAuthError(sdkError('NETWORK_ERROR', 'The network is down', 'Auth'))).toBe('The network is down');
         expect(describeAuthError('plain text')).toBe('plain text');
+    });
+});
+
+describe('describeTokenError', () => {
+    it('says what to do when there is no network', () => {
+        const err = sdkError('NETWORK_ERROR', 'The Internet connection appears to be offline.', 'Auth');
+
+        expect(describeTokenError(err)).toBe("Tempofy can't reach Spotify. Check your internet connection, then try again.");
+    });
+
+    it('passes any other message through', () => {
+        expect(describeTokenError(sdkError('TOKEN_SWAP_FAILED', 'Token swap server returned HTTP 500', 'Auth')))
+            .toBe('Token swap server returned HTTP 500');
     });
 });

@@ -79,6 +79,19 @@ export function isNothingToPause(err: unknown): boolean {
     return messageOf(err).toLowerCase().includes('the request failed');
 }
 
+/**
+ * What to tell the user when no access token could be had, so nothing could
+ * be sent to Spotify. Without network (the usual cause: the app was started
+ * offline and is still offline) the SDK's message is the platform's own, so
+ * it is replaced by one that says what to do.
+ */
+export function describeTokenError(err: unknown): string {
+    if (codeOf(err) === 'NETWORK_ERROR') {
+        return "Tempofy can't reach Spotify. Check your internet connection, then try again.";
+    }
+    return messageOf(err);
+}
+
 const AUTH_SERVICE_UNKNOWN_ERROR = 'AUTHENTICATION_SERVICE_UNKNOWN_ERROR';
 
 /**

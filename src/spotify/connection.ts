@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { AppRemote, Player } from '@wwdrew/expo-spotify-sdk';
 import { PlayerState } from '../helpers/types';
 import { isAudioPlaying, isAudioActivityAvailable } from '../../modules/expo-audio-activity';
-import { messageOf } from './errors';
+import { codeOf, describeTokenError, messageOf } from './errors';
 import { mapSdkPlayerState } from './player';
 
 // The connection to the Spotify app on the phone (the App Remote): connecting
@@ -19,6 +19,8 @@ interface ConnectionOptions {
     /** Whether a failed connect should be shown to the user: only when they asked to connect. */
     shouldReportConnectError: () => boolean;
     reportConnectionError: (message: string) => void;
+    /** For a reconnect that could not get a token: there is nothing to reconnect with. */
+    reportTokenError: (message: string) => void;
     clearError: () => void;
 }
 
@@ -31,7 +33,14 @@ export interface SpotifyConnection {
 }
 
 export function useSpotifyConnection(options: ConnectionOptions): SpotifyConnection {
-    const { accessToken, getAccessToken, shouldReportConnectError, reportConnectionError, clearError } = options;
+    const {
+        accessToken,
+        getAccessToken,
+        shouldReportConnectError,
+        reportConnectionError,
+        reportTokenError,
+        clearError,
+    } = options;
     const [remoteConnected, setRemoteConnected] = useState(() => AppRemote.isConnected());
     const [playerState, setPlayerState] = useState<PlayerState>();
     const hasToken = accessToken !== null;
@@ -108,8 +117,16 @@ export function useSpotifyConnection(options: ConnectionOptions): SpotifyConnect
     const reconnect = useCallback(async () => {
         let token: string;
         try {
+            // Also the moment a session that started offline gets its token,
+            // when the network is back.
             token = await getAccessToken();
-        } catch {
+        } catch (err) {
+            // The user pressed a button, so say why nothing happened. The one
+            // case with nothing to say is no session at all: the sign-in
+            // screen covers that.
+            if (codeOf(err) !== 'NOT_SIGNED_IN') {
+                reportTokenError(describeTokenError(err));
+            }
             return;
         }
         clearError();
@@ -118,7 +135,7 @@ export function useSpotifyConnection(options: ConnectionOptions): SpotifyConnect
         } catch (err) {
             reportConnectionError(messageOf(err) || "Failed to reconnect to Spotify");
         }
-    }, [getAccessToken, clearError, reportConnectionError]);
+    }, [getAccessToken, clearError, reportConnectionError, reportTokenError]);
 
     const disconnectRemote = useCallback(async () => {
         try { await AppRemote.disconnect(); } catch {}

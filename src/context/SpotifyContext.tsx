@@ -134,14 +134,14 @@ export const AppContextProvider = (props: Props) => {
     }, [userPressedConnected]);
 
     const clearError = useCallback(() => setError(undefined), []);
-    const reportProfileError = useCallback((message: string) => setError({ message, kind: "generic" }), []);
+    const reportGenericError = useCallback((message: string) => setError({ message, kind: "generic" }), []);
     const reportConnectionError = useCallback((message: string) => setError({ message, kind: "connection" }), []);
     const shouldReportConnectError = useCallback(() => userPressedConnectedRef.current, []);
 
     const session = useSpotifySession({
         manager: sessionManager,
         api: dataApi,
-        onProfileError: reportProfileError,
+        onProfileError: reportGenericError,
     });
 
     const connection = useSpotifyConnection({
@@ -149,6 +149,7 @@ export const AppContextProvider = (props: Props) => {
         getAccessToken,
         shouldReportConnectError,
         reportConnectionError,
+        reportTokenError: reportGenericError,
         clearError,
     });
 
