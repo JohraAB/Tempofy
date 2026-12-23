@@ -468,9 +468,7 @@ export class PlaybackEngine {
                 this.resumeCountdown();
             }
         } else if (previous === 'off' && this.config.timerMode === 'skip') {
-            // What was left of the hidden round could be a second: a tap on
-            // Auto-skip would then change the track. It gets a whole part.
-            this.setCountdown(this.estimatePosition(), this.currentDuration(), playing);
+            this.startWholePart(playing);
         } else if (previous === 'off') {
             // With the timer off the countdown does not look at the outro.
             const position = this.estimatePosition();
@@ -482,6 +480,23 @@ export class PlaybackEngine {
         this.publish();
         if (playing) {
             this.armCountdownTimer();
+        }
+    }
+
+    /**
+     * Auto-skip was switched on from off. What was left of the hidden round
+     * could be a second, and the tap would then change the track: it gets a
+     * whole part. In its outro already, the track plays to its end.
+     */
+    private startWholePart(playing: boolean): void {
+        const position = this.estimatePosition();
+        const duration = this.currentDuration();
+        this.setCountdown(position, duration, playing);
+        if (this.countdown.total === 0) {
+            const total = Math.max(duration - MIN_OUTRO_MS - position, 0);
+            this.countdown = playing
+                ? { endsAt: this.clock.now() + total, remaining: null, total, capped: true }
+                : { endsAt: null, remaining: total, total, capped: true };
         }
     }
 
@@ -1080,7 +1095,7 @@ export class PlaybackEngine {
             }
             this.guard = null;
         }
-        if (this.endedAtCountdown(reached)) {
+        if (this.endedAtCountdown(reached) || this.skipIsOverdue(observed)) {
             this.takeSeed(observed.uri);
             this.run(flow => this.countdownReached(flow));
         } else if (this.phase !== 'resting') {
@@ -1102,6 +1117,18 @@ export class PlaybackEngine {
         return this.phase === 'playing' && this.countdown.endsAt !== null && this.countdown.capped
             && this.config.timerMode !== 'off'
             && reached >= this.currentDuration() - REMOTE_PREVIOUS_JUMP_MS;
+    }
+
+    /**
+     * With Auto-skip: the app was away past the end of the part, and Spotify
+     * went on by itself, maybe to a track left in its queue. Nobody pressed
+     * anything, so what the countdown leads to follows. After the last track
+     * something that is not from this playlist is left alone: it was picked in
+     * Spotify.
+     */
+    private skipIsOverdue({ uri, isPaused }: { uri: string; isPaused: boolean }): boolean {
+        return this.phase === 'playing' && !isPaused && this.config.timerMode === 'skip' && this.isCountdownLate()
+            && (this.upcoming.length > 0 || (this.source?.tracks.some(track => track.uri === uri) ?? false));
     }
 
     /**
@@ -1466,6 +1493,7 @@ export class PlaybackEngine {
             this.doubtSeeds();
         }
         if (this.isCountdownLate()) {
+            const wasOff = this.config.timerMode === 'off';
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (!state || state.isPaused) {
                 // Paused from elsewhere while the app was away, or Spotify has
@@ -1478,6 +1506,12 @@ export class PlaybackEngine {
                 this.countdown = NO_COUNTDOWN;
                 this.phase = 'paused';
                 this.publish();
+                return;
+            }
+            if (wasOff && this.config.timerMode === 'skip') {
+                this.startWholePart(true);
+                this.publish();
+                this.armCountdownTimer();
                 return;
             }
             const uri = state.track.uri;

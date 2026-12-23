@@ -3776,17 +3776,22 @@ describe('Auto-skip: the next track, without a rest', () => {
         expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
     });
 
-    describe.each([['timer', false], ['report', true]] as const)('after an absence in which Spotify played what was left in its queue (the %s comes first)', (_name, reportFirst) => {
+    describe.each([
+        ['timer', false, 300000],
+        ['report', true, 300000],
+        ['timer', false, 30000],
+        ['report', true, 30000],
+    ] as const)('after an absence in which Spotify played what was left in its queue (the %s comes first: %s, parts of %s ms)', (_name, reportFirst, autoSkipTime) => {
         const short = ['a1', 'b1', 'c1', 'd1'].map(id => track(id, 120, 100000));
 
         /** On the track at `at`, that plays to its outro; then Spotify goes on with the second one, which it still had. */
         const leftover = async (at: number) => {
-            const ctx = setup({ config: { timerMode: 'skip', autoSkipTime: 300000 } });
+            const ctx = setup({ config: { timerMode: 'skip', autoSkipTime } });
             ctx.player.state.duration = 100000;
             ctx.engine.selectTrack(short[0], sourceOf(short), short.slice(1));
             await ctx.flush();
             for (let step = 0; step < at; step++) {
-                await ctx.advance(step === 0 ? 95000 : 80000);
+                await ctx.advance(Math.min(autoSkipTime, step === 0 ? 95000 : 80000));
                 await ctx.settleCue();
                 ctx.report();
             }
@@ -3811,6 +3816,17 @@ describe('Auto-skip: the next track, without a rest', () => {
             expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: short[3] });
             expect(player.state.isPaused).toBe(true);
         });
+    });
+
+    it('lets go of music that was picked in Spotify while the app was away after the last track', async () => {
+        const { engine, flush, player, report, snapshot } = setup(skip);
+        engine.selectTrack(a, sourceOf([a]), []);
+        await flush();
+        jest.setSystemTime(Date.now() + 130000);
+        report({ uri: 'spotify:track:other', isPaused: false, position: 5000 });
+        await flush();
+        expect(snapshot().phase).toBe('idle');
+        expect(player.state.isPaused).toBe(false);
     });
 
     it('goes on when the track played out and stopped just before its time', async () => {
@@ -3845,6 +3861,32 @@ describe('Auto-skip: the next track, without a rest', () => {
         engine.configure({ ...baseConfig, timerMode: 'skip' });
         expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 30000, total: 30000 });
         await advance(29000);
+        expect(player.callsOf('play')).toEqual(['play a']);
+    });
+
+    it('plays the track to its end when it is switched on in the outro', async () => {
+        const { engine, advance, player, report, settleCue, snapshot } = await playing({ config: { timerMode: 'off' } });
+        report({ uri: a.uri, isPaused: false, position: 197000 });
+        engine.configure({ ...baseConfig, timerMode: 'skip' });
+        await advance(1900);
+        expect(player.callsOf('play')).toEqual(['play a']);
+        await advance(100);
+        await settleCue();
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+    });
+
+    it('gives a whole part when it is switched on while Spotify is asked after an absence', async () => {
+        const { engine, player, report, settleCue, snapshot } = await playing({ config: { timerMode: 'off' } });
+        report({ uri: a.uri, isPaused: false, position: 0 });
+        jest.setSystemTime(Date.now() + 40000);
+        const read = player.controls.getPlayerState;
+        player.controls.getPlayerState = async () => {
+            engine.configure({ ...baseConfig, timerMode: 'skip' });
+            return read();
+        };
+        engine.sync();
+        await settleCue();
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: a, countdown: { total: 30000, endsWith: 'nextTrack' } });
         expect(player.callsOf('play')).toEqual(['play a']);
     });
 

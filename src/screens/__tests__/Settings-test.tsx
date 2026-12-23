@@ -39,7 +39,7 @@ describe('Settings', () => {
     it('takes values stored by an older version as they are, also outside the limits', async () => {
         const { changed } = await open({ settings: { introSkipTime: 17300, outroSkipTime: 70000, bpmRange: 25 } });
         expect(screen.getByText('17.3 s', { includeHiddenElements: true })).toBeTruthy();
-        expect(screen.getByText('70 s', { includeHiddenElements: true })).toBeTruthy();
+        expect(screen.getAllByText('70 s', { includeHiddenElements: true })).not.toHaveLength(0);
         expect(changed).not.toHaveBeenCalled();
         await press('Skip outro 5 seconds less');
         expect(changed).toHaveBeenLastCalledWith('outroSkipTime', 60000);
