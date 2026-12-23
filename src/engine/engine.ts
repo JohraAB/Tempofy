@@ -220,6 +220,12 @@ export const REMOTE_PREVIOUS_JUMP_MS = 3000;
  * loads is also reported twice near its start.
  */
 export const RESTART_ESTIMATE_MS = 10000;
+/**
+ * The countdown ends at least this long before the track does, also with no
+ * outro to skip. Otherwise Spotify reaches the end at the same moment and goes
+ * on, or stops, by itself.
+ */
+export const MIN_OUTRO_MS = 1000;
 /** The same, for a restart that is only suspected and leads to no skip. */
 const EARLY_RESTART_MS = 1000;
 /**
@@ -399,6 +405,7 @@ export class PlaybackEngine {
         if (previous.autoSkipMode !== config.autoSkipMode) {
             this.timerModeChanged(previous.autoSkipMode);
         }
+        this.seedSoon();
     }
 
     private timerModeChanged(previous: AutoSkipMode): void {
@@ -417,14 +424,13 @@ export class PlaybackEngine {
             // With the timer off the countdown does not look at the outro.
             const position = this.estimatePosition();
             const duration = this.currentDuration();
-            if (duration - this.config.outroSkipTime - position < left) {
+            if (duration - this.outro() - position < left) {
                 this.setCountdown(position, duration, playing);
             }
         }
         this.publish();
         if (playing) {
             this.armCountdownTimer();
-            this.seedSoon();
         }
     }
 
@@ -441,6 +447,7 @@ export class PlaybackEngine {
         this.shuffled = true;
         this.rebuildQueue();
         this.publish();
+        this.seedSoon();
     }
 
     /**
@@ -456,6 +463,7 @@ export class PlaybackEngine {
             this.rebuildQueue();
         }
         this.publish();
+        this.seedSoon();
     }
 
     // ---- Commands -----------------------------------------------------------
@@ -871,6 +879,9 @@ export class PlaybackEngine {
         }
         if (this.deaf) {
             this.missed = true;
+            if (jumpedBack && !state.isPaused) {
+                this.takeSeed(uri);
+            }
             return;
         }
         if (this.noticeOtherTrack(reached) || !current || this.phase === 'idle' || this.phase === 'error'
@@ -881,6 +892,10 @@ export class PlaybackEngine {
             if (!state.isPaused && (jumpedBack || (sameTrackBefore && before.isPaused))) {
                 this.checkRest(jumpedBack);
             }
+            return;
+        }
+        if (state.isPaused && wentBack && atStart && this.endedAtCountdown(reached)) {
+            this.run(flow => this.countdownReached(flow));
             return;
         }
         if (state.isPaused && this.phase === 'playing') {
@@ -897,7 +912,7 @@ export class PlaybackEngine {
                 this.seedSoon();
             }
         }
-        if (maybeRestarted && this.phase === 'playing') {
+        if (maybeRestarted) {
             // So that the next press has somewhere to go.
             this.seedSoon();
         }
@@ -1590,8 +1605,11 @@ export class PlaybackEngine {
         }
     }
 
-    /** Puts the next track in Spotify's queue when no command is running that would. */
+    /** Puts the next track in Spotify's queue when the music is on and no command is running that would. */
     private seedSoon(): void {
+        if (this.phase !== 'playing' || this.deaf) {
+            return;
+        }
         if (this.config.autoSkipMode === AutoSkipMode.Off || this.seeds.some(seed => !seed.doubtful) || this.upcoming.length === 0) {
             return;
         }
@@ -1772,7 +1790,7 @@ export class PlaybackEngine {
         let total = this.config.autoSkipTime;
         let capped = false;
         if (durationMs && durationMs > 0) {
-            const untilOutro = Math.max(durationMs - this.config.outroSkipTime - positionMs, 0);
+            const untilOutro = Math.max(durationMs - this.outro() - positionMs, 0);
             if (untilOutro < total) {
                 total = untilOutro;
                 capped = true;
@@ -1781,6 +1799,10 @@ export class PlaybackEngine {
         this.countdown = running
             ? { endsAt: this.clock.now() + total, remaining: null, total, capped }
             : { endsAt: null, remaining: total, total, capped };
+    }
+
+    private outro(): number {
+        return Math.max(this.config.outroSkipTime, MIN_OUTRO_MS);
     }
 
     private freezeCountdown(): void {

@@ -2802,7 +2802,7 @@ describe('settings at their limits', () => {
             ctx.engine.selectTrack(x, sourceOf([x, y, z]), [y, z]);
             await ctx.flush();
             ctx.report();
-            await ctx.advance(39950);
+            await ctx.advance(38950);
             // x ended a moment before the countdown, and Spotify took y.
             takeFromQueue(ctx);
             await ctx.flush();
@@ -2816,7 +2816,7 @@ describe('settings at their limits', () => {
 
             // y is in Spotify's queue again and starts over at its end.
             ctx.player.queued.unshift(...(ctx.player.queued.includes(y.uri) ? [] : [y.uri]));
-            await ctx.advance(24950);
+            await ctx.advance(23950);
             takeFromQueue(ctx);
             await ctx.flush();
             expect(ctx.snapshot().phase).toBe('resting');
@@ -2842,6 +2842,46 @@ describe('settings at their limits', () => {
         await ctx.advance(1000);
         expect(ctx.snapshot().currentTrack).toBe(c);
         expect(ctx.player.queued).toEqual([d.uri]);
+    });
+
+    it('with no outro the countdown still ends a second before the track does', async () => {
+        const short = track('short', 120, 25000);
+        const ctx = setup({ config: { outroSkipTime: 0 } });
+        ctx.engine.selectTrack(short, sourceOf([short, b]), [b]);
+        await ctx.flush();
+        expect(ctx.snapshot().countdown).toMatchObject({ total: 24000, endsWith: 'outro' });
+    });
+
+    it('a track that stops at its end just before its countdown is followed by the rest and the next track', async () => {
+        const [x, y] = ['x', 'y'].map(id => track(id, 120, 40000));
+        const ctx = setup({ config: { outroSkipTime: 0, autoSkipTime: 60000 } });
+        ctx.player.fail('queue', new Error('refused'));
+        ctx.engine.selectTrack(x, sourceOf([x, y]), [y]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(38950);
+        ctx.report({ position: 0, isPaused: true });
+        await ctx.flush();
+        expect(ctx.snapshot().phase).toBe('resting');
+        await ctx.advance(5000);
+        await ctx.settleCue();
+        expect(ctx.snapshot().currentTrack).toBe(y);
+        expect(ctx.snapshot().phase).toBe('playing');
+    });
+
+    it("a queue filled again while the last track plays goes into Spotify's queue too", async () => {
+        const ctx = setup();
+        ctx.engine.selectTrack(d, all, []);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(3000);
+        const { endsAt } = ctx.snapshot().countdown;
+        ctx.engine.chooseTempo(120, all);
+        await ctx.flush();
+        expect(ctx.player.queued).toEqual([a.uri]);
+        // The countdown is not disturbed by it.
+        expect(ctx.snapshot().countdown.endsAt).toBe(endsAt);
+        expect(ctx.snapshot().phase).toBe('playing');
     });
 
     it('a track reported as stopped at its end means that the queue is used up', async () => {
