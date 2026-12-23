@@ -330,10 +330,13 @@ describe('something happens while the sound is down for the end of a rest', () =
         expect(snapshot().phase).toBe('error');
     });
 
-    it('a lost connection is not tried again: that would wake Spotify twice', async () => {
+    it.each([
+        ['connection', { code: 'CONNECTION_FAILED', namespace: 'AppRemote' }],
+        ['network', { code: 'NETWORK_ERROR' }],
+    ])('a lost %s is not tried again: that would wake Spotify twice', async (_name, details) => {
         const { player, advance, done, snapshot } = await nearEnd();
 
-        player.fail('resume', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED', namespace: 'AppRemote' }));
+        player.fail('resume', Object.assign(new Error('gone'), details));
         await advance(LEAD / 2 + RAISE_SETTLE_MS);
         expect(done()).toEqual(['resume', 'raise']);
         expect(snapshot().error?.connection).toBe(true);
@@ -348,6 +351,15 @@ describe('something happens while the sound is down for the end of a rest', () =
         player.state.isPaused = false;
         await advance(RAISE_SETTLE_MS);
         expect(snapshot().phase).toBe('error');
+    });
+
+    it('soft transitions are switched off: up, and the music starts on time', async () => {
+        const { engine, advance, done } = await nearEnd();
+
+        engine.configure({ ...baseConfig, softTransitions: false });
+        expect(done()).toEqual(['raise']);
+        await advance(LEAD / 2);
+        expect(done()).toEqual(['resume']);
     });
 
     it('signing out at the very moment it was to go down', async () => {
@@ -382,6 +394,20 @@ describe('buttons away from a change', () => {
         engine.next();
         await settleCue();
         expect(done()).toEqual(['lower', 'play b', 'pause', 'seek 15000', 'resume', 'raise']);
+    });
+});
+
+describe('the setting is changed while the next track is cued', () => {
+    it.each([[false, ['raise']], [true, []]])('to %s', async (softTransitions, commands) => {
+        const { engine, flush, advance, done } = await playing({ config: { softTransitions: !softTransitions } });
+
+        engine.next();
+        await flush();
+        done();
+        engine.configure({ ...baseConfig, softTransitions });
+        expect(done()).toEqual(commands);
+        await advance(SEEK_SETTLE_MS + RAISE_SETTLE_MS);
+        expect(done().filter(call => call === 'lower' || call === 'raise')).toEqual([]);
     });
 });
 

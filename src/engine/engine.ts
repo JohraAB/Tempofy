@@ -371,6 +371,9 @@ const describeError = (err: unknown): string => {
     return typeof err === 'string' && err !== '' ? err : 'Unknown error';
 };
 
+/** Whether Spotify could not be reached, for want of a connection to the app or to the network. */
+const isUnreachable = (err: unknown) => isConnectionError(err) || codeOf(err) === 'NETWORK_ERROR';
+
 export class PlaybackEngine {
     private readonly player: PlaybackControls;
     private readonly clock: Clock;
@@ -2199,7 +2202,7 @@ export class PlaybackEngine {
             return true;
         } catch (err) {
             this.rethrowCancelled(err);
-            if (this.isLowered && !isConnectionError(err)) {
+            if (this.isLowered && !isUnreachable(err)) {
                 // Should Spotify be refused the sound while another app is
                 // turning it down, a hard start is better than none.
                 this.raise();
@@ -2304,7 +2307,7 @@ export class PlaybackEngine {
         const track = entry.track;
         this.log(`could not play ${track.name}`, err);
         this.phase = 'error';
-        this.error = { track, message: describeError(err), connection: isConnectionError(err) || codeOf(err) === 'NETWORK_ERROR' };
+        this.error = { track, message: describeError(err), connection: isUnreachable(err) };
         this.retryBody = retry;
         this.failedEntry = passOver ? entry : null;
         this.failedOnScreen = entry;
