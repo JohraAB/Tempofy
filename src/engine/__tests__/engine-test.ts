@@ -2919,3 +2919,89 @@ describe('settings at their limits', () => {
         expect(ctx.snapshot().phase).toBe('resting');
     });
 });
+
+describe('opening the app again after a long time', () => {
+    const away = async (options: Parameters<typeof setup>[0] = {}) => {
+        const ctx = setup(options);
+        ctx.engine.selectTrack(a, all, [b, c]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(10000);
+        jest.setSystemTime(Date.now() + 600000);
+        return ctx;
+    };
+
+    it.each([AutoSkipMode.Skip, AutoSkipMode.Pause])('music that was paused elsewhere does not start by itself (mode %s)', async (autoSkipMode) => {
+        const { engine, advance, flush, player, report, snapshot } = await away({ config: { autoSkipMode } });
+        player.state.isPaused = true;
+        player.state.position = 15000;
+        const calls = player.calls.length;
+
+        engine.sync();
+        await advance(300);
+        report();
+        await advance(60000);
+        expect(snapshot().phase).toBe('paused');
+        expect(player.calls.length).toBe(calls);
+
+        engine.togglePlayPause();
+        await flush();
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().currentTrack).toBe(a);
+        expect(snapshot().countdown).toMatchObject({ total: 30000 });
+    });
+
+    it('nor when Spotify has gone to sleep and does not answer', async () => {
+        const { engine, advance, player, snapshot } = await away();
+        player.controls.getPlayerState = async () => undefined;
+        engine.sync();
+        await advance(60000);
+        expect(snapshot().phase).toBe('paused');
+        expect(player.callsOf('play')).toEqual(['play a']);
+    });
+
+    it('music that still plays gets its rest and the next track', async () => {
+        const { engine, advance, settleCue, snapshot } = await away();
+        engine.sync();
+        await advance(0);
+        expect(snapshot().phase).toBe('resting');
+        await advance(5000);
+        await settleCue();
+        expect(snapshot().currentTrack).toBe(b);
+        expect(snapshot().phase).toBe('playing');
+    });
+});
+
+describe('what the last review found', () => {
+    it('a track picked in the list while it is being cued plays from its beginning', async () => {
+        const { engine, advance, flush, player, report, reportLate, settleCue, snapshot } = setup();
+        engine.selectTrack(a, all, [b, c, d]);
+        await flush();
+        report();
+        await advance(10000);
+        engine.next();
+        await flush();
+        report({ uri: b.uri, isPaused: false, position: 0 });
+        await settleCue();
+        engine.selectTrack(b, all, [c, d]);
+        await flush();
+        // The report of the seek of the cue that was cancelled comes late.
+        reportLate({ position: 15000 });
+        report({ position: 0, isPaused: false });
+        await settleCue();
+        expect(snapshot().currentTrack).toBe(b);
+        expect(player.callsOf('play').at(-1)).toBe('play b');
+    });
+
+    it('Play shuffle under a pattern does not keep the tempo of another playlist', async () => {
+        const two = sourceOf([track('t1', 150), track('t2', 110), track('t3', 130)], 'playlist-2');
+        const { engine, flush, snapshot } = setup();
+        engine.chooseTempo(120, all);
+        engine.configure({ ...baseConfig, tempoMode: 'pattern' });
+        engine.playShuffled(two, null);
+        await flush();
+        engine.configure(baseConfig);
+        expect(snapshot().selection).toMatchObject({ sourceId: 'playlist-2', tempo: null });
+        expect(snapshot().queue).toHaveLength(2);
+    });
+});

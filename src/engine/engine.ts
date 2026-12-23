@@ -226,6 +226,11 @@ export const RESTART_ESTIMATE_MS = 10000;
  * on, or stops, by itself.
  */
 export const MIN_OUTRO_MS = 1000;
+/**
+ * A countdown looked at this long after it ended means that the app was away.
+ * The music may have been paused meanwhile, so Spotify is asked first.
+ */
+export const LATE_COUNTDOWN_MS = 3000;
 /** The same, for a restart that is only suspected and leads to no skip. */
 const EARLY_RESTART_MS = 1000;
 /**
@@ -516,6 +521,7 @@ export class PlaybackEngine {
     playShuffled(source: TrackSource, tempo: number | null): void {
         this.source = source;
         this.shuffled = true;
+        this.selectionTempo = tempo;
         let first: PlanEntry | undefined;
         let rest: PlanEntry[] = [];
         if (this.config.tempoMode === 'pattern') {
@@ -526,7 +532,6 @@ export class PlaybackEngine {
                 this.plan = plan;
             }
         } else {
-            this.selectionTempo = tempo;
             const selection = buildTrackSelection({
                 tracks: source.tracks, tempo, range: this.config.bpmRange, shuffle: true, random: this.random,
             });
@@ -1345,6 +1350,19 @@ export class PlaybackEngine {
             this.publish();
             return;
         }
+        const { endsAt } = this.countdown;
+        if (endsAt !== null && this.clock.now() - endsAt >= LATE_COUNTDOWN_MS) {
+            const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+            if (!state || state.isPaused) {
+                // Paused from elsewhere while the app was away, or Spotify has
+                // gone to sleep, which it does when nothing plays. Nothing
+                // starts by itself when the app is opened again.
+                this.countdown = NO_COUNTDOWN;
+                this.phase = 'paused';
+                this.publish();
+                return;
+            }
+        }
         const toNextTrack = this.countdown.capped || mode === AutoSkipMode.Skip;
         this.countdown = NO_COUNTDOWN;
         if (!toNextTrack) {
@@ -1555,7 +1573,10 @@ export class PlaybackEngine {
 
     /** The engine is about to move to `position` of a track: when Spotify is further into that same track, its report will show a jump back. */
     private expectJumpTo(uri: string, position: number): void {
-        const back = this.observed?.uri === uri && this.reachedPosition() - position > REMOTE_PREVIOUS_JUMP_MS;
+        // A start always counts: a report of an earlier position further in may
+        // still be on its way.
+        const back = this.observed?.uri === uri
+            && (position === 0 || this.reachedPosition() - position > REMOTE_PREVIOUS_JUMP_MS);
         this.ownJump = back ? { uri, until: this.clock.now() + TRACK_CHANGE_GUARD_MS } : null;
     }
 
@@ -1630,7 +1651,8 @@ export class PlaybackEngine {
      * @returns whether it is one of ours
      */
     private takeSeed(uri: string): boolean {
-        const at = this.seeds.findIndex(seed => seed.uri === uri);
+        // Of two of the same, the first is a doubtful one that was used before.
+        const at = this.seeds.map(seed => seed.uri).lastIndexOf(uri);
         this.seeds = this.seeds.slice(at + 1);
         return at !== -1;
     }
