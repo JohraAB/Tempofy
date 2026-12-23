@@ -139,6 +139,7 @@ final class DuckingSession: NSObject, AVAudioPlayerDelegate {
   }
 
   private func activate() {
+    let wasReleasing = retry != nil
     retry?.cancel()
     retry = nil
     guard !isActive else {
@@ -155,6 +156,9 @@ final class DuckingSession: NSObject, AVAudioPlayerDelegate {
       // For example during a phone call. The change is then heard as it was
       // before there were fades.
       NSLog("[AudioDucking] could not activate: %@", error.localizedDescription)
+      if wasReleasing {
+        deactivate(retriesLeft: Self.maxRetries)
+      }
     }
   }
 
@@ -209,8 +213,10 @@ final class DuckingSession: NSObject, AVAudioPlayerDelegate {
     queue.async {
       self.retry?.cancel()
       self.retry = nil
-      self.isActive = false
       self.endSound()
+      // The system has ended the session. In case one was started since, that
+      // one goes too.
+      self.isActive = true
       self.endDuck()
     }
   }
