@@ -1,5 +1,5 @@
 import { AfterRest, TimerMode } from '../../helpers/types';
-import { CALL_ABANDON_MS, EngineConfig, TRACK_CHANGE_GUARD_MS } from '../engine';
+import { CALL_ABANDON_MS, EngineConfig, QUEUE_AHEAD, QUEUE_AHEAD_MS, TRACK_CHANGE_GUARD_MS } from '../engine';
 import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 
 const a = track('a');
@@ -92,7 +92,7 @@ describe('starting a track', () => {
         await flush();
 
         expect(player.calls[0]).toBe('play a');
-        expect(snapshot().queue).toEqual([b]);
+        expect(snapshot().queue).toEqual([b, a, b]);
         expect(snapshot().selection).toMatchObject({ sourceId: 'playlist-1', tempo: 120, listed: [a, b] });
     });
 
@@ -203,7 +203,7 @@ describe('skip mode: rest, then the next track', () => {
 
         expect(phases).toEqual(['resting', 'introSkip', 'playing']);
         expect(snapshot().currentTrack).toBe(b);
-        expect(snapshot().queue).toEqual([c]);
+        expect(snapshot().queue).toEqual([c, ...all.tracks]);
         expect(snapshot().canSkipPrevious).toBe(true);
         expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 30000, total: 30000 });
         // Default: the current track is paused, the rest is silent, and only
@@ -223,20 +223,20 @@ describe('skip mode: rest, then the next track', () => {
         expect(snapshot().currentTrack).toBe(fast);
     });
 
-    it('pauses and stops counting when nothing is left to play', async () => {
-        const { engine, advance, flush, player, snapshot } = setup();
-        engine.selectTrack(a, all, []);
+    it('rests after the last track too, and then starts the first one', async () => {
+        const { engine, advance, flush, player, settleCue, snapshot } = setup();
+        engine.selectTrack(d, all, []);
         await flush();
+        expect(snapshot()).toMatchObject({ nextTrack: a, countdown: { endsWith: 'restThenNext' } });
 
         await advance(30000);
+        await settleCue();
+        expect(snapshot()).toMatchObject({ phase: 'resting', rest: { startsTrack: true, trackAfter: a } });
 
-        expect(snapshot().phase).toBe('paused');
-        expect(snapshot().rest).toBeNull();
-        expect(snapshot().countdown).toMatchObject({ endsAt: null, remaining: null });
-        expect(player.calls).toEqual(['play a', 'pause']);
-
-        await advance(120000);
-        expect(player.calls).toEqual(['play a', 'pause']);
+        await advance(5000);
+        await settleCue();
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: a, nextTrack: b });
+        expect(player.callsOf('play')).toEqual(['play d', 'play a']);
     });
 
     it('still cues the next track when pausing for the rest fails', async () => {
@@ -301,7 +301,7 @@ describe('where the next track is cued around a rest', () => {
 
         expect(snapshot().phase).toBe('playing');
         expect(snapshot().currentTrack).toBe(b);
-        expect(snapshot().queue).toEqual([c]);
+        expect(snapshot().queue).toEqual([c, ...all.tracks]);
         expect(player.callsOf('play')).toEqual(['play a', 'play b']);
         expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 30000, total: 30000 });
     });
@@ -372,7 +372,7 @@ describe('rest mode: rest, then the same track goes on', () => {
     });
 
     it('moves on to the next track once the outro is reached, instead of resting into it', async () => {
-        const medium = track('medium', 120, 50000);
+        const medium = track('medium', 120, 40000);
         const { engine, advance, flush, player, settleCue, snapshot } = setup({ ...restMode, options: REST_FIRST });
         engine.selectTrack(medium, sourceOf([medium, b]), [b]);
         await flush();
@@ -395,42 +395,605 @@ describe('rest mode: rest, then the same track goes on', () => {
     });
 });
 
-describe('rest mode at the end of the queue', () => {
+describe('rest mode in a list of one track', () => {
     const restMode = { config: { timerMode: 'rest', afterRest: 'sameTrack' } } as const;
-    const medium = track('medium', 120, 50000);
+    const medium = track('medium', 120, 40000);
 
-    /** The only track, played up to its outro, where the engine pauses it for good. */
-    const atTheEnd = async () => {
-        const ctx = setup(restMode);
-        ctx.engine.selectTrack(medium, sourceOf([medium]), []);
-        await ctx.flush();
-        ctx.player.state.duration = 50000;
-        await ctx.advance(30000);
-        ctx.player.state.position = 30000;
-        await ctx.advance(5000);
-        await ctx.advance(15000);
-        ctx.player.state.position = 45000;
-        return ctx;
+    it('the only track rests at its outro and starts over', async () => {
+        const { engine, advance, flush, player, report, settleCue, snapshot } = setup(restMode);
+        player.state.duration = 40000;
+        engine.selectTrack(medium, sourceOf([medium]), []);
+        await flush();
+        report();
+        await advance(30000);
+        expect(snapshot()).toMatchObject({ phase: 'resting', rest: { startsTrack: false } });
+        player.state.position = 30000;
+        await advance(5000);
+        report();
+        expect(snapshot()).toMatchObject({ phase: 'playing', countdown: { endsWith: 'restThenNext' } });
+        await advance(5000);
+        for (let round = 0; round < 3; round++) {
+            await settleCue();
+            expect(snapshot()).toMatchObject({ phase: 'resting', rest: { startsTrack: true, trackAfter: medium } });
+            await advance(5000);
+            report();
+            expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: medium, nextTrack: medium });
+            expect(player.state).toMatchObject({ uri: medium.uri, isPaused: false, position: 15000 });
+            await advance(20000);
+        }
+    });
+});
+
+describe('with the timer off', () => {
+    const off = { config: { timerMode: 'off' } } as const;
+    const LENGTH = 200000;
+    type Ctx = ReturnType<typeof setup>;
+
+    /** Spotify plays on: `ms` pass, and at the end of a track it takes the next from its queue, or stops. */
+    const playOn = async (ctx: Ctx, ms: number, { reports = true, running = true } = {}) => {
+        const { player, advance, report } = ctx;
+        for (let left = ms; left > 0; left -= 500) {
+            if (running) await advance(500);
+            else jest.setSystemTime(Date.now() + 500);
+            if (player.state.isPaused) continue;
+            player.state.position += 500;
+            if (player.state.position >= LENGTH) {
+                const next = player.queued.shift();
+                Object.assign(player.state, next ? { uri: next, position: 0 } : { isPaused: true, position: 0 });
+                if (reports) report();
+            }
+        }
+        if (reports) report();
     };
 
-    it('pauses at the outro of the last track', async () => {
-        const { player, snapshot } = await atTheEnd();
+    const started = async (tracks = all, first = 0, options: Parameters<typeof setup>[0] = {}) => {
+        const ctx = setup({ ...options, config: { ...off.config, ...options.config } });
+        ctx.engine.selectTrack(tracks.tracks[first], tracks, tracks.tracks.slice(first + 1));
+        await ctx.flush();
+        ctx.report();
+        return ctx;
+    };
+    const onNow = (ctx: Ctx) => ctx.snapshot().currentTrack?.id;
 
-        expect(snapshot().phase).toBe('paused');
-        expect(snapshot().countdown.endsAt).toBeNull();
-        expect(player.calls).toEqual(['play medium', 'pause', 'resume', 'pause']);
+    it('plays track after track, whole, by way of Spotify\'s own queue, and round again', async () => {
+        const ctx = await started();
+        await playOn(ctx, 179000);
+        expect(ctx.player.calls).toEqual(['play a']);
+        await playOn(ctx, 2000);
+        expect(ctx.player.calls).toEqual(['play a', 'queue b']);
+
+        await playOn(ctx, 20000);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b, nextTrack: c, canSkipPrevious: true });
+        await playOn(ctx, 3 * LENGTH);
+        // Never started, paused or moved by the engine.
+        expect(ctx.player.calls).toEqual(['play a', 'queue b', 'queue c', 'queue d', 'queue a']);
+        expect(onNow(ctx)).toBe('a');
+        expect(ctx.player.maxInFlight()).toBe(1);
     });
 
-    it('Play after that lets the track play on instead of pausing it again at once', async () => {
-        const { engine, advance, flush, player, snapshot } = await atTheEnd();
+    it('plays the only track of a list again', async () => {
+        const ctx = await started(sourceOf([a]));
+        await playOn(ctx, 3 * LENGTH + 5000);
+        expect(ctx.player.calls).toEqual(['play a', 'queue a', 'queue a', 'queue a']);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: a, nextTrack: a });
+    });
 
-        engine.togglePlayPause();
+    it('goes on in the order of the steps of a tempo pattern', async () => {
+        const fast = [track('f1', 150), track('f2', 151)];
+        const slow = [track('s1', 110), track('s2', 111)];
+        const ctx = await started(sourceOf([...fast, ...slow]), 0, { config: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+        const seen = [onNow(ctx)];
+        for (let count = 0; count < 4; count++) {
+            await playOn(ctx, LENGTH);
+            seen.push(onNow(ctx));
+        }
+        expect(seen).toEqual(['f1', 's1', 'f2', 's2', 'f1']);
+        expect(ctx.player.callsOf('play')).toEqual(['play f1']);
+    });
+
+    it('takes a tempo that is chosen before the last moments without leaving an old track in the queue', async () => {
+        const list = sourceOf([track('x', 110), track('y', 110), track('z', 150)]);
+        const ctx = await started(list);
+        await playOn(ctx, 100000);
+        ctx.engine.setTempo(150);
+        await playOn(ctx, 105000);
+        expect(ctx.player.calls).toEqual(['play x', 'queue z']);
+        expect(onNow(ctx)).toBe('z');
+    });
+
+    it('starts the right track itself, just before the end, when another one waits in the queue', async () => {
+        const list = sourceOf([track('x', 110), track('y', 110), track('z', 150), track('z2', 150)]);
+        const ctx = await started(list);
+        await playOn(ctx, 190000);
+        expect(ctx.player.queued).toEqual(['spotify:track:y']);
+        ctx.engine.setTempo(150);
+        await playOn(ctx, 8500);
+        expect(onNow(ctx)).toBe('x');
+        await playOn(ctx, 1000);
+        expect(onNow(ctx)).toBe('z');
+        // Whole: from its beginning. The old one is skipped past, so that it does not come later.
+        expect(ctx.player.calls).toEqual(['play x', 'queue y', 'skip', 'play z']);
+        expect(ctx.player.queued).toEqual([]);
+        await playOn(ctx, LENGTH);
+        expect(onNow(ctx)).toBe('z2');
+        expect(ctx.player.callsOf('play')).toEqual(['play x', 'play z']);
+    });
+
+    it('starts the next track itself when it could not be queued', async () => {
+        const ctx = await started();
+        ctx.player.fail('queue', new Error('No'));
+        await playOn(ctx, 200000);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.callsOf('play')).toEqual(['play a', 'play b']);
+        expect(ctx.player.callsOf('seek')).toEqual([]);
+    });
+
+    it('starts the next track when Spotify stopped at the end after all', async () => {
+        const ctx = await started();
+        await playOn(ctx, 190000);
+        // It says it is queued, and Spotify does not have it.
+        ctx.player.queued.length = 0;
+        await playOn(ctx, 15000);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.callsOf('play')).toEqual(['play a', 'play b']);
+    });
+
+    it('goes to our own next track when Spotify goes on with something else', async () => {
+        const ctx = await started();
+        await playOn(ctx, 190000);
+        ctx.player.queued.unshift('spotify:track:other');
+        await playOn(ctx, 15000);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.calls).toEqual(['play a', 'queue b', 'skip', 'play b']);
+        expect(ctx.player.queued).toEqual([]);
+    });
+
+    it('asks Spotify when no report of the change came', async () => {
+        const ctx = await started();
+        await playOn(ctx, 190000);
+        await playOn(ctx, 13000, { reports: false });
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.calls).toEqual(['play a', 'queue b']);
+    });
+
+    it('is paused when somebody pauses near the end, and goes on from there', async () => {
+        const ctx = await started();
+        await playOn(ctx, 199000);
+        ctx.report({ isPaused: true });
+        await playOn(ctx, 60000);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'paused', currentTrack: a });
+        ctx.report({ isPaused: false });
+        await playOn(ctx, 5000);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.callsOf('play')).toEqual(['play a']);
+    });
+
+    it('Next skips the intro, also of the track that waits in the queue, and does not play that one twice', async () => {
+        const ctx = await started();
+        await playOn(ctx, 185000);
+        ctx.engine.next();
+        await ctx.settleCue();
+        ctx.report();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.calls).toEqual(['play a', 'queue b', 'skip', 'pause', 'seek 15000', 'resume']);
+        expect(ctx.player.queued).toEqual([]);
+        await playOn(ctx, LENGTH);
+        expect(onNow(ctx)).toBe('c');
+        expect(ctx.player.callsOf('play')).toEqual(['play a']);
+    });
+
+    it('Next plays our track when the skip led to something else', async () => {
+        const ctx = await started();
+        await playOn(ctx, 185000);
+        ctx.player.queued.unshift('spotify:track:other');
+        ctx.engine.next();
+        await ctx.settleCue();
+        ctx.report();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.state.uri).toBe(b.uri);
+        expect(ctx.player.calls.slice(2, 4)).toEqual(['skip', 'play b']);
+    });
+
+    it('stays on the track when somebody moves back in it near its end', async () => {
+        const ctx = await started();
+        await playOn(ctx, 198000);
+        ctx.report({ position: 100000 });
+        await ctx.flush();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: a });
+        expect(ctx.player.callsOf('play')).toEqual(['play a']);
+        // And it still goes on at the end.
+        await playOn(ctx, 101000);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+    });
+
+    it('is paused near the end also when the music had stalled before', async () => {
+        const ctx = await started();
+        await playOn(ctx, 100000);
+        await ctx.advance(4000);
+        await playOn(ctx, 94000, { reports: false });
+        ctx.report({ isPaused: true });
+        await ctx.flush();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'paused', currentTrack: a });
+        expect(ctx.player.callsOf('play')).toEqual(['play a']);
+    });
+
+    it('plays the track it started itself to its end when no report of it comes', async () => {
+        const ctx = await started();
+        ctx.player.fail('queue', new Error('No'));
+        await playOn(ctx, 199500, { reports: false });
+        expect(onNow(ctx)).toBe('b');
+        await playOn(ctx, 60000, { reports: false });
+        expect(onNow(ctx)).toBe('b');
+        expect(ctx.player.callsOf('play')).toEqual(['play a', 'play b']);
+    });
+
+    it('leaves the music alone when Spotify fades over to the next track before the end', async () => {
+        const ctx = await started();
+        await playOn(ctx, 190000);
+        ctx.report({ uri: ctx.player.queued.shift(), position: 0 });
+        await ctx.flush();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.calls).toEqual(['play a', 'queue b']);
+    });
+
+    it('a Next on a headset skips the intro', async () => {
+        const ctx = await started();
+        await playOn(ctx, 185000);
+        ctx.report({ uri: ctx.player.queued.shift(), position: 0 });
+        await ctx.flush();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        expect(ctx.player.calls).toEqual(['play a', 'queue b', 'seek 15000']);
+    });
+
+    describe('while the app is not on the screen', () => {
+        const AHEAD = Math.ceil(QUEUE_AHEAD_MS / LENGTH);
+        const waiting = (ctx: Ctx) => ctx.player.queued.map(uri => uri.split(':')[2]);
+        /** The phone is locked: nothing of ours runs, and no report comes. */
+        const locked = async (ctx: Ctx, ms: number) => {
+            ctx.engine.leave();
+            await ctx.flush();
+            await playOn(ctx, ms, { reports: false, running: false });
+        };
+
+        it('gives Spotify the tracks to go on with, once', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            await locked(ctx, 1000);
+            const names = ['b', 'c', 'd', 'a', 'b', 'c', 'd', 'a', 'b', 'c', 'd', 'a', 'b', 'c'];
+            expect(names).toHaveLength(AHEAD);
+            expect(waiting(ctx)).toEqual(names);
+            ctx.engine.sync();
+            await locked(ctx, 1000);
+            expect(ctx.player.queued).toHaveLength(AHEAD);
+        });
+
+        it('gives it no more than so many when they are short', async () => {
+            const ctx = await started(sourceOf([track('s1', 120, 60000), track('s2', 120, 60000)]));
+            await locked(ctx, 1000);
+            expect(ctx.player.queued).toHaveLength(QUEUE_AHEAD);
+        });
+
+        it('gives it all of them also when the hidden round ends meanwhile', async () => {
+            const ctx = await started();
+            await playOn(ctx, 29500);
+            const { queue } = ctx.player.controls;
+            ctx.player.controls.queue = async (uri) => {
+                await new Promise(resolve => setTimeout(resolve, 100));
+                return queue(uri);
+            };
+            ctx.engine.leave();
+            await playOn(ctx, 5000, { reports: false });
+            expect(ctx.player.queued).toHaveLength(AHEAD);
+        });
+
+        it('gives it all of them also when a pause is still on its way', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            const release = ctx.player.hold('pause');
+            ctx.engine.pause();
+            ctx.engine.leave();
+            release();
+            await ctx.advance(100);
+            expect(ctx.player.queued).toHaveLength(AHEAD);
+            expect(ctx.snapshot().phase).toBe('paused');
+        });
+
+        it('does not ask again and again when Spotify takes nothing', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            ctx.player.fail('queue', new Error('No'));
+            ctx.engine.leave();
+            await playOn(ctx, 100000, { reports: false });
+            expect(ctx.player.callsOf('queue')).toHaveLength(3);
+        });
+
+        describe.each(['sync', 'report', 'both'])('and is opened again (%s)', (how) => {
+            const opened = async (ctx: Ctx) => {
+                if (how !== 'report') ctx.engine.sync();
+                if (how !== 'sync') ctx.report();
+                await ctx.advance(100);
+            };
+
+            it('stays on a track that was paused for long on the lock screen', async () => {
+                const ctx = await started();
+                await playOn(ctx, 10000);
+                await locked(ctx, 50000);
+                ctx.player.state.isPaused = true;
+                await playOn(ctx, 300000, { reports: false, running: false });
+                ctx.player.state.isPaused = false;
+                await playOn(ctx, 40000, { reports: false, running: false });
+                await opened(ctx);
+                expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: a, nextTrack: b });
+                expect(ctx.player.state).toMatchObject({ uri: a.uri, position: 100000 });
+                expect(ctx.player.callsOf('play')).toEqual(['play a']);
+            });
+
+            it('stays on a track that was started over on the lock screen', async () => {
+                const ctx = await started();
+                await playOn(ctx, 10000);
+                await locked(ctx, 100000);
+                ctx.player.state.position = 0;
+                await playOn(ctx, 150000, { reports: false, running: false });
+                await opened(ctx);
+                expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: a });
+                expect(ctx.player.callsOf('play')).toEqual(['play a']);
+            });
+        });
+
+        it('plays every track once after a long pause on the lock screen', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            await locked(ctx, 50000);
+            ctx.player.state.isPaused = true;
+            await playOn(ctx, 300000, { reports: false, running: false });
+            ctx.engine.sync();
+            ctx.report();
+            await ctx.advance(100);
+            ctx.engine.togglePlayPause();
+            await ctx.advance(100);
+            ctx.report();
+            await playOn(ctx, 160000);
+            expect(onNow(ctx)).toBe('b');
+            await locked(ctx, LENGTH);
+            expect(ctx.player.state.uri).toBe(c.uri);
+            expect(ctx.player.callsOf('play')).toEqual(['play a']);
+        });
+
+        it('plays what was picked, and what comes after that, the next time it is locked', async () => {
+            const many = Array.from({ length: 30 }, (_, index) => track(`t${index}`));
+            const ctx = await started(sourceOf(many));
+            await playOn(ctx, 10000);
+            await locked(ctx, 5000);
+            ctx.engine.sync();
+            await ctx.flush();
+            ctx.engine.selectTrack(many[20], sourceOf(many), many.slice(21));
+            await ctx.flush();
+            ctx.report();
+            expect(ctx.player.state.uri).toBe(many[20].uri);
+            await playOn(ctx, 5000);
+            await locked(ctx, 1000);
+            expect(waiting(ctx).slice(0, 3)).toEqual(['t21', 't22', 't23']);
+        });
+
+        it('drops the old tracks when another tempo has come on', async () => {
+            const list = Array.from({ length: 20 }, (_, index) => track(`t${index}`, index % 2 ? 150 : 110));
+            const ctx = await started(sourceOf(list));
+            ctx.engine.setTempo(110);
+            await playOn(ctx, 10000);
+            await locked(ctx, 5000);
+            ctx.engine.sync();
+            await ctx.flush();
+            ctx.engine.setTempo(150);
+            await playOn(ctx, LENGTH);
+            expect(onNow(ctx)).toBe('t1');
+            await locked(ctx, 1000);
+            expect(waiting(ctx).slice(0, 3)).toEqual(['t3', 't5', 't7']);
+        });
+
+        it('Previous on a headset goes back, also when the same track waits further on in the queue', async () => {
+            const ctx = await started();
+            await playOn(ctx, LENGTH + 30000);
+            await locked(ctx, 5000);
+            ctx.engine.sync();
+            await ctx.flush();
+            await playOn(ctx, 20000);
+            expect(onNow(ctx)).toBe('b');
+            ctx.report({ position: 0 });
+            await ctx.advance(200);
+            expect(onNow(ctx)).toBe('a');
+        });
+
+        it('Play goes on with the next track when all that was queued has been played', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            await locked(ctx, (AHEAD + 2) * LENGTH);
+            expect(ctx.player.state).toMatchObject({ uri: c.uri, isPaused: true });
+            ctx.engine.sync();
+            ctx.report();
+            await ctx.advance(100);
+            expect(ctx.snapshot()).toMatchObject({ phase: 'paused', currentTrack: c, nextTrack: d });
+            ctx.engine.togglePlayPause();
+            await ctx.advance(100);
+            expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: d });
+        });
+
+        it.each([[1, 'b'], [2, 'c'], [5, 'b'], [9, 'b'], [10, 'c']])('follows after %s tracks, without touching the music', async (count, name) => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            await locked(ctx, count * LENGTH);
+            const before = [...ctx.player.calls];
+            ctx.engine.sync();
+            await ctx.flush();
+            ctx.report();
+            await ctx.flush();
+            expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: { id: name } });
+            expect(ctx.player.calls).toEqual(before);
+            // It is topped up the next time.
+            await locked(ctx, 1000);
+            expect(ctx.player.queued).toHaveLength(AHEAD);
+            const order = ['a', 'b', 'c', 'd'];
+            const at = order.indexOf(name);
+            expect(waiting(ctx)).toEqual(Array.from({ length: AHEAD }, (_, index) => order[(at + 1 + index) % 4]));
+        });
+
+        it('follows when the report comes before the app has looked', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            await locked(ctx, 2 * LENGTH);
+            ctx.report();
+            ctx.engine.sync();
+            await ctx.flush();
+            expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: c });
+            expect(ctx.player.callsOf('seek')).toEqual([]);
+        });
+
+        it('follows Next pressed on the lock screen, more than once', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            await locked(ctx, 1000);
+            ctx.player.queued.splice(0, 2);
+            Object.assign(ctx.player.state, { uri: ctx.player.queued.shift(), position: 0 });
+            await playOn(ctx, 20000, { reports: false, running: false });
+            ctx.report();
+            await ctx.flush();
+            expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: d });
+            expect(ctx.player.callsOf('seek')).toEqual([]);
+        });
+
+        it('goes on with the list when Spotify had nothing left of it and played something else', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            ctx.player.fail('queue', new Error('No'));
+            await locked(ctx, 1000);
+            jest.setSystemTime(Date.now() + 300000);
+            Object.assign(ctx.player.state, { uri: 'spotify:track:other', position: 50000 });
+            ctx.engine.sync();
+            await ctx.flush();
+            expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+            expect(ctx.player.callsOf('seek')).toEqual([]);
+        });
+
+        it('starts nothing when the music had stopped', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            ctx.player.fail('queue', new Error('No'));
+            await locked(ctx, 300000);
+            ctx.engine.sync();
+            await ctx.flush();
+            ctx.report();
+            await ctx.advance(30000);
+            expect(ctx.snapshot().phase).toBe('paused');
+            expect(ctx.player.callsOf('play')).toEqual(['play a']);
+            // The track has been heard: Play is for the next one.
+            ctx.engine.togglePlayPause();
+            await ctx.advance(100);
+            expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+        });
+
+        it('queues them for paused music too, which can be started from the lock screen', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            ctx.report({ isPaused: true });
+            await locked(ctx, 1000);
+            expect(ctx.player.queued).toHaveLength(AHEAD);
+            expect(ctx.snapshot().phase).toBe('paused');
+        });
+
+        it('does not cut short what is running when the app leaves', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            ctx.engine.next();
+            ctx.engine.leave();
+            await ctx.settleCue();
+            expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+            expect(ctx.player.queued).toHaveLength(AHEAD);
+        });
+
+        it('queues no more than one with a timer on', async () => {
+            const ctx = await started(all, 0, { config: { timerMode: 'rest' } });
+            await locked(ctx, 1000);
+            expect(ctx.player.callsOf('queue')).toEqual(['queue b']);
+        });
+
+        it('a timer that is switched on after that plays our list, whatever still waits in the queue', async () => {
+            const ctx = await started();
+            await playOn(ctx, 10000);
+            await locked(ctx, 1000);
+            ctx.engine.sync();
+            ctx.engine.configure({ ...baseConfig, timerMode: 'skip' });
+            for (const name of ['b', 'c', 'd']) {
+                await playOn(ctx, 31000);
+                expect(onNow(ctx)).toBe(name);
+            }
+        });
+    });
+});
+
+describe('tracks with hardly anything between their intro and their outro', () => {
+    it.each([
+        ['skip', 15000, 5000, 19000],
+        ['skip', 60000, 60000, 115000],
+        ['skip', 15000, 5000, 4000],
+        ['rest', 60000, 60000, 115000],
+    ] as const)('are heard from the start, and do not go round without a pause (%s, %s, %s, %s)', async (timerMode, introSkipTime, outroSkipTime, duration) => {
+        const short = [track('s1', 120, duration), track('s2', 120, duration)];
+        const ctx = setup({ config: { timerMode, introSkipTime, outroSkipTime } });
+        ctx.engine.selectTrack(short[0], sourceOf(short), [short[1]]);
+        await ctx.flush();
+        ctx.report();
+        await ctx.advance(60000);
+        const before = ctx.player.callsOf('play').length;
+        await ctx.advance(60000);
+        const starts = ctx.player.callsOf('play').length - before;
+        expect(starts).toBeGreaterThanOrEqual(1);
+        expect(starts).toBeLessThanOrEqual(12);
+        expect(ctx.player.callsOf('seek').every(call => call === 'seek 0')).toBe(true);
+    });
+});
+
+describe('a list of one track', () => {
+    const only = track('only', 120, 60000);
+
+    it.each(TIMERS)('goes round, whatever Spotify reports in between (%s, then %s)', async (timerMode, afterRest) => {
+        const { engine, advance, flush, player, report, settleCue, snapshot } = setup({ config: { timerMode, afterRest } });
+        player.state.duration = 60000;
+        engine.selectTrack(only, sourceOf([only]), []);
         await flush();
-        await advance(10000);
+        report();
+        let starts = 0;
+        for (let second = 0; second < 300; second++) {
+            const before = player.callsOf('play').length;
+            await advance(1000);
+            if (player.callsOf('play').length > before) starts++;
+            expect(player.callsOf('play').length - before).toBeLessThan(2);
+            if (!player.state.isPaused) player.state.position += 1000;
+            report();
+            expect(snapshot().currentTrack).toBe(only);
+        }
+        await settleCue();
+        // Each time round takes 30 to 45 seconds, with or without a rest.
+        expect(starts).toBeGreaterThanOrEqual(4);
+        expect(starts).toBeLessThanOrEqual(10);
+        expect(snapshot().canSkipNext).toBe(true);
+    });
 
-        expect(snapshot().phase).toBe('playing');
-        expect(snapshot().countdown.endsAt).toBeNull();
-        expect(player.calls).toEqual(['play medium', 'pause', 'resume', 'pause', 'resume']);
+    it.each(TIMERS)('goes on after an absence in which Spotify played it again (%s, then %s)', async (timerMode, afterRest) => {
+        const { engine, advance, flush, player, report, settleCue, snapshot } = setup({ config: { timerMode, afterRest } });
+        player.state.duration = 60000;
+        engine.selectTrack(only, sourceOf([only]), []);
+        await flush();
+        report();
+        await advance(1000);
+        jest.setSystemTime(Date.now() + 90000);
+        report({ uri: only.uri, isPaused: false, position: 20000 });
+        engine.sync();
+        await settleCue();
+        await advance(5000);
+        await settleCue();
+        report();
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: only, nextTrack: only });
+        expect(snapshot().countdown.endsAt).toBeGreaterThan(Date.now());
+        expect(player.state.isPaused).toBe(false);
     });
 });
 
@@ -734,7 +1297,7 @@ describe('commands never interleave, and a new one cancels the one in flight', (
         await advance(10000);
         expect(player.callsOf('play')).toEqual(['play a', 'play b']);
         expect(snapshot().currentTrack).toBe(b);
-        expect(snapshot().queue).toEqual([c]);
+        expect(snapshot().queue).toEqual([c, ...all.tracks]);
     });
 
     it('a second command waits for the player call of the first and then takes over', async () => {
@@ -771,7 +1334,7 @@ describe('commands never interleave, and a new one cancels the one in flight', (
         expect(player.callsOf('play')).toEqual(['play a', 'play c']);
         expect(player.maxInFlight()).toBe(1);
         expect(snapshot().currentTrack).toBe(c);
-        expect(snapshot().queue).toEqual([d]);
+        expect(snapshot().queue).toEqual([d, ...all.tracks]);
     });
 
     it('never has two player calls open at once through a whole session', async () => {
@@ -824,7 +1387,7 @@ describe('commands never interleave, and a new one cancels the one in flight', (
         // b was reached (its play went through), then the second Next moved on to c.
         expect(player.calls.slice(2)).toEqual(['play b', 'pause', 'play c', 'pause', 'seek 15000', 'resume']);
         expect(snapshot().currentTrack).toBe(c);
-        expect(snapshot().queue).toEqual([]);
+        expect(snapshot().queue).toEqual(all.tracks);
     });
 });
 
@@ -844,16 +1407,21 @@ describe('next and previous', () => {
         expect(snapshot().countdown.total).toBe(30000);
     });
 
-    it('Next with an empty queue does nothing', async () => {
-        const { engine, flush, player, snapshot } = setup();
-        engine.selectTrack(a, all, []);
+    it('Next in a list of one track plays that track again, also when it is pressed twice', async () => {
+        const { engine, player, settleCue, flush, snapshot } = setup();
+        engine.selectTrack(a, sourceOf([a]), []);
         await flush();
+        expect(snapshot()).toMatchObject({ canSkipNext: true, nextTrack: a });
 
         engine.next();
-        await flush();
+        await settleCue();
+        engine.next();
+        engine.next();
+        await settleCue();
 
-        expect(snapshot().phase).toBe('playing');
-        expect(player.calls).toEqual(['play a']);
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: a, canSkipNext: true });
+        expect(player.callsOf('play').length).toBeGreaterThan(1);
+        expect(player.state).toMatchObject({ uri: a.uri, isPaused: false, position: 15000 });
     });
 
     it('Previous goes back through the history, and Next returns to the same track', async () => {
@@ -865,7 +1433,7 @@ describe('next and previous', () => {
         await settleCue();
 
         expect(snapshot().currentTrack).toBe(a);
-        expect(snapshot().queue).toEqual([b, c]);
+        expect(snapshot().queue).toEqual([b, c, ...all.tracks]);
         expect(snapshot().canSkipPrevious).toBe(false);
 
         engine.next();
@@ -1063,7 +1631,7 @@ describe('a track that cannot be played', () => {
         expect(snapshot().phase).toBe('playing');
         expect(snapshot().error).toBeNull();
         expect(snapshot().currentTrack).toBe(b);
-        expect(snapshot().queue).toEqual([c]);
+        expect(snapshot().queue).toEqual([c, ...all.tracks]);
     });
 
     it('a retry that fails again is the error phase again', async () => {
@@ -1094,7 +1662,7 @@ describe('a track that cannot be played', () => {
 
         expect(snapshot().phase).toBe('playing');
         expect(snapshot().currentTrack).toBe(a);
-        expect(snapshot().queue).toEqual([b]);
+        expect(snapshot().queue).toEqual([b, ...all.tracks]);
     });
 
     it('a failure after the rest is an error too, not a silent stop', async () => {
@@ -1140,32 +1708,26 @@ describe('a track that cannot be played', () => {
         expect(snapshot().phase).toBe('playing');
         expect(snapshot().error).toBeNull();
         expect(snapshot().currentTrack).toBe(c);
-        expect(snapshot().queue).toEqual([]);
+        expect(snapshot().queue).toEqual(all.tracks);
         // Back from there is the track that played before the failed one.
         engine.previous();
         await settleCue();
         expect(snapshot().currentTrack).toBe(a);
     });
 
-    it('Next after the last track failed has nowhere to go: the error stays and can be retried', async () => {
+    it('Next after the last track failed goes to the first one, and there is one more after that', async () => {
         const { engine, flush, player, settleCue, snapshot } = setup();
-        engine.selectTrack(a, all, [b]);
+        engine.selectTrack(c, all, [d]);
         await flush();
         player.fail('playUri', new Error('Track is not available'));
         engine.next();
         await flush();
-
-        engine.next();
-        await flush();
-        expect(snapshot().phase).toBe('error');
-        expect(snapshot().error?.track).toBe(b);
-        expect(snapshot().queue).toEqual([b]);
+        expect(snapshot()).toMatchObject({ phase: 'error', canSkipNext: true, nextTrack: a });
 
         player.succeed('playUri');
-        engine.retry();
+        engine.next();
         await settleCue();
-        expect(snapshot().phase).toBe('playing');
-        expect(snapshot().currentTrack).toBe(b);
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: a, nextTrack: b });
     });
 
     it('picking another track moves on from the error', async () => {
@@ -1278,7 +1840,7 @@ describe('what Spotify reports', () => {
 
         expect(snapshot().phase).toBe('playing');
         expect(snapshot().currentTrack).toBe(b);
-        expect(snapshot().queue).toEqual([c]);
+        expect(snapshot().queue).toEqual([c, ...all.tracks]);
         expect(snapshot().canSkipPrevious).toBe(true);
         // Spotify is already playing it: only the intro is skipped.
         expect(player.calls.slice(2)).toEqual(['seek 15000', 'queue c']);
@@ -1313,17 +1875,16 @@ describe('what Spotify reports', () => {
         expect(snapshot().phase).toBe('playing');
     });
 
-    it('lets go when Spotify plays something else and the queue is empty', async () => {
-        const { engine, advance, flush, report, snapshot } = setup();
-        engine.selectTrack(a, all, []);
+    it('goes to the first track when Spotify plays something else after the last one', async () => {
+        const { engine, flush, report, settleCue, snapshot } = setup();
+        engine.selectTrack(d, all, []);
         await flush();
-        report({ uri: a.uri });
+        report({ uri: d.uri });
 
         report({ uri: 'spotify:track:other', isPaused: false, position: 0 });
-        await advance(0);
+        await settleCue();
 
-        expect(snapshot().phase).toBe('idle');
-        expect(snapshot().currentTrack).toBeUndefined();
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: a });
     });
 
     it('play pressed on a remote during a rest: the music is paused again and stays paused', async () => {
@@ -1385,7 +1946,7 @@ describe('what Spotify reports', () => {
         await settleCue();
 
         expect(snapshot().currentTrack).toBe(c);
-        expect(snapshot().queue).toEqual([d]);
+        expect(snapshot().queue).toEqual([d, ...all.tracks]);
         // That b is gone from Spotify's queue now, so the next of ours goes in.
         expect(player.callsOf('queue')).toEqual(['queue b', 'queue d']);
     });
@@ -1406,7 +1967,7 @@ describe('what Spotify reports', () => {
         await settleCue();
 
         expect(snapshot().currentTrack).toBe(d);
-        expect(snapshot().queue).toEqual([]);
+        expect(snapshot().queue).toEqual(all.tracks);
     });
 
     it('does nothing with reports while idle', async () => {
@@ -1517,7 +2078,7 @@ describe('the queue follows the tempo filter from anywhere', () => {
 
         engine.configure({ ...baseConfig, bpmRange: 1 });
 
-        expect(snapshot().queue).toEqual([fast1]);
+        expect(snapshot().queue).toEqual([fast1, fast1]);
         expect(snapshot().selection.revision).toBeGreaterThan(revision);
     });
 
@@ -1529,7 +2090,7 @@ describe('the queue follows the tempo filter from anywhere', () => {
         expect(snapshot().queue).toEqual([slow2, mid, fast1, fast2]);
     });
 
-    it('a queue rebuilt while a track is being started does not hold that track', async () => {
+    it('a queue rebuilt while a track is being started goes on after that track', async () => {
         const { engine, flush, player, settleCue, snapshot } = await started({ config: { bpmRange: 20 } });
         const release = player.hold('playUri');
         engine.next();
@@ -1539,12 +2100,12 @@ describe('the queue follows the tempo filter from anywhere', () => {
         engine.setTempo(100);
 
         expect(snapshot().selection.listed).toEqual([slow1, slow2, mid]);
-        expect(snapshot().queue).toEqual([mid]);
+        expect(snapshot().queue).toEqual([mid, slow1, slow2, mid]);
 
         release();
         await settleCue();
         expect(snapshot().currentTrack).toBe(slow2);
-        expect(snapshot().queue).toEqual([mid]);
+        expect(snapshot().queue).toEqual([mid, slow1, slow2, mid]);
     });
 
     it('a track picked in another playlist does not bring along the tempo chosen in the first', async () => {
@@ -1569,21 +2130,21 @@ describe('the queue follows the tempo filter from anywhere', () => {
         engine.selectTrack(fast1, playlist, [fast2], 150, [fast1, fast2]);
         await flush();
         expect(snapshot().selection).toMatchObject({ sourceId: 'playlist-1', tempo: 150, listed: [fast1, fast2] });
-        expect(snapshot().queue).toEqual([fast2]);
+        expect(snapshot().queue).toEqual([fast2, fast1, fast2]);
 
         engine.configure({ ...baseConfig, bpmRange: 1 });
 
         expect(snapshot().selection.listed).toEqual([fast1]);
-        expect(snapshot().queue).toEqual([]);
+        expect(snapshot().queue).toEqual([fast1, fast1]);
     });
 
-    it('a rebuilt queue never holds the track that is playing', async () => {
+    it('a rebuilt queue goes on after the track that is playing', async () => {
         const { engine, snapshot } = await started();
 
         engine.setTempo(100);
 
         expect(snapshot().selection.listed).toEqual([slow1, slow2]);
-        expect(snapshot().queue).toEqual([slow2]);
+        expect(snapshot().queue).toEqual([slow2, slow1, slow2]);
     });
 
     it('a tempo no track has keeps the queue, so the music does not stop', async () => {
@@ -1605,32 +2166,86 @@ describe('the queue follows the tempo filter from anywhere', () => {
         expect(snapshot().queue).toEqual(other.tracks);
     });
 
-    it('a rebuilt queue is shuffled', async () => {
-        // This random source reverses a list of two.
-        const { engine, snapshot } = await started({ random: () => 0 });
+    describe('and the order of the playlist', () => {
+        const ids = (tracks: readonly { id: string }[]) => tracks.map(({ id }) => id);
+        const list = sourceOf(['a', 'b', 'c', 'd', 'e', 'f'].map((id, index) => track(id, index % 2 ? 150 : 110)));
 
-        engine.setTempo(150);
+        it('keeps it: a tempo only leaves tracks out', async () => {
+            const { engine, flush, snapshot } = setup({ random: () => 0 });
+            engine.chooseTempo(150, list);
+            expect(ids(snapshot().selection.listed)).toEqual(['b', 'd', 'f']);
+            engine.selectTrack(list.tracks[1], list, [list.tracks[3], list.tracks[5]], 150, snapshot().selection.listed);
+            await flush();
+            engine.setTempo(null);
+            expect(ids(snapshot().selection.listed)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+            expect(snapshot().selection.shuffled).toBe(false);
+        });
 
-        expect(snapshot().queue).toEqual([fast2, fast1]);
+        it('goes on from the place of the track that is on, also when that one is not at the tempo', async () => {
+            const { engine, flush, snapshot } = setup();
+            engine.selectTrack(list.tracks[2], list, list.tracks.slice(3));
+            await flush();
+            engine.setTempo(150);
+            expect(ids(snapshot().queue)).toEqual(['d', 'f']);
+            engine.setTempo(110);
+            expect(ids(snapshot().queue).slice(0, 2)).toEqual(['e', 'a']);
+        });
+
+        it('stays shuffled, in the same order, until it is played in order', async () => {
+            const { engine, flush, player, snapshot } = setup({ random: () => 0 });
+            engine.playShuffled(list, null);
+            await flush();
+            const shuffled = ids(snapshot().selection.listed);
+            expect(shuffled).not.toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+            expect([...shuffled].sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+            engine.setTempo(150);
+            expect(ids(snapshot().selection.listed)).toEqual(shuffled.filter(id => 'bdf'.includes(id)));
+            engine.chooseTempo(null, list);
+            expect(ids(snapshot().selection.listed)).toEqual(shuffled);
+            const { listed } = snapshot().selection;
+            engine.selectTrack(listed[3], list, listed.slice(4), null, listed);
+            await flush();
+            engine.setTempo(110);
+            expect(ids(snapshot().selection.listed)).toEqual(shuffled.filter(id => 'ace'.includes(id)));
+            expect(snapshot().selection.shuffled).toBe(true);
+
+            engine.playInOrder(list, 150);
+            await flush();
+            expect(player.callsOf('play').pop()).toBe('play b');
+            expect(ids(snapshot().selection.listed)).toEqual(['b', 'd', 'f']);
+            expect(snapshot().selection.shuffled).toBe(false);
+        });
+
+        it('has another order each time Shuffle is pressed', () => {
+            let seed = 1;
+            const { engine, snapshot } = setup({ random: () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; } });
+            const orders = [1, 2, 3, 4].map(() => {
+                engine.playShuffled(list, null);
+                return ids(snapshot().selection.listed).join('');
+            });
+            expect(new Set(orders).size).toBeGreaterThan(1);
+        });
+
+        it('is not shuffled in the next playlist', async () => {
+            const { engine, flush, snapshot } = setup({ random: () => 0 });
+            engine.playShuffled(list, null);
+            await flush();
+            engine.chooseTempo(150, { ...list, id: 'playlist-2' });
+            expect(snapshot().selection.shuffled).toBe(false);
+            expect(ids(snapshot().selection.listed)).toEqual(['b', 'd', 'f']);
+        });
+
+        it('is still known after a pick in a tempo pattern', async () => {
+            const { engine, flush, snapshot } = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+            engine.selectTrack(list.tracks[3], list, [], null, [1, 0, 3, 2, 5, 4].map(index => list.tracks[index]), 0);
+            await flush();
+            // The rows below it.
+            expect(ids(snapshot().queue).slice(0, 2)).toEqual(['c', 'f']);
+            engine.configure({ ...baseConfig });
+            expect(ids(snapshot().selection.listed)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+        });
     });
 
-    it('starts counting again when a queue that had run out is filled', async () => {
-        const { engine, advance, flush, report, snapshot } = setup();
-        engine.selectTrack(slow1, playlist, []);
-        await flush();
-        report({ uri: slow1.uri });
-        await advance(30000);
-        expect(snapshot().phase).toBe('paused');
-        report({ isPaused: true });
-
-        report({ isPaused: false });
-        expect(snapshot().phase).toBe('playing');
-        expect(snapshot().countdown.endsAt).toBeNull();
-
-        engine.setTempo(150);
-
-        expect(snapshot().countdown.endsAt).not.toBeNull();
-    });
 });
 
 describe('the tempo pattern', () => {
@@ -1734,15 +2349,6 @@ describe('the tempo pattern', () => {
             expect(await playThrough(ctx, 9)).toEqual(['f1', 's1', 'f2', 's2', 'f1', 's1', 'f2', 's2', 'f1']);
         });
 
-        it('restartExhaustedTempoStep off: a used-up step is passed over and the queue ends', async () => {
-            const ctx = setup({ config: patternMode, options: { restartExhaustedTempoStep: false } });
-            ctx.engine.playShuffled(sourceOf([s1, f1, f2]), null);
-            await ctx.flush();
-
-            // The slow step has one track; after it only the fast step is left.
-            expect(await playThrough(ctx, 9)).toEqual(['f1', 's1', 'f2']);
-            expect(ctx.snapshot().canSkipNext).toBe(false);
-        });
     });
 
     describe('assumption: shuffle shuffles within each step', () => {
@@ -1811,8 +2417,8 @@ describe('the tempo pattern', () => {
         ctx.engine.configure({ ...baseConfig });
 
         expect(ctx.snapshot().tempo).toMatchObject({ mode: 'single', stepCount: 0, step: null });
-        // Every track of the playlist but the one that is playing.
-        expect(ctx.snapshot().queue).toEqual([s1, s2, other, f2]);
+        // In the order of the playlist, from the one that is playing.
+        expect(ctx.snapshot().queue.slice(0, 6)).toEqual([...playlist.tracks.slice(playlist.tracks.indexOf(f1) + 1), ...playlist.tracks].slice(0, 6));
     });
 
     it('a queue rebuilt while a track is being started goes on from that track, without it', async () => {
@@ -2024,8 +2630,9 @@ describe('awkward orders found in review', () => {
         engine.next();
         await settleCue();
 
-        // The queue that was kept had two tracks; both are played now.
-        expect(snapshot().queue).toEqual([]);
+        // Both of the queue that was kept are played now. It starts over, without the pattern.
+        expect(snapshot().tempo.mode).toBe('single');
+        expect(snapshot().queue.map(({ id }) => id)).toEqual(['f1', 's1', 'f2']);
     });
 
     it('a pattern with a repeated tempo does not play the same track twice while others wait', async () => {
@@ -2046,20 +2653,6 @@ describe('awkward orders found in review', () => {
 
         const fast = played.filter(id => id?.[0] === 'f');
         expect(fast.slice(0, 3).sort()).toEqual(['f1', 'f2', 'f3']);
-    });
-
-    it('the queue filled again while the last track is being paused: Play does not skip at once', async () => {
-        const { engine, advance, flush, player, snapshot } = setup();
-        engine.selectTrack(a, all, [], 120, [a]);
-        await flush();
-        const release = player.hold('pause');
-        await advance(30000);
-        // The end of the queue: the pause is open.
-        engine.chooseTempo(120, all);
-        release();
-        await flush();
-        expect(snapshot().phase).toBe('paused');
-        expect(snapshot().countdown.endsAt).toBeNull();
     });
 
     it('off mode keeps to its beat after the background', async () => {
@@ -2119,7 +2712,7 @@ describe('awkward orders found in review', () => {
 
         expect(snapshot().phase).toBe('playing');
         expect(snapshot().currentTrack).toBe(b);
-        expect(snapshot().queue).toEqual([c]);
+        expect(snapshot().queue).toEqual([c, ...all.tracks]);
         expect(player.callsOf('play')).toEqual(['play a', 'play b', 'play b']);
     });
 
@@ -2318,23 +2911,23 @@ describe('buttons pressed while something is still under way', () => {
         release();
         await settleCue();
         expect(snapshot().currentTrack).toBe(c);
-        expect(snapshot().queue).toEqual([d]);
+        expect(snapshot().queue).toEqual([d, ...all.tracks]);
 
         engine.previous();
         engine.previous();
         await settleCue();
         expect(snapshot().currentTrack).toBe(a);
-        expect(snapshot().queue).toEqual([b, c, d]);
+        expect(snapshot().queue).toEqual([b, c, d, ...all.tracks]);
         expect(snapshot().canSkipPrevious).toBe(false);
     });
 
-    it('Next more often than there are tracks ends on the last one', async () => {
+    it('Next more often than there are tracks starts over', async () => {
         const { engine, settleCue, snapshot } = await queued();
         for (let press = 0; press < 6; press++) {
             engine.next();
         }
         await settleCue();
-        expect(snapshot().currentTrack).toBe(d);
+        expect(snapshot().currentTrack).toBe(c);
         expect(snapshot().phase).toBe('playing');
     });
 
@@ -2594,7 +3187,7 @@ describe('what the third review found', () => {
         engine.previous();
         await settleCue();
         expect(snapshot().currentTrack).toBe(b);
-        expect(snapshot().queue).toEqual([c, d]);
+        expect(snapshot().queue).toEqual([c, d, ...all.tracks]);
     });
 
     it('a skip on a remote reported before the play call has returned is followed', async () => {
@@ -2660,29 +3253,25 @@ describe("keeping track of Spotify's queue", () => {
         expect(ctx.snapshot().currentTrack).toBe(c);
     });
 
-    it('the last track played to its end stops there, and does not start the one before', async () => {
+    it('the last track played to its end goes on to the first, and does not start again itself', async () => {
         const last = track('last', 120, 60000);
         const ctx = setup();
-        ctx.engine.selectTrack(a, sourceOf([a, last]), [last]);
+        ctx.engine.selectTrack(b, sourceOf([a, b, last]), [last]);
         await ctx.flush();
         ctx.report();
         ctx.engine.next();
         await ctx.settleCue();
         ctx.report();
-        await ctx.advance(30000);
-        ctx.report({ position: 45000 });
-        expect(ctx.snapshot().phase).toBe('paused');
-        ctx.engine.togglePlayPause();
-        await ctx.flush();
-        ctx.report();
-        await ctx.advance(15000);
+        ctx.engine.configure({ ...baseConfig, timerMode: 'off' });
+        await ctx.advance(45000);
 
-        takeFromQueue(ctx);
+        // The one that waited in Spotify's queue when the engine started it is skipped past.
+        expect(ctx.player.queued).toEqual([]);
+        ctx.report();
         await ctx.settleCue();
 
-        expect(ctx.player.callsOf('play')).toEqual(['play a', 'play last']);
-        expect(ctx.snapshot().phase).toBe('paused');
-        expect(ctx.player.state.isPaused).toBe(true);
+        expect(ctx.player.callsOf('play')).toEqual(['play b', 'play last', 'play a']);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: a });
     });
 
     it('a queue entry that Spotify may have used unseen is replaced', async () => {
@@ -2779,22 +3368,6 @@ describe('turning the timer on in the middle of a track', () => {
         expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 19000, endsWith: 'restThenNext' });
     });
 
-    it('starts a countdown when the queue had run out', async () => {
-        const { engine, advance, flush, report, snapshot } = setup();
-        engine.selectTrack(a, all, []);
-        await flush();
-        report();
-        await advance(30000);
-        report({ position: 30000 });
-        engine.togglePlayPause();
-        await flush();
-        report();
-        expect(snapshot().countdown.endsAt).toBeNull();
-
-        engine.configure({ ...baseConfig, timerMode: 'rest', afterRest: 'sameTrack' });
-        await advance(30000);
-        expect(snapshot().phase).toBe('resting');
-    });
 });
 
 describe('settings at their limits', () => {
@@ -2974,20 +3547,15 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
             expect(player.state).toMatchObject({ uri: short[next].uri, isPaused: false });
         });
 
-        it.each([['one left in its queue', 1], ['the one before', 3]])('stops after the last track, when Spotify is on %s', async (_what, other) => {
-            const { engine, advance, player, report, settleCue, snapshot } = await back(4, short[other].uri, reportFirst);
+        it.each([['one left in its queue', 1], ['the one before', 3]])('goes to the first track after the last one, when Spotify is on %s', async (_what, other) => {
+            const { advance, player, report, settleCue, snapshot } = await back(4, short[other].uri, reportFirst);
+            expect(snapshot()).toMatchObject({ phase: 'resting', rest: { startsTrack: true, trackAfter: short[0] } });
             expect(player.state.isPaused).toBe(true);
-            // Spotify tells about that pause, on the track it had gone on to.
             report();
-            await advance(60000);
+            await advance(5000);
             await settleCue();
-            expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: short[4] });
-            expect(player.state.isPaused).toBe(true);
-            // Play is for our own track, and not for what Spotify is on.
-            engine.togglePlayPause();
-            await settleCue();
-            expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[4] });
-            expect(player.state).toMatchObject({ uri: short[4].uri, isPaused: false });
+            expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[0] });
+            expect(player.state).toMatchObject({ uri: short[0].uri, isPaused: false });
         });
 
         it('names the track that follows, and Stay paused and Play lead to it', async () => {
@@ -3035,7 +3603,7 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
         });
     });
 
-    it.each([1, 3])('stays on the last track when reports from before the pause come late (Spotify on %s)', async (other) => {
+    it.each([1, 3])('goes to the first track once when reports from before the pause come late (Spotify on %s)', async (other) => {
         const { engine, advance, flush, player, report, settleCue, snapshot } = setup({ config: { timerMode: 'rest', afterRest } });
         player.state.duration = 100000;
         engine.selectTrack(short[0], sourceOf(short), short.slice(1));
@@ -3054,27 +3622,11 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
         await settleCue();
         report();
         await advance(1000);
-        expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: short[4] });
-        expect(player.state.isPaused).toBe(true);
-    });
-
-    it('follows the music when it could not be paused after the last track', async () => {
-        const { engine, flush, player, report, settleCue, snapshot } = setup({ config: { timerMode: 'rest', afterRest } });
-        player.state.duration = 100000;
-        engine.selectTrack(short[0], sourceOf(short), [short[1]]);
-        await flush();
-        engine.next();
+        expect(snapshot()).toMatchObject({ phase: 'resting', rest: { trackAfter: short[0] } });
+        await advance(5000);
         await settleCue();
-        report();
-        jest.setSystemTime(Date.now() + 130000);
-        player.fail('pause', new Error('No'));
-        Object.assign(player.state, { uri: short[0].uri, position: 45000 });
-        engine.sync();
-        report();
-        report();
-        await settleCue();
-        // It plays, so it must not say that it is paused.
-        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[0] });
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[0], nextTrack: short[1] });
+        expect(player.state).toMatchObject({ uri: short[0].uri, isPaused: false });
     });
 
     it('takes over our own next track, that Spotify plays already', async () => {
@@ -3083,16 +3635,18 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
         expect(player.state.isPaused).toBe(false);
     });
 
-    it('lets go of music that was picked in Spotify after the last track', async () => {
-        const { player, snapshot } = await back(4, 'spotify:track:other', true);
-        expect(snapshot().phase).toBe('idle');
-        expect(player.state.isPaused).toBe(false);
+    it('goes on with the list when music was picked in Spotify after the last track', async () => {
+        const { advance, player, settleCue, snapshot } = await back(4, 'spotify:track:other', true);
+        expect(snapshot()).toMatchObject({ phase: 'resting', rest: { trackAfter: short[0] } });
+        await advance(5000);
+        await settleCue();
+        expect(player.state).toMatchObject({ uri: short[0].uri, isPaused: false });
     });
 
     it('does not rest with the timer off', async () => {
         const { player, snapshot } = await back(2, short[1].uri, true, { timerMode: 'off' });
-        // Taken for a press, as ever: nothing else would go to that track.
-        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[1], rest: null });
+        // The track is over, so what follows it in the list is next.
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[3], rest: null });
         expect(player.state.isPaused).toBe(false);
     });
 
@@ -3460,16 +4014,15 @@ describe('a rest in skip mode, as the app does it: the next track is cued first'
 
     it('Next can be pressed before the last track, and the counter shows nothing during the rest', async () => {
         const { engine, advance, flush, settleCue, snapshot } = setup();
-        engine.selectTrack(a, all, [b]);
+        engine.selectTrack(c, all, [d]);
         await flush();
         await advance(30000);
         await settleCue();
-        expect(snapshot()).toMatchObject({ phase: 'resting', queue: [], canSkipNext: true });
+        expect(snapshot()).toMatchObject({ phase: 'resting', queue: all.tracks, canSkipNext: true });
         expect(snapshot().countdown).toMatchObject({ endsAt: null, remaining: null, total: null });
         engine.next();
         await flush();
-        expect(snapshot()).toMatchObject({ phase: 'playing', canSkipNext: false });
-        expect(snapshot().currentTrack).toBe(b);
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: d, canSkipNext: true, nextTrack: a });
     });
 
     it('a part length chosen during the rest applies to the part that follows', async () => {
@@ -3603,38 +4156,6 @@ describe('what the screens show', () => {
         expect(skipping.snapshot().rest).toMatchObject({ startsTrack: true, trackAfter: b });
     });
 
-    it('says that the list is shuffled after a pick from it, as long as it is in that order', async () => {
-        const { engine, flush, snapshot } = setup();
-        engine.playShuffled(all, null);
-        await flush();
-        const listed = [...snapshot().selection.listed];
-        engine.selectTrack(listed[2], all, listed.slice(3), null, listed);
-        await flush();
-        expect(snapshot().selection.shuffled).toBe(true);
-        // Again, and with one that is new in the playlist.
-        const more = [...listed, track('new')];
-        engine.selectTrack(more[1], sourceOf(more), more.slice(2), null, more);
-        expect(snapshot().selection.shuffled).toBe(true);
-        // In another order.
-        const turned = [...listed].reverse();
-        engine.selectTrack(turned[0], all, turned.slice(1), null, turned);
-        expect(snapshot().selection.shuffled).toBe(false);
-        // From another playlist.
-        engine.playShuffled(all, null);
-        engine.selectTrack(listed[0], sourceOf(listed, 'playlist-2'), listed.slice(1), null, listed);
-        expect(snapshot().selection.shuffled).toBe(false);
-    });
-
-    it('a pick from a shuffled list does not shuffle the steps of a tempo pattern', async () => {
-        const { engine, flush, snapshot } = setup();
-        engine.playShuffled(all, null);
-        await flush();
-        const { listed } = snapshot().selection;
-        engine.selectTrack(listed[0], all, listed.slice(1), null, listed);
-        engine.configure({ ...baseConfig, tempoMode: 'pattern' });
-        expect(snapshot().selection.shuffled).toBe(false);
-    });
-
     it('names the playlist, and says whether its queue is shuffled', async () => {
         const { engine, flush, snapshot } = setup();
         expect(snapshot().selection).toMatchObject({ sourceName: null, tracks: [] });
@@ -3699,8 +4220,8 @@ describe('a queued track that could not be played', () => {
         engine.next();
         await flush();
         expect(player.callsOf('play').pop()).toBe('play c');
-        expect(snapshot().nextTrack).toBeUndefined();
-        expect(snapshot().canSkipNext).toBe(false);
+        expect(snapshot().nextTrack).toBe(a);
+        expect(snapshot().canSkipNext).toBe(true);
     });
 
     it('has not come anywhere, also while the track before it plays on', async () => {
@@ -3826,12 +4347,12 @@ describe('tracks that are known better after the music has started', () => {
         engine.selectTrack(a, all, [c]);
         await flush();
         engine.setTempo(180);
-        expect(snapshot().queue).toEqual([c]);
+        expect(snapshot().queue).toEqual([c, ...all.tracks]);
         engine.updateTracks(tracks => tracks.map(item => (item.id === 'a' ? { ...item, tempo: 182 } : item)));
-        expect(snapshot().queue).toEqual([c]);
+        expect(snapshot().queue).toEqual([c, ...all.tracks]);
         // Still open for one that is found later.
         engine.updateTracks(tracks => tracks.map(item => (item.id === 'b' ? { ...item, tempo: 181 } : item)));
-        expect(snapshot().queue.map(({ id }) => id)).toEqual(['b']);
+        expect(snapshot().queue.map(({ id }) => id)).toEqual(['b', 'a', 'b']);
     });
 
     it('does nothing without a playlist, or when nothing is new', async () => {
@@ -3856,7 +4377,7 @@ describe('Auto-skip: the next track, without a rest', () => {
         expect(snapshot().rest).toBeNull();
         await settleCue();
 
-        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b, queue: [c], rest: null });
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b, queue: [c, ...all.tracks], rest: null });
         expect(player.calls).toEqual(['play a', 'queue b', 'play b', 'pause', 'seek 15000', 'resume']);
         expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 30000, total: 30000, endsWith: 'nextTrack' });
         // No rest was taken from the pattern either.
@@ -3874,20 +4395,15 @@ describe('Auto-skip: the next track, without a rest', () => {
         expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
     });
 
-    it('stops after the last track, and Play lets that one play on', async () => {
-        const { engine, advance, flush, player, settleCue, snapshot } = setup(skip);
-        engine.selectTrack(a, sourceOf([a, b]), [b]);
+    it('starts over after the last track, in the same order', async () => {
+        const { engine, advance, flush, player, settleCue } = setup(skip);
+        engine.selectTrack(b, all, [c, d]);
         await flush();
-        await advance(30000);
-        await settleCue();
-        player.state.position = 45000;
-        await advance(30000);
-        expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: b, rest: null });
-        engine.togglePlayPause();
-        await flush();
-        await advance(60000);
-        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
-        expect(snapshot().countdown.endsAt).toBeNull();
+        for (let part = 0; part < 6; part++) {
+            await advance(30000);
+            await settleCue();
+        }
+        expect(player.callsOf('play')).toEqual(['b', 'c', 'd', 'a', 'b', 'c', 'd'].map(id => `play ${id}`));
     });
 
     it('takes a Next pressed at that very moment for the same thing, and one more for one further', async () => {
@@ -3907,8 +4423,8 @@ describe('Auto-skip: the next track, without a rest', () => {
         engine.next();
         again();
         await settleCue();
-        // c was the last one, so there is nowhere further to go.
-        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: c });
+        // c was the last one that was queued, so one further is the first.
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: a });
     });
 
     it('goes one further when Next is pressed twice at that moment', async () => {
@@ -3922,7 +4438,7 @@ describe('Auto-skip: the next track, without a rest', () => {
         release();
         await settleCue();
         await settleCue();
-        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: c, queue: [d] });
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: c, queue: [d, ...all.tracks] });
     });
 
     it('goes back to the track that was left when Previous is pressed, at once or later', async () => {
@@ -3987,7 +4503,7 @@ describe('Auto-skip: the next track, without a rest', () => {
         player.state.position = 40000;
         engine.sync();
         await settleCue();
-        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b, queue: [c] });
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b, queue: [c, ...all.tracks] });
         // It was not started a second time.
         expect(player.callsOf('play')).toEqual(['play a']);
         report();
@@ -4026,17 +4542,17 @@ describe('Auto-skip: the next track, without a rest', () => {
 
         it('goes to our own next track, not back', async () => {
             const { snapshot } = await leftover(2);
-            expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[3], queue: [] });
+            expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[3], queue: short });
         });
 
-        it('stops after the last one', async () => {
+        it('starts over after the last one', async () => {
             const { player, snapshot } = await leftover(3);
-            expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: short[3] });
-            expect(player.state.isPaused).toBe(true);
+            expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: short[0] });
+            expect(player.state.isPaused).toBe(false);
         });
     });
 
-    it('stops after the last track also when Spotify had one left from an earlier playlist', async () => {
+    it('goes on after the last track, also when Spotify had one left from an earlier playlist', async () => {
         const { engine, advance, flush, player, report, settleCue, snapshot } = await playing(skip);
         const other = track('other');
         // b is in Spotify's queue now, and does not belong to what is played next.
@@ -4047,8 +4563,9 @@ describe('Auto-skip: the next track, without a rest', () => {
         jest.setSystemTime(Date.now() + 300000);
         report({ uri: b.uri, isPaused: false, position: 5000 });
         await settleCue();
-        expect(snapshot()).toMatchObject({ phase: 'paused', currentTrack: other });
-        expect(player.state.isPaused).toBe(true);
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: other });
+        expect(player.state.isPaused).toBe(false);
+        expect(player.state.uri).toBe(other.uri);
     });
 
     it('takes over our own next track also when Spotify does not answer', async () => {
@@ -4061,15 +4578,15 @@ describe('Auto-skip: the next track, without a rest', () => {
         expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: b, countdown: { total: 30000 } });
     });
 
-    it('lets go of music that was picked in Spotify while the app was away after the last track', async () => {
-        const { engine, flush, player, report, snapshot } = setup(skip);
-        engine.selectTrack(a, sourceOf([a]), []);
+    it('goes on with the list when music was picked in Spotify while the app was away after the last track', async () => {
+        const { engine, flush, player, report, settleCue, snapshot } = setup(skip);
+        engine.selectTrack(b, sourceOf([a, b]), []);
         await flush();
         jest.setSystemTime(Date.now() + 130000);
         report({ uri: 'spotify:track:other', isPaused: false, position: 5000 });
-        await flush();
-        expect(snapshot().phase).toBe('idle');
-        expect(player.state.isPaused).toBe(false);
+        await settleCue();
+        expect(snapshot()).toMatchObject({ phase: 'playing', currentTrack: a });
+        expect(player.state.uri).toBe(a.uri);
     });
 
     it('goes on when the track played out and stopped just before its time', async () => {
@@ -4223,18 +4740,4 @@ describe('changing what the timer does while it runs', () => {
         expect(snapshot()).toMatchObject({ phase: 'resting', currentTrack: b });
     });
 
-    it('after the last track played on: a countdown starts only where there is something to go on to', async () => {
-        const { engine, advance, flush, player, snapshot } = setup({ config: SKIP });
-        engine.selectTrack(a, sourceOf([a]), []);
-        await flush();
-        player.state.position = 30000;
-        await advance(30000);
-        engine.togglePlayPause();
-        await flush();
-        expect(snapshot().countdown.endsAt).toBeNull();
-        engine.configure(NEXT);
-        expect(snapshot().countdown.endsAt).toBeNull();
-        engine.configure(SAME);
-        expect(snapshot().countdown).toMatchObject({ endsAt: Date.now() + 30000, endsWith: 'restThenSame' });
-    });
 });

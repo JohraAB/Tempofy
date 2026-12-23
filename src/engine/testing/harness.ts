@@ -33,7 +33,7 @@ export const fakeTimerClock: Clock = {
     clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-type CallName = 'playUri' | 'pause' | 'resume' | 'seek' | 'queue';
+type CallName = 'playUri' | 'pause' | 'resume' | 'seek' | 'queue' | 'skipToNext';
 
 const idOf = (uri: string) => uri.replace('spotify:track:', '');
 
@@ -88,7 +88,12 @@ export const makePlayer = () => {
             queued.push(uri);
         }),
         getPlayerState: async () => playerState(),
-        skipToNext: async () => undefined,
+        skipToNext: () => invoke('skipToNext', 'skip', () => {
+            // With nothing in its queue Spotify starts the track over.
+            state.uri = queued.shift() ?? state.uri;
+            state.isPaused = false;
+            state.position = 0;
+        }),
         skipToPrevious: async () => undefined,
     };
 

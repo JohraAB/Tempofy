@@ -13,11 +13,6 @@ export interface PlanEntry {
 export interface TempoPlanOptions {
     /** Play each step's tracks in a random order instead of the order they came in. */
     shuffle: boolean;
-    /**
-     * What a step does once every one of its tracks has been played: start
-     * over (true), or be passed over like a step with no tracks (false).
-     */
-    restartExhaustedStep: boolean;
     random?: () => number;
 }
 
@@ -126,8 +121,8 @@ export class TempoPlan {
     }
 
     /**
-     * The next track of the pattern, or null when no step has one to give. A
-     * step with no tracks is passed over. `avoidUri` is the track played just
+     * The next track of the pattern, or null when no step has any. A step with
+     * no tracks is passed over, and one that has played them all starts over. `avoidUri` is the track played just
      * before: it is not picked again straight away when the step has another.
      */
     take(avoidUri?: string): PlanEntry | null {
@@ -139,9 +134,6 @@ export class TempoPlan {
                 continue;
             }
             if (step.pool.remaining.length === 0) {
-                if (!this.options.restartExhaustedStep) {
-                    continue;
-                }
                 step.pool.remaining = this.inOrder(step.all);
             }
             const track = step.pool.remaining.find(candidate => candidate.uri !== avoidUri) ?? step.pool.remaining[0];

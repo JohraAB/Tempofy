@@ -1,16 +1,19 @@
-import React, { createContext, useEffect, useMemo, useReducer } from 'react';
+import React, { createContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AfterRest, TimerMode } from '../helpers/types';
 import { TempoMode } from '../engine/patterns';
 import {
     Settings,
     SettingKey,
+    NEW_USER_TIMER,
     defaultSettings,
     initialSettingsState,
+    isFirstStart,
     loadStoredSettings,
     settingsReducer,
     storeSetting,
 } from '../helpers/settings';
+import { storageAge } from '../helpers/storageAge';
 
 type Props = {
   children: React.ReactNode;
@@ -52,9 +55,19 @@ export const SettingsContext = createContext<SettingsContextValue>(defaults);
 export const SettingsContextProvider = (props: Props) => {
     const [state, dispatch] = useReducer(settingsReducer, initialSettingsState);
 
+    const isTimerChosen = useRef(false);
+
     useEffect(() => {
         let mounted = true;
-        loadStoredSettings(AsyncStorage).then((stored) => {
+        Promise.all([isFirstStart(AsyncStorage, storageAge), loadStoredSettings(AsyncStorage)]).then(([isNew, stored]) => {
+            if (isNew && stored.timerMode === undefined) {
+                stored.timerMode = NEW_USER_TIMER;
+                if (!isTimerChosen.current) {
+                    // Stored as a choice: the next start is not the first one,
+                    // and must not take this user for an old one.
+                    storeSetting(AsyncStorage, 'timerMode', NEW_USER_TIMER);
+                }
+            }
             if (mounted) {
                 dispatch({ type: 'hydrate', stored });
             }
@@ -68,6 +81,9 @@ export const SettingsContextProvider = (props: Props) => {
         // The reducer and the store apply the same check, so a value the
         // reducer refuses is not written either.
         const setter = <K extends SettingKey>(key: K) => (value: Settings[K]) => {
+            if (key === 'timerMode') {
+                isTimerChosen.current = true;
+            }
             dispatch({ type: 'set', key, value });
             storeSetting(AsyncStorage, key, value);
         };

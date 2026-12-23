@@ -1,8 +1,8 @@
 import { TrackObject } from './types';
 
-// Which tracks of a playlist match the chosen tempo, and in which order they
-// are played. No React and no Spotify in here: the Tracks screen calls it, and
-// a tempo pattern (an ordered list of tempos, one track per step) can call
+// Which tracks of a playlist match the chosen tempo, and which follow a pick.
+// No React and no Spotify in here: the Tracks screen calls it, and a tempo
+// pattern (an ordered list of tempos, one track per step) can call
 // filterByTempo once per step.
 
 /** Shuffles the array in place (Fisher-Yates) and returns it. `random` stands in for Math.random. */
@@ -39,43 +39,9 @@ export function filterByTempo(tracks: readonly TrackObject[], tempo: number | nu
     return tracks.filter(track => matchesTempo(track, tempo, range));
 }
 
-export interface TrackSelectionInput {
-    tracks: readonly TrackObject[];
-    /** The chosen tempo in BPM, or null for none. */
-    tempo: number | null;
-    /** Width of the tempo window in BPM. */
-    range: number;
-    shuffle: boolean;
-    /** Stands in for Math.random when shuffling. */
-    random?: () => number;
-}
-
-export interface TrackSelection {
-    /** The matching tracks, in the order the screen lists them. */
-    filtered: TrackObject[];
-    /** The same tracks in playing order: what goes into the queue. */
-    queue: TrackObject[];
-}
-
-/**
- * Filters the tracks by tempo and puts them in playing order. The listed order
- * and the playing order are the same, shuffled when `shuffle` is on. The input
- * is never changed.
- */
-export function buildTrackSelection(input: TrackSelectionInput): TrackSelection {
-    const matching = filterByTempo(input.tracks, input.tempo, input.range);
-    const filtered = input.shuffle ? shuffle(matching, input.random) : matching;
-    return { filtered, queue: [...filtered] };
-}
-
 /** What plays after the track at `index` of a list: everything below it. */
 export function queueAfter(list: readonly TrackObject[], index: number): TrackObject[] {
     return list.slice(index + 1);
-}
-
-/** Slowest first; tracks with no known tempo come first of all. Returns a new array. */
-export function sortByTempo(tracks: readonly TrackObject[]): TrackObject[] {
-    return [...tracks].sort((a, b) => (a.tempo ?? 0) - (b.tempo ?? 0));
 }
 
 export interface TempoBounds {

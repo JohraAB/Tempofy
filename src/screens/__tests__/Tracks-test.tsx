@@ -22,7 +22,7 @@ const slow = track('slow', 110);
 const mid = track('mid', 128);
 const mid2 = track('mid2', 130);
 const fast = track('fast', 150);
-const all = [fast, mid2, unknown, mid, slow];
+const all = [unknown, slow, mid, mid2, fast];
 
 const route = { params: { parent: { id: 'p1', name: 'Thursday spin class' } } };
 const open = (options?: ScreenOptions) => renderScreen(<TrackScreen route={route} navigation={navigation} />, options);
@@ -39,14 +39,14 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-it('shows placeholders, then the tracks, slowest first', async () => {
+it('shows placeholders, then the tracks, in the order of the playlist', async () => {
     let finish: (tracks: unknown) => void = () => {};
     mockedGet.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     await open();
     expect(screen.getByText('Loading the tracks from Spotify')).toBeTruthy();
     await act(async () => finish(all));
     expect(rows()).toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
-    expect(screen.getByText('5 tracks, slowest first')).toBeTruthy();
+    expect(screen.getByText('5 tracks')).toBeTruthy();
 });
 
 it('says what to do when loading fails, and loads again', async () => {
@@ -71,7 +71,7 @@ it('narrows the list to a tempo while it is pressed, and back to any tempo', asy
     expect(rows()).toEqual(['mid', 'mid2']);
     await advance(500);
     expect(rows().sort()).toEqual(['mid', 'mid2']);
-    expect(screen.getByText(/^2 of 5 tracks, (slowest first|shuffled)$/)).toBeTruthy();
+    expect(screen.getByText('2 of 5 tracks')).toBeTruthy();
     await press('Any tempo');
     expect(screen.getByLabelText('Only play tracks at any tempo')).toBeTruthy();
     expect(rows()).toHaveLength(5);
@@ -155,20 +155,23 @@ it('lists and plays by a tempo that is corrected while the playlist plays', asyn
     slow.tempo = saved;
 });
 
-it('sorts by the saved tempos when they come while the tracks are loading', async () => {
-    let finish: (tracks: unknown) => void = () => {};
-    mockedGet.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-    const { setTempos } = await open({ temposLoading: true });
+it('has the order of the playlist, also at a tempo and when the saved tempos come later', async () => {
+    mockedGet.mockResolvedValue([fast, mid2, unknown, mid, slow]);
+    const { player, advance, setTempos } = await open({ temposLoading: true });
+    expect(rows()).toEqual(['fast', 'mid2', 'unknown', 'mid', 'slow']);
+    expect(screen.getByText('5 tracks')).toBeTruthy();
     await setTempos({ fast: { tempo: 75 } } as never);
-    await act(async () => finish([slow, fast, mid]));
-    expect(rows()).toEqual(['fast', 'slow', 'mid']);
-});
-
-it('sorts again when the saved tempos come after the tracks', async () => {
-    const { setTempos } = await open({ temposLoading: true });
-    expect(rows()[4]).toBe('fast');
-    await setTempos({ fast: { tempo: 75 } } as never);
-    expect(rows()[1]).toBe('fast');
+    expect(rows()).toEqual(['fast', 'mid2', 'unknown', 'mid', 'slow']);
+    await press('2 BPM slower');
+    await advance(500);
+    // What its middle tempo leaves.
+    expect(screen.getByText(/^2 of 5 tracks$/)).toBeTruthy();
+    expect(rows()).toEqual(['mid2', 'mid']);
+    await press('Play from top');
+    await advance(500);
+    expect(player.calls).toEqual(['play mid2', 'queue mid']);
+    await press('Any tempo');
+    expect(rows()).toEqual(['fast', 'mid2', 'unknown', 'mid', 'slow']);
 });
 
 it('shuffles', async () => {
@@ -235,11 +238,12 @@ it('says that Play and Shuffle start over once something is on', async () => {
     expect(screen.getByText('Shuffle and restart')).toBeTruthy();
 });
 
-it('names no order when a correction left the list in none', async () => {
-    const { setTempos } = await open();
-    await setTempos({ unknown: { tempo: 170 } } as never);
-    expect(rows()[0]).toBe('unknown');
-    expect(screen.getByText('5 tracks')).toBeTruthy();
+it('keeps the place of a track that is corrected into the tempo', async () => {
+    const { advance, setTempos } = await open();
+    await press('2 BPM slower');
+    await advance(500);
+    await setTempos({ slow: { tempo: 129 }, unknown: { tempo: 133 } } as never);
+    expect(rows()).toEqual(['unknown', 'slow', 'mid', 'mid2']);
 });
 
 describe('Play and Shuffle', () => {
@@ -336,42 +340,34 @@ describe('Play and Shuffle', () => {
     });
 });
 
-it('says so when a new tempo shuffled the list after a pick', async () => {
+it('stays shuffled, and says so, through picks and tempos until Play in order', async () => {
     const order = jest.spyOn(Math, 'random').mockReturnValue(0);
-    const { advance, setSetting } = await open();
-    await press(/^Track slow/);
-    await advance(0);
-    expect(screen.getByText('5 tracks, slowest first')).toBeTruthy();
-    await setSetting('tempoMode', 'pattern');
-    await setSetting('tempoMode', 'single');
-    expect(rows()).not.toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
-    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
-    order.mockRestore();
-});
-
-it('still says that the tracks are shuffled after Play and after a pick', async () => {
-    const order = jest.spyOn(Math, 'random').mockReturnValue(0);
-    const { advance } = await open();
+    const { player, advance } = await open();
+    expect(screen.getByText('5 tracks')).toBeTruthy();
     await press('Shuffle');
-    const shuffled = rows();
     await advance(500);
-    await press('Play from top');
-    await advance(0);
-    expect(rows()).toEqual(shuffled);
+    const shuffled = rows();
+    expect(shuffled).not.toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
     expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
     await press(/^(Track|Playing\W+Track) mid2/);
-    await advance(0);
+    await advance(500);
+    expect(rows()).toEqual(shuffled);
     expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
-    order.mockRestore();
-});
-
-it('says in which order the tracks are', async () => {
-    const order = jest.spyOn(Math, 'random').mockReturnValue(0);
-    await open();
-    expect(screen.getByText('5 tracks, slowest first')).toBeTruthy();
-    await press('Shuffle');
-    expect(rows()).not.toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
-    expect(screen.getByText('5 tracks, shuffled')).toBeTruthy();
+    // While it is pressed, and once it has settled.
+    await press('2 BPM slower');
+    const narrowed = shuffled.filter(id => id === 'mid' || id === 'mid2');
+    expect(rows()).toEqual(narrowed);
+    await advance(500);
+    expect(rows()).toEqual(narrowed);
+    expect(screen.getByText('2 of 5 tracks, shuffled')).toBeTruthy();
+    await press('Any tempo');
+    expect(rows()).toEqual(shuffled);
+    await press('Play in order');
+    await advance(500);
+    expect(rows()).toEqual(['unknown', 'slow', 'mid', 'mid2', 'fast']);
+    expect(screen.getByText('5 tracks')).toBeTruthy();
+    expect(player.callsOf('play').pop()).toBe('play unknown');
+    expect(screen.getByText('Play from top')).toBeTruthy();
     order.mockRestore();
 });
 
@@ -451,7 +447,7 @@ it('leaves the list alone once the user has moved it', async () => {
 describe('the timer', () => {
     it('is set here: the kind, how long it plays, and one rest', async () => {
         const { changed } = await open({ settings: { timerMode: 'off' } });
-        expect(screen.getByText('Plays the track to the end, then stops.')).toBeTruthy();
+        expect(screen.getByText('Plays each track to its end,\nthen the next track.')).toBeTruthy();
         await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Auto-rest'));
         expect(changed).toHaveBeenCalledWith('timerMode', 'rest');
         expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the next track.')).toBeTruthy();

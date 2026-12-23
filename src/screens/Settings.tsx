@@ -32,7 +32,7 @@ export const SettingScreen = ({ navigation }: any) => {
                 <Stepper
                     label="Skip intro"
                     description={introSkipTime > 0
-                        ? `Starts each track ${formatSeconds(introSkipTime)} in. One you pick yourself starts from the top.`
+                        ? `Starts each track ${formatSeconds(introSkipTime)} in. From the top when you pick it yourself, or when it follows by itself with the timer off.`
                         : 'Starts each track from the beginning.'}
                     value={introSkipTime / 1000}
                     {...SKIP}

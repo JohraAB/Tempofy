@@ -17,7 +17,7 @@ import { AppText, Artwork, Button, IconButton, Reserved, Toast, useFits, useJust
 /** The mini-player, under every screen but the player itself. */
 export const NowPlayingBar = () => {
     const { isConnected } = useContext(AppContext);
-    const { nextTrack, countdownEndsWith, restStartsTrack, skipToNext, skipRest } = useContext(NowPlayingContext);
+    const { countdownEndsWith, restStartsTrack, skipToNext, skipRest } = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
     const { retry, retrying } = useRetry();
@@ -50,8 +50,7 @@ export const NowPlayingBar = () => {
     /** What the timer is about to do, in a few words. */
     const timer = () => {
         if (timeLeft === null || countdownEndsWith === null || countdownEndsWith === 'repeat') return null;
-        const what = countdownEndsWith !== 'restThenSame' && !nextTrack ? 'Stops' : countdownEndsWith === 'nextTrack' ? 'Next' : 'Rest';
-        return `${what} in ${formatClock(timeLeft)}`;
+        return `${countdownEndsWith === 'nextTrack' ? 'Next' : 'Rest'} in ${formatClock(timeLeft)}`;
     };
 
     const timeLeftText = resting ? `Resting ${formatClock(restTimeLeft ?? 0)}` : status === 'playing' ? timer() : null;

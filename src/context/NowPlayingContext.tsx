@@ -5,6 +5,7 @@ import { DeadlineTicker } from '../engine/deadlineTicker';
 import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
 import { PlayerState, TrackObject } from '../helpers/types';
+import { readQueued, rememberQueued } from '../helpers/queueMemory';
 import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
@@ -41,8 +42,10 @@ interface NowPlayingContextValue {
         listed?: readonly TrackObject[],
         step?: number | null,
     ) => void;
-    /** "Play shuffle" for a playlist narrowed to `tempo` (null for every track). */
+    /** "Shuffle" for a playlist narrowed to `tempo` (null for every track). */
     playShuffled: (source: TrackSource, tempo: number | null) => void;
+    /** "Play" for it, in the playlist's own order. */
+    playInOrder: (source: TrackSource, tempo: number | null) => void;
     /** A tempo was chosen on a playlist: its matching tracks become the queue. */
     chooseTempo: (tempo: number | null, source: TrackSource) => void;
     /** Changes the one tempo from anywhere; the queue is rebuilt from the playlist it came from. */
@@ -101,9 +104,10 @@ const defaultValue: NowPlayingContextValue = {
     togglePlayPause: noop,
     selectTrack: noop,
     playShuffled: noop,
+    playInOrder: noop,
     chooseTempo: noop,
     setSelectedTempo: noop,
-    selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], shuffled: false, revision: 0 },
+    selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], order: [], shuffled: false, revision: 0 },
     tempoChosenDuring: null,
     targetTrack: undefined,
     spotifyState: undefined,
@@ -158,6 +162,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             clock: systemClock,
             config,
             log: (message, detail) => console.log(message, detail),
+            onQueued: rememberQueued,
         });
         return {
             engine: created,
@@ -181,6 +186,19 @@ export const NowPlayingContextProvider = (props: Props) => {
         engine.configure(config);
     }, [engine, config]);
 
+    // The app may have been closed while Spotify had tracks of ours waiting.
+    useEffect(() => {
+        let isCurrent = true;
+        readQueued().then((uris) => {
+            if (isCurrent && uris.length > 0) {
+                engine.restoreQueued(uris);
+            }
+        });
+        return () => {
+            isCurrent = false;
+        };
+    }, [engine]);
+
     // The saved tempos can come after the music has started.
     useEffect(() => {
         engine.updateTracks(tracks => withSavedTempos(tracks, allTempos));
@@ -200,13 +218,16 @@ export const NowPlayingContextProvider = (props: Props) => {
         }
     }, [engine, isConnected]);
 
-    // Back from the background: whatever came due meanwhile happens now.
+    // Back from the background: whatever came due meanwhile happens now. On
+    // the way there Spotify gets what it needs to go on by itself.
     useEffect(() => {
         const subscription = AppState.addEventListener('change', (state) => {
             if (state === 'active') {
                 engine.sync();
                 countdownTicker.refresh();
                 restTicker.refresh();
+            } else if (state === 'background') {
+                engine.leave();
             }
         });
         return () => subscription.remove();
@@ -264,6 +285,10 @@ export const NowPlayingContextProvider = (props: Props) => {
             playShuffled: (source: TrackSource, tempo: number | null) => {
                 acted();
                 engine.playShuffled(source, tempo);
+            },
+            playInOrder: (source: TrackSource, tempo: number | null) => {
+                acted();
+                engine.playInOrder(source, tempo);
             },
             chooseTempo: (tempo: number | null, source: TrackSource) => {
                 tempoChosen();

@@ -106,7 +106,12 @@ export function createPlayerFacade<Uri>(deps: PlayerFacadeDeps<Uri>): PlaybackCo
         skipToNext: () => withWakeAndRetry(() => player.skipNext()),
         skipToPrevious: () => withWakeAndRetry(() => player.skipPrevious()),
         seek: (positionMs) => withWakeAndRetry(() => player.seekTo(positionMs)),
-        queue: (uri) => withWakeAndRetry(() => player.queue(toUri(uri))),
+        // Only of use while music plays, and then Spotify is awake. Waking it
+        // would put it on the screen just to tell it what comes later.
+        queue: async (uri) => {
+            await ensureConnected();
+            await player.queue(toUri(uri));
+        },
         pause: async () => {
             try {
                 await ensureConnected();

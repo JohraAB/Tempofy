@@ -148,14 +148,13 @@ describe('player facade', () => {
             expect(player.seekTo).toHaveBeenCalledWith(15000);
         });
 
-        it('queue wakes Spotify, then queues the track', async () => {
+        it('queue does not wake Spotify: there is no music to go on after', async () => {
             const { facade, player, remote } = suspended();
 
-            await facade.queue('spotify:track:b');
+            await expect(facade.queue('spotify:track:b')).rejects.toBeTruthy();
 
-            expect(remote.authorizeAndPlay).toHaveBeenCalledTimes(1);
-            expect(player.queue).toHaveBeenCalledTimes(1);
-            expect(player.queue).toHaveBeenCalledWith('checked:spotify:track:b');
+            expect(remote.authorizeAndPlay).not.toHaveBeenCalled();
+            expect(player.queue).not.toHaveBeenCalled();
         });
 
         it('recovers when the connection drops between the check and the command', async () => {

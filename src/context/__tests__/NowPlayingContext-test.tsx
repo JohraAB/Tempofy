@@ -1,5 +1,6 @@
 import React, { useContext } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { AppState, AppStateStatus } from 'react-native';
 import { NowPlayingContext, NowPlayingContextProvider, TimeLeftContext } from '../NowPlayingContext';
 import { QueueContext } from '../QueueContext';
 import { SettingsContext } from '../SettingsContext';
@@ -7,6 +8,7 @@ import { AppContext } from '../SpotifyContext';
 import { TempoContext } from '../TempoContext';
 import { defaultSettings } from '../../helpers/settings';
 import { PlayerState, TempoMap } from '../../helpers/types';
+import { readQueued, rememberQueued } from '../../helpers/queueMemory';
 import { makePlayer, sourceOf, track } from '../../engine/testing/harness';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -106,12 +108,53 @@ describe('NowPlayingContext', () => {
 
         expect(player.calls[0]).toBe('play a');
         expect(result.current.queue.currentTrack).toBe(a);
-        expect(result.current.queue.queue).toEqual([b]);
+        expect(result.current.queue.queue).toEqual([b, a, b]);
         expect(result.current.queue.canSkipNext).toBe(true);
         expect(result.current.now.nextTrack).toBe(b);
         expect(result.current.time.timeLeft).toBe(30000);
         expect(result.current.now.countdownTotal).toBe(30000);
         expect(result.current.now.countdownEndsWith).toBe('restThenNext');
+    });
+
+    it('remembers what waits in Spotify\'s queue, and skips past it the next time the app is started', async () => {
+        const first = await mounted({ timerMode: 'off' });
+        const listen = jest.mocked(AppState.addEventListener);
+        await first.start();
+        await act(async () => {
+            listen.mock.calls.filter(([type]) => type === 'change').forEach(([, listener]) => listener('background'));
+        });
+        await waitFor(async () => expect((await readQueued()).length).toBeGreaterThan(5));
+        await first.update({ isConnected: false });
+
+        rememberQueued(['spotify:track:x', 'spotify:track:y']);
+        const second = await mounted({ timerMode: 'off' });
+        second.player.queued.push('spotify:track:x', 'spotify:track:y');
+        await act(async () => {
+            await new Promise(resolve => setTimeout(resolve, 5));
+        });
+        await second.start();
+        expect(second.player.calls).toEqual(['skip', 'skip', 'play a']);
+        await waitFor(async () => expect(await readQueued()).toEqual([]));
+    });
+
+    it('gives Spotify the tracks to go on with when the app leaves the screen with the timer off', async () => {
+        // React Native's own Jest setup makes this a mock.
+        const listen = jest.mocked(AppState.addEventListener);
+        listen.mockClear();
+        const { player, start } = await mounted({ timerMode: 'off' });
+        const change = (state: AppStateStatus) => act(async () => {
+            listen.mock.calls.filter(([type]) => type === 'change').forEach(([, listener]) => listener(state));
+        });
+        await start();
+        // Control Center or a call that comes in.
+        await change('inactive');
+        expect(player.callsOf('queue')).toEqual([]);
+        await change('background');
+        await waitFor(() => expect(player.callsOf('queue').length).toBeGreaterThan(5));
+        const { length } = player.callsOf('queue');
+        await change('active');
+        await change('background');
+        expect(player.callsOf('queue')).toHaveLength(length);
     });
 
     it('hands the settings to the engine', async () => {
@@ -143,7 +186,7 @@ describe('NowPlayingContext', () => {
             result.current.now.setSelectedTempo(150);
         });
 
-        expect(result.current.queue.queue).toEqual([fast]);
+        expect(result.current.queue.queue).toEqual([fast, fast]);
         expect(result.current.now.selection).toMatchObject({ sourceId: 'playlist-1', tempo: 150, listed: [fast] });
     });
 
@@ -216,12 +259,12 @@ describe('NowPlayingContext', () => {
         });
         // No track is at 120, so what was queued stays.
         expect(result.current.now.selection.listed).toEqual([]);
-        expect(result.current.queue.queue).toEqual([unknown[1]]);
+        expect(result.current.queue.queue).toEqual([unknown[1], ...unknown]);
 
         await update({ tempos: { x: { tempo: 80 }, y: { tempo: 90 }, z: { tempo: 121 } } as never });
 
         expect(result.current.now.selection.tracks.map(({ tempo }) => tempo)).toEqual([80, 90, 121]);
-        expect(result.current.queue.queue.map(({ id }) => id)).toEqual(['z']);
+        expect(result.current.queue.queue.map(({ id }) => id)).toEqual(['z', 'z']);
     });
 
     it('resets the engine when the session ends', async () => {
