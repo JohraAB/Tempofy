@@ -230,6 +230,8 @@ describe('the player', () => {
         await advance(0);
         await press('Next track');
         await advance(100);
+        // It is the one that plays, and not the one that is next.
+        expect(screen.queryByText('Track b')).toBeNull();
         expect(screen.getByText('Track c')).toBeTruthy();
     });
 
