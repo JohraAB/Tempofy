@@ -2,7 +2,7 @@
   "expo": {
     "name": "Tempofy",
     "slug": "Tempofy",
-    "version": "4.3",
+    "version": "5.0",
     "scheme": "tempofy-login",
     "orientation": "default",
     "icon": "./assets/icon.png",
