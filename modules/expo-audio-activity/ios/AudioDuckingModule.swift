@@ -70,7 +70,7 @@ final class DuckingSession: NSObject, AVAudioPlayerDelegate {
       self.duckLimit?.cancel()
       self.isDucking = true
       self.activate()
-      let limit = DispatchWorkItem { [weak self] in self?.endDuck() }
+      let limit = DispatchWorkItem { self.endDuck() }
       self.duckLimit = limit
       self.queue.asyncAfter(deadline: .now() + max(0, maxMs) / 1000, execute: limit)
     }
@@ -96,9 +96,9 @@ final class DuckingSession: NSObject, AVAudioPlayerDelegate {
         return
       }
       // In case the end of the sound is never reported.
-      let limit = DispatchWorkItem { [weak self] in
-        self?.endSound()
-        self?.releaseIfUnused()
+      let limit = DispatchWorkItem {
+        self.endSound()
+        self.releaseIfUnused()
       }
       self.soundLimit = limit
       self.queue.asyncAfter(deadline: .now() + player.duration + 1, execute: limit)
@@ -159,27 +159,31 @@ final class DuckingSession: NSObject, AVAudioPlayerDelegate {
   }
 
   private func releaseIfUnused() {
-    guard isActive, !isDucking, player == nil, retry == nil else {
+    guard isActive, !isDucking, player == nil else {
       return
     }
     deactivate(retriesLeft: Self.maxRetries)
   }
 
-  /// `setActive(false)` throws while a sound is still winding down, and the
-  /// music would then stay low, so it is tried until it works.
+  /// When this fails the music could stay low, so it is tried until it works.
+  /// While a sound of ours is winding down, iOS before 26 reports a failure
+  /// (`isBusy`) although it did deactivate the session; trying again is harmless.
   private func deactivate(retriesLeft: Int) {
     retry = nil
+    // Also when it fails: a fade that comes now has to activate it again.
+    isActive = false
     do {
       // Without notifyOthersOnDeactivation: that tells interrupted apps to go
       // on playing. Nothing was interrupted, and Spotify may be paused for a rest.
       try AVAudioSession.sharedInstance().setActive(false)
-      isActive = false
     } catch {
       NSLog("[AudioDucking] could not deactivate: %@", error.localizedDescription)
       guard retriesLeft > 0 else {
+        // The next `restore` tries again.
+        isActive = true
         return
       }
-      let next = DispatchWorkItem { [weak self] in self?.deactivate(retriesLeft: retriesLeft - 1) }
+      let next = DispatchWorkItem { self.deactivate(retriesLeft: retriesLeft - 1) }
       retry = next
       queue.asyncAfter(deadline: .now() + Self.retryDelay, execute: next)
     }

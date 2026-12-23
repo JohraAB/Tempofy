@@ -73,12 +73,16 @@ private class AudioDucker(private val context: Context) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
     )
-    // Spotify takes the focus back when it starts to play, which turns it up
-    // again. Any loss ends the fade, so that a focus lost for a while does not
-    // come back later and turn the music down again.
+    // An app that asks for the focus when it starts to play is turned up by the
+    // system right then. Whether Spotify asks each time is not known. Any loss
+    // ends the fade, so that a focus lost for a while does not come back later
+    // and turn the music down again. A sound of ours is short and plays on,
+    // except over a phone call or the like, which takes the focus for a while.
     .setOnAudioFocusChangeListener({ change ->
-      if (change < 0) {
+      if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
         endSound()
+      }
+      if (change < 0) {
         endDuck()
       }
     }, handler)
