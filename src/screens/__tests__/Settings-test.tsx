@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { ScreenOptions, blur, navigation, renderScreen } from '../testing/harness';
@@ -13,6 +13,10 @@ jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual(
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
 jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), logEvent: jest.fn() }));
 jest.mock('@react-native-firebase/database', () => ({}));
+// A phone that can turn Spotify down.
+jest.mock('../../../modules/expo-audio-activity', () => ({
+    isDuckingAvailable: true, duckOthers: jest.fn(), restoreOthers: jest.fn(), isAudioActivityAvailable: false, isAudioPlaying: () => false,
+}));
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const press = (name: string | RegExp) => userEvent.press(button(name));
@@ -45,6 +49,14 @@ describe('Settings', () => {
         await press('Skip outro 5 seconds less');
         expect(changed).toHaveBeenLastCalledWith('outroSkipTime', 60000);
         expect(button('Tempo range 1 BPM more')).toBeDisabled();
+    });
+
+    it('switches soft transitions off', async () => {
+        const { changed } = await open();
+        const toggle = screen.getByRole('switch', { name: 'Soft transitions' });
+        expect(toggle.props.value).toBe(true);
+        await act(async () => { fireEvent(toggle, 'valueChange', false); });
+        expect(changed).toHaveBeenLastCalledWith('softTransitions', false);
     });
 
     it('opens the rest pattern', async () => {

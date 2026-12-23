@@ -6,6 +6,7 @@ import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
 import { PlayerState, TrackObject } from '../helpers/types';
 import { readQueued, rememberQueued } from '../helpers/queueMemory';
+import { spotifyFader } from '../spotify/fader';
 import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
@@ -146,14 +147,14 @@ export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, re
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
 
     const config = useMemo<EngineConfig>(() => ({
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
-    }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern]);
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
+    }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions]);
 
     // One engine for the life of the app, with its two display tickers.
     const [{ engine, taps, nextTaps, countdownTicker, restTicker }] = useState(() => {
@@ -161,6 +162,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             player: remote,
             clock: systemClock,
             config,
+            fader: spotifyFader,
             log: (message, detail) => console.log(message, detail),
             onQueued: rememberQueued,
         });

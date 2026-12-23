@@ -46,6 +46,17 @@ import { PlanEntry, TempoPlan } from './tempoPlan';
 // locked. When what waits there is not what should follow, the engine starts
 // the right track itself just before the end.
 //
+// Soft transitions
+//
+// Spotify can only be cut off and started at full sound, so around a change
+// the phone is asked to turn it down (see `Fader`): in the last moment of a
+// part, never after it, so that the part keeps its length; and just before the
+// end of a rest. It is kept down while a track is cued, to cover the moment of
+// its beginning that is heard then; Android may turn it up at the start of that,
+// when Spotify asks for the sound. It is turned up again as soon as the
+// music that is to be heard is on, or the music is silent for a rest, or the
+// engine comes to a stop in any other way. A pause by hand does not wait.
+//
 // Deadlines, not ticks
 //
 // A countdown and a rest are each one point in time. Timers only wake the
@@ -83,6 +94,17 @@ export interface EngineConfig {
     tempoMode: TempoMode;
     /** The tempo of each step of the tempo pattern, in BPM. */
     tempoPattern: readonly number[];
+    /** Turn the music down before a change and up after it, instead of cutting it. */
+    softTransitions: boolean;
+}
+
+/** Turns the sound of Spotify down and up, with a short ramp each time. */
+export interface Fader {
+    /** How long before a change `lower` is called, in ms: the ramp and what it takes to get it going. */
+    leadMs: number;
+    /** May be called again while the sound is down. */
+    lower: () => void;
+    raise: () => void;
 }
 
 export interface EngineOptions {
@@ -215,6 +237,8 @@ export interface EngineDeps {
     clock: Clock;
     config: EngineConfig;
     options?: Partial<EngineOptions>;
+    /** Left out where the phone cannot turn another app down. */
+    fader?: Fader;
     /** Stands in for Math.random when shuffling. */
     random?: () => number;
     log?: (message: string, detail?: unknown) => void;
@@ -257,6 +281,10 @@ export const LATE_COUNTDOWN_MS = 3000;
 const EARLY_RESTART_MS = 1000;
 /** Auto-skip that is switched on with less than this before the outro lets the track play to its end. */
 const SHORTEST_PART_MS = 5000;
+/** After a pause the sound stays down this long, so that the last of it is not heard to rise. */
+export const RAISE_AFTER_PAUSE_MS = 400;
+/** After a resume that failed, how long the phone gets to turn the sound up before the next try. */
+export const RAISE_SETTLE_MS = 300;
 /**
  * How long a new command waits for a player call of the command it cancelled
  * before going ahead without it.
@@ -347,6 +375,7 @@ export class PlaybackEngine {
     private readonly player: PlaybackControls;
     private readonly clock: Clock;
     private readonly options: EngineOptions;
+    private readonly fader: Fader | undefined;
     private readonly random: (() => number) | undefined;
     private readonly log: (message: string, detail?: unknown) => void;
     private readonly onQueued: (uris: readonly string[]) => void;
@@ -439,6 +468,10 @@ export class PlaybackEngine {
     /** True while a command is driving the player: what Spotify reports then is the command's own doing. */
     private deaf = false;
     private countdownTimer: unknown = null;
+    /** Turns the sound down just before the countdown ends. */
+    private fadeTimer: unknown = null;
+    /** The sound is down, or on its way there. */
+    private isLowered = false;
     /** With the timer off: wakes the engine around the end of the track. */
     private endTimer: unknown = null;
     /** The entry near the end of which the next one was put in Spotify's queue, or could not be. */
@@ -462,6 +495,7 @@ export class PlaybackEngine {
         this.clock = deps.clock;
         this.config = deps.config;
         this.options = { ...DEFAULT_ENGINE_OPTIONS, ...deps.options };
+        this.fader = deps.fader;
         this.random = deps.random;
         this.log = deps.log ?? (() => undefined);
         this.onQueued = deps.onQueued ?? (() => undefined);
@@ -525,6 +559,14 @@ export class PlaybackEngine {
             this.rebuildQueue();
         }
         this.publish();
+        if (previous.softTransitions !== config.softTransitions) {
+            if (!config.softTransitions) {
+                this.raise();
+            }
+            if (!this.deaf && this.phase === 'playing') {
+                this.armFadeTimer();
+            }
+        }
         if (previous.timerMode !== config.timerMode || previous.afterRest !== config.afterRest) {
             this.timerModeChanged(previous.timerMode);
         }
@@ -1068,6 +1110,8 @@ export class PlaybackEngine {
     leave(): void {
         this.isAway = true;
         this.refusals = 0;
+        // Nothing here may run any more when it is time to turn it up.
+        this.raise();
         if (this.config.timerMode === 'off') {
             // A command that is running does it when it is done.
             this.seedSoon();
@@ -1552,6 +1596,8 @@ export class PlaybackEngine {
     private async cue(flow: Flow, entry: PlanEntry, direction: Direction, goOn: boolean, intoRest = false): Promise<boolean> {
         const again: FlowBody = next => this.cue(next, entry, direction, true).then(() => undefined);
         this.announce('introSkip', entry);
+        // Whatever was heard until now, the beginning of the track should not be.
+        this.lower();
         this.expectJumpTo(entry.track.uri, 0);
         this.awaited = { uri: entry.track.uri, arrived: false };
         try {
@@ -2034,7 +2080,20 @@ export class PlaybackEngine {
         }
         // During the rest the engine listens to Spotify: a play or skip
         // pressed on a remote is the instructor taking over.
-        await flow.listening(() => flow.sleepUntil(rest.endsAt));
+        await flow.listening(async () => {
+            const lowerAt = rest.endsAt - (this.fader?.leadMs ?? 0);
+            const raiseAt = this.clock.now() + RAISE_AFTER_PAUSE_MS;
+            if (this.isLowered && raiseAt < lowerAt) {
+                // Not left down for the whole rest: other apps are down too.
+                await flow.sleepUntil(raiseAt);
+                this.raise();
+            }
+            await flow.sleepUntil(lowerAt);
+            if (this.rest === rest) {
+                this.lower();
+            }
+            await flow.sleepUntil(rest.endsAt);
+        });
         await this.afterRest(flow, rest.then);
     }
 
@@ -2140,6 +2199,19 @@ export class PlaybackEngine {
             return true;
         } catch (err) {
             this.rethrowCancelled(err);
+            if (this.isLowered && !isConnectionError(err)) {
+                // Should Spotify be refused the sound while another app is
+                // turning it down, a hard start is better than none.
+                this.raise();
+                await flow.sleepUntil(this.clock.now() + RAISE_SETTLE_MS);
+                try {
+                    await flow.call(() => this.player.resume());
+                    return true;
+                } catch (again) {
+                    // Also when the music is on by now.
+                    this.rethrowCancelled(again);
+                }
+            }
             const now = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (now && !now.isPaused && now.track.uri === track.uri) {
                 return true;
@@ -2608,6 +2680,7 @@ export class PlaybackEngine {
             this.clock.clearTimeout(this.countdownTimer);
             this.countdownTimer = null;
         }
+        this.stopFadeTimer();
         this.stopEndTimer();
     }
 
@@ -2616,9 +2689,14 @@ export class PlaybackEngine {
         this.armEndTimer();
         const { endsAt } = this.countdown;
         if (this.phase !== 'playing' || endsAt === null) {
+            if (this.phase !== 'resting') {
+                // Nothing more is coming that would turn the sound up.
+                this.raise();
+            }
             return;
         }
         this.countdownTimer = this.clock.setTimeout(this.onCountdownTimer, Math.max(0, endsAt - this.clock.now()));
+        this.armFadeTimer();
     }
 
     private onCountdownTimer = (): void => {
@@ -2634,6 +2712,63 @@ export class PlaybackEngine {
         }
         this.run(flow => this.countdownReached(flow));
     };
+
+    // ---- Soft transitions ---------------------------------------------------
+
+    /**
+     * Sets when the sound goes down for the end of this part. The music that is
+     * to be heard is on, so until then it is up; it is down already when the
+     * part has less than that left.
+     */
+    private armFadeTimer(): void {
+        this.stopFadeTimer();
+        const { endsAt } = this.countdown;
+        const end = this.countdownEnd();
+        if (!this.fader || !this.config.softTransitions || endsAt === null || end === null || end === 'repeat') {
+            this.raise();
+            return;
+        }
+        const left = endsAt - this.clock.now();
+        if (left <= 0) {
+            // The change comes right away, and sees to it.
+            return;
+        }
+        if (left > this.fader.leadMs) {
+            this.raise();
+            this.fadeTimer = this.clock.setTimeout(this.onFadeTimer, left - this.fader.leadMs);
+        } else {
+            this.lower();
+        }
+    }
+
+    private onFadeTimer = (): void => {
+        this.fadeTimer = null;
+        if (this.phase === 'playing') {
+            // Looks at the clock again: the deadline decides, not the timer.
+            this.armFadeTimer();
+        }
+    };
+
+    private stopFadeTimer(): void {
+        if (this.fadeTimer !== null) {
+            this.clock.clearTimeout(this.fadeTimer);
+            this.fadeTimer = null;
+        }
+    }
+
+    private lower(): void {
+        if (this.fader && this.config.softTransitions && !this.isAway) {
+            this.isLowered = true;
+            this.fader.lower();
+        }
+    }
+
+    private raise(): void {
+        if (this.isLowered) {
+            this.isLowered = false;
+            this.fader?.raise();
+        }
+    }
 
     /** Where the current track is now, going by what Spotify last reported. */
     private estimatePosition(): number {
@@ -2744,6 +2879,11 @@ export class PlaybackEngine {
     }
 
     private publish(): void {
+        if (this.phase === 'paused' || this.phase === 'idle') {
+            // The music has stopped, also when that was not a command of ours.
+            // After an error it is still to be paused: see armCountdownTimer.
+            this.raise();
+        }
         this.snapshot = this.buildSnapshot();
         this.listeners.forEach(listener => listener());
     }

@@ -33,6 +33,8 @@ export interface Settings {
     tempoMode: TempoMode;
     /** The tempo of each step of the tempo pattern, in BPM. */
     tempoPattern: number[];
+    /** Turn the music down before the timer changes it and up after, instead of cutting it. */
+    softTransitions: boolean;
 }
 
 export type SettingKey = keyof Settings;
@@ -52,6 +54,7 @@ export const SETTING_KEYS: readonly SettingKey[] = [
     'bpmRange',
     'tempoMode',
     'tempoPattern',
+    'softTransitions',
 ];
 
 /**
@@ -84,6 +87,7 @@ export const defaultSettings: Settings = {
     bpmRange: 5,
     tempoMode: 'single',
     tempoPattern: [...DEFAULT_TEMPO_PATTERN],
+    softTransitions: true,
 };
 
 /**
@@ -142,7 +146,7 @@ const AFTER_REST: readonly unknown[] = ['nextTrack', 'sameTrack'] satisfies Afte
 
 /**
  * Whether `value` can be stored under `key`: a number that is not negative, a
- * known mode, or a pattern within its limits.
+ * known mode, on or off, or a pattern within its limits.
  */
 export function isValidSetting<K extends SettingKey>(key: K, value: unknown): value is Settings[K] {
     switch (key) {
@@ -156,6 +160,8 @@ export function isValidSetting<K extends SettingKey>(key: K, value: unknown): va
             return TIMER_MODES.includes(value);
         case 'afterRest':
             return AFTER_REST.includes(value);
+        case 'softTransitions':
+            return typeof value === 'boolean';
         default:
             break;
     }
@@ -220,6 +226,8 @@ const parseValue = (key: SettingKey, raw: string): unknown => {
         case 'timerMode':
         case 'afterRest':
             return raw;
+        case 'softTransitions':
+            return raw === 'true' ? true : raw === 'false' ? false : undefined;
         default:
             return Number(raw);
     }
@@ -234,7 +242,7 @@ export function parseStoredSetting<K extends SettingKey>(key: K, raw: string | n
     return isValidSetting(key, value) ? value : undefined;
 }
 
-/** How a value is written to storage: a number or a mode as it is, a pattern as JSON. */
+/** How a value is written to storage: a number, a mode, or true or false as it is, a pattern as JSON. */
 export function serialiseSetting(value: Settings[SettingKey]): string {
     return Array.isArray(value) ? JSON.stringify(value) : value.toString();
 }
