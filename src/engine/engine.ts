@@ -508,6 +508,25 @@ export class PlaybackEngine {
         this.seedSoon();
     }
 
+    /**
+     * The tracks as they are known now, when saved tempos came or changed
+     * after playback began. The queue stays as it is. Only when no track was
+     * at the tempo is it built again, as one may be now.
+     */
+    updateTracks(update: (tracks: readonly TrackObject[]) => readonly TrackObject[]): void {
+        const source = this.source;
+        const tracks = source && update(source.tracks);
+        if (!source || !tracks || tracks.every((track, index) => track === source.tracks[index])) {
+            return;
+        }
+        this.source = { ...source, tracks };
+        if (this.listed.length === 0) {
+            this.rebuildQueue();
+        }
+        this.publish();
+        this.seedSoon();
+    }
+
     // ---- Commands -----------------------------------------------------------
 
     /**
@@ -597,8 +616,11 @@ export class PlaybackEngine {
         this.run(flow => this.start(flow, entry));
     }
 
-    /** Goes to the next track now, without a rest. During a rest, this ends the rest. */
-    next(): void {
+    /**
+     * Goes to the next track now, without a rest. During a rest, this ends the
+     * rest. `otherwise` is played when the queue is empty.
+     */
+    next(otherwise?: TrackObject): void {
         if (this.phase === 'resting' && this.rest?.cued) {
             // The next track is already cued and waiting: Next starts it now.
             this.skipRest();
@@ -644,7 +666,7 @@ export class PlaybackEngine {
             }
             this.commit(this.upcoming[0], 'forward');
         }
-        const entry = this.upcoming[0];
+        const entry = this.upcoming[0] ?? (otherwise && { track: otherwise, step: null });
         if (!entry) {
             return;
         }
@@ -1927,6 +1949,9 @@ export class PlaybackEngine {
         this.upcoming = this.upcoming.map(({ track }) => ({ track, step: null }));
         if (this.current) {
             this.current = { track: this.current.track, step: null };
+        }
+        if (this.failedOnScreen) {
+            this.failedOnScreen = { track: this.failedOnScreen.track, step: null };
         }
     }
 

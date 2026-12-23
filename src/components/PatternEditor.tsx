@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { ColorName, MAX_CONTENT_WIDTH, colors, spacing } from '../theme';
-import { AppText, Button, Card, IconButton, ScreenContainer, ScreenHeader, SortChip, Stepper } from './ui';
+import { AppText, Button, Card, IconButton, ScreenContainer, ScreenHeader, SortChip, Stepper, useLargeText } from './ui';
 
 export interface PatternPreset {
     name: string;
@@ -44,18 +44,9 @@ export const PatternEditor = ({
     const canRemove = values.length > minEntries;
     const canAdd = values.length < maxEntries;
     const lower = noun.toLowerCase();
-    return (
-        <ScreenContainer
-            header={<ScreenHeader title={title} variant="compact" onBack={onDone} />}
-            footer={(
-                <View style={styles.footer}>
-                    <Button title="Done" onPress={onDone} />
-                </View>
-            )}
-            contentStyle={styles.content}
-        >
-            <AppText variant="line" color="textMuted" style={styles.intro}>{intro}</AppText>
-
+    const largeText = useLargeText();
+    const overview = (
+        <>
             <Card style={styles.picture}>
                 {picture}
                 <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.summary}>{summary}</AppText>
@@ -71,7 +62,22 @@ export const PatternEditor = ({
                     />
                 ))}
             </View>
+        </>
+    );
+    return (
+        <ScreenContainer
+            header={<ScreenHeader title={title} variant="compact" onBack={onDone} />}
+            footer={(
+                <View style={styles.footer}>
+                    <Button title="Done" onPress={onDone} />
+                </View>
+            )}
+            contentStyle={styles.content}
+        >
+            <AppText variant="line" color="textMuted" style={styles.intro}>{intro}</AppText>
 
+            {/* Large text pushes the numbers off the screen: then they come first. */}
+            {!largeText && overview}
             <Card style={styles.entries}>
                 {values.map((value, index) => {
                     const description = describe?.(value);
@@ -118,6 +124,7 @@ export const PatternEditor = ({
             ) : (
                 <AppText variant="secondary" color="textMuted" style={styles.full}>{`A pattern has at most ${maxEntries}.`}</AppText>
             )}
+            {largeText && overview}
         </ScreenContainer>
     );
 };

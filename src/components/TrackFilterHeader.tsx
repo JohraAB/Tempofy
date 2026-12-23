@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
     number: { flexGrow: 1, flexShrink: 1 },
     baseline: { alignItems: 'baseline', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap' },
     buttons: { flexDirection: 'row', gap: spacing.sm, marginLeft: 'auto' },
-    slider: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
+    slider: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
     grow: { flex: 1 },
     ends: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 },
     pattern: { alignItems: 'center', flexDirection: 'row', gap: 14, minHeight: 56 },

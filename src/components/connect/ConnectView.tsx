@@ -14,7 +14,7 @@ export interface ConnectViewProps {
 
 const POINTS: { icon: IconName; text: string }[] = [
     { icon: 'filter-variant', text: "Plays only the tracks at the tempo you pick. It never changes a track's speed." },
-    { icon: 'timer-outline', text: 'A timer skips to the next track or adds a rest, for classes and intervals' },
+    { icon: 'timer-outline', text: 'A timer plays, rests, then starts the next track or goes on with the same one' },
     { icon: 'circle-double', text: 'Tap in the tempo of any track' },
 ];
 

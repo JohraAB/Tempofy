@@ -4,9 +4,11 @@ import { set } from '@react-native-firebase/database';
 import { logEvent } from '@react-native-firebase/analytics';
 import { AppContext } from '../../context/SpotifyContext';
 import { TempoContext } from '../../context/TempoContext';
+import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { SLOW_SAVE_MS, TempoScreen } from '../Tempo';
 
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
+jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), logEvent: jest.fn() }));
 jest.mock('@react-native-firebase/database', () => ({
     getDatabase: jest.fn(() => ({})),
@@ -50,6 +52,25 @@ beforeEach(() => {
 afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+});
+
+it('warns when another track is the one that is heard', async () => {
+    const Playing = ({ uri }: { uri: string }) => {
+        const base = React.useContext(NowPlayingContext);
+        return (
+            <NowPlayingContext.Provider value={{ ...base, phase: 'idle', spotifyState: { isPaused: false, playbackPosition: 0, track: { uri, name: 'Radio song', duration: 1000, artist: { name: 'Someone' } } } }}>
+                <AppContext.Provider value={{ user: { id: 'anna' } } as any}>
+                    <TempoContext.Provider value={{ allTempos: {} } as any}>
+                        <TempoScreen navigation={navigation} route={{ params: { parent: { ...track(), uri: 'spotify:track:t1' } } }} />
+                    </TempoContext.Provider>
+                </AppContext.Provider>
+            </NowPlayingContext.Provider>
+        );
+    };
+    const { rerender } = await render(<Playing uri="spotify:track:other" />);
+    expect(screen.getByText('You hear another track now: Radio song')).toBeTruthy();
+    await rerender(<Playing uri="spotify:track:t1" />);
+    expect(screen.queryByText(/You hear another track/)).toBeNull();
 });
 
 it('starts over when it is opened for another track', async () => {

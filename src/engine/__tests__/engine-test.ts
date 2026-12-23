@@ -3562,4 +3562,52 @@ describe('what comes next, for the screens', () => {
         engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150] });
         expect(snapshot().tempo).toMatchObject({ stepCount: 1, step: null, current: null });
     });
+
+    it('has no step for a failed track when no track is in the pattern any more', async () => {
+        const { engine, player, flush, snapshot } = setup(patternOf([150, 110]));
+        engine.selectTrack(quick, sourceOf([quick, slow]), [], null, undefined, 0);
+        await flush();
+        player.fail('playUri', new Error('No'));
+        engine.next();
+        await flush();
+        expect(snapshot().tempo.step).toBe(1);
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [60, 70] });
+        expect(snapshot().tempo).toMatchObject({ step: null, current: null });
+    });
+});
+
+describe('tracks that are known better after the music has started', () => {
+    const faster = (tracks: readonly (typeof b)[]) => tracks.map(item => (item.id === 'b' ? { ...item, tempo: 170 } : item));
+
+    it('leaves a queue that works as it is', async () => {
+        const { engine, flush, snapshot } = setup();
+        engine.selectTrack(a, all, [c, b]);
+        await flush();
+        const { queue, selection } = snapshot();
+        engine.updateTracks(faster);
+        expect(snapshot().queue).toEqual(queue);
+        expect(snapshot().selection.revision).toBe(selection.revision);
+        expect(snapshot().selection.tracks.find(({ id }) => id === 'b')?.tempo).toBe(170);
+    });
+
+    it('fills the queue when no track was at the tempo', async () => {
+        const { engine, flush, snapshot } = setup();
+        engine.selectTrack(a, all, [c]);
+        await flush();
+        engine.setTempo(168);
+        expect(snapshot().selection.listed).toEqual([]);
+        engine.updateTracks(faster);
+        expect(snapshot().selection.listed.map(({ id }) => id)).toEqual(['b']);
+        expect(snapshot().nextTrack?.id).toBe('b');
+    });
+
+    it('does nothing without a playlist, or when nothing is new', async () => {
+        const { engine, flush, snapshot } = setup();
+        engine.updateTracks(faster);
+        engine.selectTrack(a, all, [c]);
+        await flush();
+        const before = snapshot();
+        engine.updateTracks(tracks => [...tracks]);
+        expect(snapshot()).toBe(before);
+    });
 });

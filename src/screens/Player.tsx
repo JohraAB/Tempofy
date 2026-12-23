@@ -1,14 +1,15 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { BpmPill } from '../components/BpmPill';
-import { TimerControls } from '../components/TimerControls';
+import { TIMER_OFF, TimerControls } from '../components/TimerControls';
 import { PlayPauseButton } from '../components/player/PlayPauseButton';
 import { TempoPanel } from '../components/player/TempoPanel';
 import { TimeLeft } from '../components/player/TimeLeft';
 import { TrackPosition } from '../components/player/TrackPosition';
+import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { useRetry } from '../components/player/useRetry';
-import { AppText, Artwork, Banner, Card, Icon, IconButton, Message, ScreenContainer, useLargeText } from '../components/ui';
+import { AppText, Artwork, Banner, Card, Icon, IconButton, Message, Reserved, ScreenContainer, useLargeText, useLowWindow } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { SettingsContext } from '../context/SettingsContext';
@@ -20,23 +21,6 @@ import { AutoSkipMode } from '../helpers/types';
 import { ColorName, MAX_CONTENT_WIDTH, colors, radii, spacing } from '../theme';
 
 /** What is playing, how long it goes on, and everything a teacher changes in the middle of a class. */
-/** Coming back to the app, the connection takes a moment. */
-const NO_CONTACT_MS = 3000;
-
-/** Mostly the music just plays on then. When it does not, this is why. */
-const NoContact = () => {
-    const [lasting, setLasting] = useState(false);
-    useEffect(() => {
-        const timer = setTimeout(() => setLasting(true), NO_CONTACT_MS);
-        return () => clearTimeout(timer);
-    }, []);
-    return lasting ? (
-        <AppText variant="secondary" color="textMuted" style={styles.asleep}>
-            No contact with the Spotify app. The buttons here wake it.
-        </AppText>
-    ) : null;
-};
-
 export const PlayerScreen = ({ navigation }: any) => {
     const {
         skipToNext, skipToPrevious, skipRest, restStartsTrack, selection, nextTrack, restPattern, tempo,
@@ -49,8 +33,14 @@ export const PlayerScreen = ({ navigation }: any) => {
     const view = useNowPlayingView();
     const largeText = useLargeText();
     const { status, title, artist, track, duration } = view;
+    // Large text and a low window push the timer off the screen. The time left stays in sight.
+    const lowWindow = useLowWindow();
+    const timeFirst = largeText || lowWindow;
+    const noContact = useNoContact(status === 'playing' && !remoteConnected);
 
     const resting = status === 'resting';
+    /** The next track waits for the rest to end. */
+    const waiting = resting && restStartsTrack;
     const disconnected = status === 'disconnected';
 
     // A tempo can be chosen in another playlist while this track plays on.
@@ -84,9 +74,10 @@ export const PlayerScreen = ({ navigation }: any) => {
 
     const state: { label: string; color: ColorName } = {
         starting: { label: 'Starting', color: 'textMuted' as const },
-        playing: { label: 'Now playing', color: 'textMuted' as const },
+        // Mostly the music just plays on then. When it does not, this is why.
+        playing: { label: noContact ? 'No contact with Spotify' : 'Now playing', color: 'textMuted' as const },
         paused: { label: 'Paused', color: 'textMuted' as const },
-        resting: { label: restStartsTrack ? 'Next up' : 'Resting, then it goes on', color: 'info' as const },
+        resting: { label: restStartsTrack ? 'Next up' : 'Resting', color: 'info' as const },
         failed: { label: 'Not playing', color: 'warning' as const },
         disconnected: { label: 'Stopped', color: 'warning' as const },
     }[status];
@@ -95,27 +86,33 @@ export const PlayerScreen = ({ navigation }: any) => {
     const footer = disconnected ? undefined : (
         <View style={styles.transport}>
             <IconButton icon="skip-previous" label="Previous track" size={56} iconSize={36} onPress={skipToPrevious} disabled={!canSkipPrevious} />
-            {resting ? (
-                <Pressable
-                    onPress={skipRest}
-                    accessibilityRole="button"
-                    accessibilityLabel={restStartsTrack ? 'Start the next track now' : 'Start the music now'}
-                    style={({ pressed }) => [styles.startNow, pressed && styles.pressed]}
-                >
-                    <Icon name="play" size={30} color="onLight" />
-                    <AppText variant="button" color="onLight" maxFontSizeMultiplier={1.6}>Start now</AppText>
-                </Pressable>
-            ) : (
-                <PlayPauseButton status={status} size={72} iconSize={38} />
-            )}
-            <IconButton icon="skip-next" label="Next track" size={56} iconSize={36} onPress={skipToNext} disabled={!canSkipNext} />
+            <View style={styles.main}>
+                {resting ? (
+                    <Pressable
+                        onPress={skipRest}
+                        accessibilityRole="button"
+                        accessibilityLabel={restStartsTrack ? 'Start the next track now' : 'Start the music now'}
+                        style={({ pressed }) => [styles.startNow, pressed && styles.pressed]}
+                    >
+                        <Icon name="play" size={30} color="onLight" />
+                        <AppText variant="button" color="onLight" maxFontSizeMultiplier={1.6}>Start now</AppText>
+                    </Pressable>
+                ) : (
+                    <PlayPauseButton status={status} size={72} iconSize={38} />
+                )}
+            </View>
+            {/* While the next track waits, "Start now" is what Next would do. */}
+            <Reserved shown={!waiting}>
+                <IconButton icon="skip-next" label="Next track" size={56} iconSize={36} onPress={skipToNext} disabled={waiting || !canSkipNext} />
+            </Reserved>
         </View>
     );
 
     // While the next track waits for the rest to end, that one is the next up.
     // Nothing follows a track that Spotify plays by itself.
-    const showNext = nextTrack !== undefined && track !== undefined && !(resting && restStartsTrack);
-    const nextCaption = tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
+    const showNext = nextTrack !== undefined && track !== undefined && !waiting;
+    // With the timer off the music stops after this track.
+    const nextCaption = autoSkipMode === AutoSkipMode.Off ? 'Plays when you press Next' : tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
         ? `Next up, tempo ${tempo.nextStep + 1}: ${tempo.next} to ${tempo.next + bpmRange}`
         : 'Next up';
 
@@ -125,7 +122,7 @@ export const PlayerScreen = ({ navigation }: any) => {
                 <Banner
                     stacked
                     title="Lost the connection to Spotify"
-                    message="Playback has stopped. Reconnect to carry on where you were."
+                    message={`Playback has stopped. Reconnect to play ${title}.`}
                     actionLabel="Reconnect"
                     onAction={retry}
                     actionLoading={retrying}
@@ -136,9 +133,11 @@ export const PlayerScreen = ({ navigation }: any) => {
                 <Banner
                     stacked
                     title={`Couldn't play ${title}`}
-                    message={canSkipNext ? 'Spotify did not start it. Try again, or go on to the next track.' : 'Spotify did not start it.'}
+                    message="Spotify did not start it."
                     actionLabel="Try again"
                     onAction={retry}
+                    otherLabel={canSkipNext ? 'Next track' : undefined}
+                    onOther={skipToNext}
                     actionLoading={retrying}
                     style={styles.problem}
                 />
@@ -157,19 +156,17 @@ export const PlayerScreen = ({ navigation }: any) => {
                 </View>
             </View>
 
-            {/* Large text pushes the timer off the screen. The time left stays in sight. */}
-            {largeText && !disconnected && <TimeLeft status={status} />}
+            {timeFirst && !disconnected && <TimeLeft status={status} />}
 
             <View style={styles.section}>
-                <TrackPosition duration={duration} stopped={disconnected} />
-                {status === 'playing' && !remoteConnected && <NoContact />}
+                <TrackPosition duration={duration} stopped={disconnected} waiting={waiting} />
             </View>
 
             <View style={styles.section}>
                 <TempoPanel
                     view={view}
                     onEditPattern={() => navigation.push('TempoPattern', { tracks: selection.tracks })}
-                    onFixTempo={() => navigation.push('Tempo', { parent: track })}
+                    onCorrectBpm={() => navigation.push('Tempo', { parent: track })}
                 />
             </View>
 
@@ -179,13 +176,13 @@ export const PlayerScreen = ({ navigation }: any) => {
                         <AppText variant="label" color="textMuted" heading>Timer</AppText>
                         <AppText variant="body" style={styles.stoppedTimer}>
                             {autoSkipMode === AutoSkipMode.Off
-                                ? 'Off. Tracks play to the end.'
+                                ? TIMER_OFF
                                 : `Stopped. ${autoSkipMode === AutoSkipMode.Skip ? 'Auto-skip' : 'Auto-rest'}, play ${formatSeconds(autoSkipTime)}. It starts again when you reconnect.`}
                         </AppText>
                     </>
                 ) : (
                     <TimerControls onEditRests={editRests} nextRest={restPattern.nextIndex}>
-                        {!largeText && <TimeLeft status={status} />}
+                        {!timeFirst && <TimeLeft status={status} />}
                     </TimerControls>
                 )}
             </Card>
@@ -217,7 +214,6 @@ const styles = StyleSheet.create({
     trackText: { flex: 1, minWidth: 0 },
     dimmed: { opacity: 0.45 },
     section: { marginTop: spacing.md },
-    asleep: { marginTop: spacing.xs },
     timer: { paddingBottom: spacing.xs, paddingTop: spacing.sm },
     stoppedTimer: { marginTop: spacing.xs },
     next: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm, minHeight: 56 },
@@ -233,6 +229,8 @@ const styles = StyleSheet.create({
         paddingVertical: spacing.sm,
         width: '100%',
     },
+    // As wide for one button as for the other, so that those beside it stay.
+    main: { alignItems: 'center', flex: 1, maxWidth: 240 },
     startNow: {
         alignItems: 'center',
         backgroundColor: colors.info,

@@ -9,10 +9,12 @@ export interface TrackPositionProps {
     duration: number | undefined;
     /** The music stands still for good: a paler bar. */
     stopped?: boolean;
+    /** The track has not started yet: only where it is going to. */
+    waiting?: boolean;
 }
 
 /** How far the track has come. */
-export const TrackPosition = ({ duration, stopped = false }: TrackPositionProps) => {
+export const TrackPosition = ({ duration, stopped = false, waiting = false }: TrackPositionProps) => {
     const { getPosition } = useContext(NowPlayingContext);
     // Asked for again every second, and on every render.
     const [, setTick] = useState(0);
@@ -24,16 +26,14 @@ export const TrackPosition = ({ duration, stopped = false }: TrackPositionProps)
     const position = getPosition() ?? 0;
     const known = duration !== undefined && duration > 0;
     const at = known ? Math.min(position, duration) : position;
+    const spoken = known ? `${formatClock(at)} of ${formatClock(duration)}` : formatClock(at);
     return (
-        <View
-            accessible
-            accessibilityLabel={known ? `${formatClock(at)} of ${formatClock(duration)}` : formatClock(at)}
-        >
+        <View accessible accessibilityLabel={waiting ? `Starts at ${formatClock(at)}` : spoken}>
             <View style={styles.track}>
-                <View style={[styles.fill, stopped && styles.stopped, { width: `${known ? (at / duration) * 100 : 0}%` }]} />
+                <View style={[styles.fill, stopped && styles.stopped, { width: `${known && !waiting ? (at / duration) * 100 : 0}%` }]} />
             </View>
             <View style={styles.times}>
-                <AppText variant="secondary" color="textMuted">{formatClock(at)}</AppText>
+                <AppText variant="secondary" color="textMuted">{waiting ? `Starts at ${formatClock(at)}` : formatClock(at)}</AppText>
                 {known && <AppText variant="secondary" color="textMuted">{formatClock(duration)}</AppText>}
             </View>
         </View>

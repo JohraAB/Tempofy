@@ -9,6 +9,8 @@ import { useLargeText } from './useLargeText';
 export interface StepperProps {
     /** What the number is, such as "Play" or "Rest". Always visible. */
     label: string;
+    /** Beside the label, such as a link to more of the same. */
+    aside?: React.ReactNode;
     /** A second line under the label. */
     description?: string;
     descriptionColor?: ColorName;
@@ -34,6 +36,7 @@ export interface StepperProps {
 /** A labelled number with less and more buttons. Holding a button repeats it. */
 export const Stepper = ({
     label,
+    aside,
     description,
     descriptionColor = 'textMuted',
     value,
@@ -92,12 +95,13 @@ export const Stepper = ({
                     if (nativeEvent.actionName === 'increment') move(step);
                     if (nativeEvent.actionName === 'decrement') move(-step);
                 }}
-                style={[styles.label, description !== undefined && (largeText ? styles.wide : styles.described)]}
+                style={[styles.label, !aside && styles.grow, description !== undefined && (largeText ? styles.wide : styles.described)]}
             >
                 <AppText variant="rowTitle">{label}</AppText>
                 {description !== undefined && <AppText variant="secondary" color={descriptionColor}>{description}</AppText>}
             </View>
-            <View style={styles.controls}>
+            {aside}
+            <View style={[styles.controls, bigStep !== undefined && styles.apart]}>
                 {bigStep !== undefined && (
                     <StepButton variant={variant} label={`${label} ${amount(bigStep)} less`} text={`−${bigStep}`} move={() => move(-bigStep)} disabled={!canLess} />
                 )}
@@ -142,12 +146,14 @@ const StepButton = ({ label, icon, text, variant, move, disabled }: StepButtonPr
 const styles = StyleSheet.create({
     // With large text the buttons move under the label as one group.
     row: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', minHeight: MIN_TOUCH_SIZE },
-    label: { flexGrow: 1, justifyContent: 'center', maxWidth: '100%', minHeight: MIN_TOUCH_SIZE },
+    label: { justifyContent: 'center', maxWidth: '100%', minHeight: MIN_TOUCH_SIZE },
+    grow: { flexGrow: 1 },
     // Text that breaks into lines beside the buttons, not above them.
     described: { flexBasis: 130, flexShrink: 1 },
     // Large text gets the whole width, with the buttons under it.
     wide: { width: '100%' },
     controls: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, marginLeft: 'auto' },
+    apart: { gap: spacing.sm },
     value: { minWidth: 52 },
     button: {
         alignItems: 'center',

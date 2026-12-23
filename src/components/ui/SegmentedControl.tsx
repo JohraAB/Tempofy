@@ -3,19 +3,18 @@ import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native'
 import { ColorName, colors, radii, spacing } from '../../theme';
 import { AppText } from './AppText';
 
-type SegmentTone = 'primary' | 'info' | 'light' | 'neutral';
+type SegmentTone = 'primary' | 'info' | 'light';
 
 const TONES: Record<SegmentTone, { fill: ColorName; text: ColorName }> = {
     primary: { fill: 'primary', text: 'onPrimary' },
     info: { fill: 'info', text: 'onLight' },
     light: { fill: 'text', text: 'onLight' },
-    neutral: { fill: 'border', text: 'text' },
 };
 
 export interface SegmentOption<T extends string | number> {
     value: T;
     label: string;
-    /** The colour when it is chosen: pink, blue for a rest, light, or grey for "off". */
+    /** The colour when it is chosen: pink, blue for a rest, or light. */
     tone?: SegmentTone;
 }
 
