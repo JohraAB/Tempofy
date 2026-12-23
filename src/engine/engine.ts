@@ -70,8 +70,8 @@ export interface EngineConfig {
 
 export interface EngineOptions {
     /**
-     * OPEN DECISION (the owner's to make). Where the next track is cued around
-     * a rest. Spotify can only start a track playing from its beginning, so
+     * Where the next track is cued around a rest. The owner decided on the start
+     * of the rest (2026-12-23). Spotify can only start a track playing from its beginning, so
      * cueing it past its intro always lets a moment of it be heard:
      *
      *   'afterRest'    pause the current track, rest, then cue the next one.
@@ -100,7 +100,7 @@ export interface EngineOptions {
 }
 
 export const DEFAULT_ENGINE_OPTIONS: EngineOptions = {
-    cueNextTrack: 'afterRest',
+    cueNextTrack: 'atRestStart',
     shuffleWithinTempoStep: true,
     restartExhaustedTempoStep: true,
 };
