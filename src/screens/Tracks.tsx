@@ -86,12 +86,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
             missing.delete(track.id);
             return loaded ? [{ track: loaded, step: null }] : [];
         });
-        // Not one that the engine left out for another reason: only a track that
-        // is new, or whose tempo was corrected into the window.
-        const known = new Set(filterByTempo(selection.tracks, tempo, bpmRange).map(track => track.id));
-        const added = [...missing.values()].filter(track => !known.has(track.id));
-        return [...listed, ...added.map(track => ({ track, step: null }))];
-    }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed, selection.tracks]);
+        // New in the playlist, or its tempo was corrected into the window.
+        return [...listed, ...[...missing.values()].map(track => ({ track, step: null }))];
+    }, [pattern, tracks, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
 
     const data = useMemo<(Row | typeof ACTIONS)[]>(() => [ACTIONS, ...rows], [rows]);
 

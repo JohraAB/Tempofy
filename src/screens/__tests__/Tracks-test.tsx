@@ -139,10 +139,16 @@ it('lists and plays by a tempo that is corrected while the playlist plays', asyn
     await setTempos({ slow: { tempo: 129 }, mid2: { tempo: 90 } } as never);
     // mid2 is still in the queue.
     expect(rows().sort()).toEqual(['mid', 'mid2', 'slow']);
+    // The tempo screen also changes the track itself, and then somebody else saves one.
+    const saved = slow.tempo;
+    slow.tempo = 129;
+    await setTempos({ slow: { tempo: 129 }, mid2: { tempo: 90 }, other: { tempo: 100 } } as never);
+    expect(rows().sort()).toEqual(['mid', 'mid2', 'slow']);
     await press(/^Play from/);
     await advance(0);
     expect(rows().sort()).toEqual(['mid', 'slow']);
     expect(player.callsOf('play').pop()).not.toBe('play mid2');
+    slow.tempo = saved;
 });
 
 it('sorts by the saved tempos when they come while the tracks are loading', async () => {

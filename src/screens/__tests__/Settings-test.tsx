@@ -49,7 +49,7 @@ describe('Settings', () => {
     it('opens the rest pattern', async () => {
         await open({ settings: { restPattern: [20000, 60000] } });
         await press('Rest pattern, 20, 60 s');
-        expect(navigation.navigate).toHaveBeenCalledWith('RestPattern');
+        expect(navigation.push).toHaveBeenCalledWith('RestPattern');
     });
 
     it('asks before it disconnects Spotify', async () => {

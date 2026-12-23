@@ -45,6 +45,10 @@ export const TempoPanel = ({ view, onEditPattern, onFixTempo }: TempoPanelProps)
         return shown !== null && filterByTempo(selection.tracks, shown, bpmRange).length === 0;
     }, [pattern, shown, hasSource, selection.tracks, selection.listed, bpmRange]);
 
+    // The track that waits for the rest to end was cued at the tempo before.
+    const later = !none && !pattern && shown !== null && view.status === 'resting' && restStartsTrack
+        && view.tempo !== null && (view.tempo < shown || view.tempo > shown + bpmRange);
+
     const press = (delta: number) => () => {
         const moved = stepper.step(delta);
         if (moved) logEvent(getAnalytics(), 'increment_tempo');
@@ -85,6 +89,11 @@ export const TempoPanel = ({ view, onEditPattern, onFixTempo }: TempoPanelProps)
                     </View>
                 )}
             </View>
+            {later && (
+                <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite">
+                    The new tempo starts with the track after the next one.
+                </AppText>
+            )}
             {none && (
                 <View style={styles.none}>
                     <Icon name="alert-outline" size={18} color="warning" />

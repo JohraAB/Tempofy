@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { BpmPill } from '../components/BpmPill';
 import { TimerControls } from '../components/TimerControls';
@@ -20,6 +20,23 @@ import { AutoSkipMode } from '../helpers/types';
 import { ColorName, MAX_CONTENT_WIDTH, colors, radii, spacing } from '../theme';
 
 /** What is playing, how long it goes on, and everything a teacher changes in the middle of a class. */
+/** Coming back to the app, the connection takes a moment. */
+const NO_CONTACT_MS = 3000;
+
+/** Mostly the music just plays on then. When it does not, this is why. */
+const NoContact = () => {
+    const [lasting, setLasting] = useState(false);
+    useEffect(() => {
+        const timer = setTimeout(() => setLasting(true), NO_CONTACT_MS);
+        return () => clearTimeout(timer);
+    }, []);
+    return lasting ? (
+        <AppText variant="secondary" color="textMuted" style={styles.asleep}>
+            No contact with the Spotify app. The buttons here wake it.
+        </AppText>
+    ) : null;
+};
+
 export const PlayerScreen = ({ navigation }: any) => {
     const {
         skipToNext, skipToPrevious, skipRest, restStartsTrack, selection, nextTrack, restPattern, tempo,
@@ -145,12 +162,7 @@ export const PlayerScreen = ({ navigation }: any) => {
 
             <View style={styles.section}>
                 <TrackPosition duration={duration} stopped={disconnected} />
-                {status === 'playing' && !remoteConnected && (
-                    // Mostly the music just plays on. When it does not, this is why.
-                    <AppText variant="secondary" color="textMuted" style={styles.asleep}>
-                        No contact with the Spotify app. The buttons here wake it.
-                    </AppText>
-                )}
+                {status === 'playing' && !remoteConnected && <NoContact />}
             </View>
 
             <View style={styles.section}>

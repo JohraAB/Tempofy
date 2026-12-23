@@ -1880,6 +1880,10 @@ export class PlaybackEngine {
             if (arriving) {
                 plan.markPlayed(arriving.track);
             }
+            if (this.failedOnScreen) {
+                const { track, step: before } = this.failedOnScreen;
+                this.failedOnScreen = { track, step: plan.stepOf(track, before) };
+            }
             plan.continueAfter(arriving ? plan.stepOf(arriving.track, arriving.step) : step);
             this.plan = plan;
             this.upcoming = [];
@@ -2112,7 +2116,8 @@ export class PlaybackEngine {
                 mode: config.tempoMode,
                 selected: this.selectedTempo,
                 stepCount: pattern ? config.tempoPattern.length : 0,
-                step: pattern ? shown?.step ?? null : null,
+                // The pattern can have become shorter since.
+                step: pattern && stepTempo(shown?.step) !== null ? shown?.step ?? null : null,
                 current: pattern ? stepTempo(shown?.step) : this.selectionTempo,
                 nextStep: pattern ? following?.step ?? null : null,
                 next: pattern ? stepTempo(following?.step) : this.selectionTempo,

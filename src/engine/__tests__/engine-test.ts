@@ -3548,4 +3548,18 @@ describe('what comes next, for the screens', () => {
         expect(snapshot().phase).toBe('error');
         expect(snapshot().tempo).toMatchObject({ step: 1, current: 110 });
     });
+
+    it('has no step that the pattern does not have any more', async () => {
+        const { engine, player, flush, snapshot } = setup(patternOf([150, 150, 110]));
+        engine.selectTrack(quick, sourceOf([quick, slow]), [], null, undefined, 1);
+        await flush();
+        player.fail('playUri', new Error('No'));
+        engine.next();
+        await flush();
+        expect(snapshot().tempo).toMatchObject({ step: 2, current: 110 });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150, 110] });
+        expect(snapshot().tempo).toMatchObject({ stepCount: 2, step: 1, current: 110 });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150] });
+        expect(snapshot().tempo).toMatchObject({ stepCount: 1, step: null, current: null });
+    });
 });

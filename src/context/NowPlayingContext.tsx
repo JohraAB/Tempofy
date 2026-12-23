@@ -4,6 +4,7 @@ import { systemClock } from '../engine/clock';
 import { DeadlineTicker } from '../engine/deadlineTicker';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
 import { PlayerState, TrackObject } from '../helpers/types';
+import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
 import { SettingsContext } from './SettingsContext';
 import { AppContext } from './SpotifyContext';
@@ -203,7 +204,10 @@ export const NowPlayingContextProvider = (props: Props) => {
     }
 
     const commands = useMemo(() => ({
-        skipToNext: () => engine.next(),
+        skipToNext: () => {
+            takeWaitingTempo();
+            engine.next();
+        },
         skipToPrevious: () => engine.previous(),
         togglePlayPause: () => engine.togglePlayPause(),
         selectTrack: (

@@ -296,6 +296,30 @@ describe('the player', () => {
         expect(now.selection.tempo).toBe(132);
     });
 
+    it('goes to a track at the tempo that was pressed just before Next', async () => {
+        const { player: spotify, advance } = await player();
+        await play();
+        await press('10 BPM faster');
+        await press('10 BPM faster');
+        await press('Next track');
+        await advance(0);
+        expect(now.selection.tempo).toBe(148);
+        expect(spotify.callsOf('play').pop()).toBe('play fast');
+    });
+
+    it('says that a tempo chosen in a rest is for later than the track that waits', async () => {
+        const { advance, settle } = await player();
+        await play();
+        await advance(60000);
+        await settle();
+        const later = 'The new tempo starts with the track after the next one.';
+        expect(screen.queryByText(later)).toBeNull();
+        await press('10 BPM faster');
+        await press('10 BPM faster');
+        await advance(500);
+        expect(screen.getByText(later)).toBeTruthy();
+    });
+
     it('says when no track is at the tempos of the pattern', async () => {
         const { setSetting } = await player({ settings: { tempoPattern: [60, 70] } });
         await play();
@@ -304,10 +328,12 @@ describe('the player', () => {
     });
 
     it('says when it has no contact with the Spotify app', async () => {
-        const { setApp } = await player();
+        const { setApp, advance } = await player();
         await play();
         expect(screen.queryByText(/No contact/)).toBeNull();
         await setApp({ remoteConnected: false });
+        expect(screen.queryByText(/No contact/)).toBeNull();
+        await advance(3000);
         expect(screen.getByText('No contact with the Spotify app. The buttons here wake it.')).toBeTruthy();
     });
 

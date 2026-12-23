@@ -4,6 +4,12 @@ import { TempoLimits } from './tempo';
 /** How long after the last press a tempo is taken. */
 export const TEMPO_SETTLE_MS = 400;
 
+/** Takes the tempo that was pressed last, on whichever screen that was. */
+let takeWaiting: (() => void) | null = null;
+
+/** For Next: right after a press it has to go to a track at the new tempo. */
+export const takeWaitingTempo = () => takeWaiting?.();
+
 interface TempoStepperOptions extends TempoLimits {
     /** The tempo that applies now, or null for none. */
     tempo: number | null;
@@ -66,6 +72,7 @@ export const useTempoStepper = ({ tempo, fallback, min, max, onChoose }: TempoSt
         if (delta > 0 ? next <= from : next >= from) return false;
         preview(next);
         timerRef.current = setTimeout(() => choose(next), TEMPO_SETTLE_MS);
+        takeWaiting = flush;
         return true;
     };
 

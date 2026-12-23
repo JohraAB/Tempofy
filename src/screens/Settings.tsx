@@ -63,7 +63,7 @@ export const SettingScreen = ({ navigation }: any) => {
                     style={[styles.row, styles.divided]}
                 />
                 <Pressable
-                    onPress={() => navigation.navigate('RestPattern')}
+                    onPress={() => navigation.push('RestPattern')}
                     accessibilityRole="button"
                     accessibilityLabel={`Rest pattern, ${formatRests(restPattern)}`}
                     accessibilityHint="Opens the rests, to change them"
