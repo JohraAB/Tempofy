@@ -89,6 +89,22 @@ describe('a pattern that is moved to other tempos while a track plays', () => {
         expect(snapshot().nextTrack?.tempo).toBe(155);
     });
 
+    it('takes the step of a new pick, also of a track that failed before', async () => {
+        const even = [110, 115, 120, 125, 130, 135, 140].map(tempo => track(`e${tempo}`, tempo));
+        const at = (tempo: number) => even.findIndex(each => each.tempo === tempo);
+        const { engine, player, snapshot, flush } = setup({ config: { ...pattern(120, 130, 140), bpmRange: 1 } });
+        player.fail('playUri', new Error('Track is not available'));
+        engine.selectTrack(even[at(130)], sourceOf(even), [], null, even, 1);
+        await flush();
+        engine.configure({ ...pattern(110, 120, 130), bpmRange: 1 });
+        player.succeed('playUri');
+        engine.selectTrack(even[at(130)], sourceOf(even), [], null, even, 2);
+        await flush();
+        expect(snapshot().tempo).toMatchObject({ step: 2, current: 130 });
+        engine.configure({ ...pattern(115, 125, 135), bpmRange: 1 });
+        expect(snapshot().nextTrack?.tempo).toBe(115);
+    });
+
     it('is found by its tempo when the pattern was edited while it was off', async () => {
         const { engine, snapshot, flush } = setup({ config: pattern(110, 125, 140) });
         engine.selectTrack(tracks[1], sourceOf(tracks), [], null, tracks, 0);

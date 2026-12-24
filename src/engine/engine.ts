@@ -669,6 +669,7 @@ export class PlaybackEngine {
         // Under a pattern the rows are in the order of the steps, not shuffled.
         this.takeSource(source, this.config.tempoMode === 'pattern' ? false : undefined);
         this.restIndex = 0;
+        this.arrived = null;
         this.history = [];
         this.startsFresh = true;
         // The list the track was picked from, and the tempo it was narrowed
@@ -744,6 +745,7 @@ export class PlaybackEngine {
             this.publish();
             return;
         }
+        this.arrived = null;
         const entry = first;
         this.round = this.listed;
         this.restIndex = 0;
