@@ -8,6 +8,8 @@ import { TrackObject } from '../helpers/types';
 export interface PlanEntry {
     track: TrackObject;
     step: number | null;
+    /** The step it was played for, also when `step` is null because the pattern has moved away from the track. */
+    place?: number | null;
 }
 
 export interface TempoPlanOptions {
@@ -101,6 +103,19 @@ export class TempoPlan {
         }
         const index = this.steps.findIndex(holds);
         return index === -1 ? null : index;
+    }
+
+    /**
+     * Where a track that is on stands in this plan. When the pattern was only
+     * moved to other tempos, the track keeps its place, whatever step has it now.
+     */
+    locate(entry: PlanEntry, moved: boolean): { step: number | null; place: number | null } {
+        const place = entry.step ?? entry.place ?? null;
+        if (moved && place !== null) {
+            return { step: this.stepOf(entry.track, place) === place ? place : null, place };
+        }
+        const step = this.stepOf(entry.track, entry.step);
+        return { step, place: step };
     }
 
     /** Every track that some step matches, once each, in the order the tracks came in. */

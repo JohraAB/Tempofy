@@ -1,0 +1,9 @@
+{
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["RemoteKeysModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.remotekeys.RemoteKeysModule"]
+  }
+}

@@ -8,6 +8,7 @@ import { AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, Se
 import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { formatRests, formatSeconds } from '../helpers/format';
+import { canHearRemote } from '../helpers/remoteKeys';
 import { colors, radii, spacing } from '../theme';
 
 /** Intro and outro, in seconds. */
@@ -77,6 +78,21 @@ export const SettingScreen = ({ navigation }: any) => {
                     <AppText variant="numeral">{formatRests(restPattern)}</AppText>
                     <Icon name="chevron-right" size={20} />
                 </Pressable>
+                {canHearRemote && (
+                    <Pressable
+                        onPress={() => navigation.push('Remote')}
+                        accessibilityRole="button"
+                        accessibilityLabel="Remote control"
+                        accessibilityHint="Opens what the buttons of a remote do, to change it"
+                        style={({ pressed }) => [styles.link, styles.divided, pressed && styles.pressed]}
+                    >
+                        <View style={styles.linkText}>
+                            <AppText variant="rowTitle">Remote control</AppText>
+                            <AppText variant="secondary" color="textMuted">Play faster or slower tracks from the floor.</AppText>
+                        </View>
+                        <Icon name="chevron-right" size={20} />
+                    </Pressable>
+                )}
             </Card>
 
             <SectionHeading title="Spotify" style={styles.heading} />
