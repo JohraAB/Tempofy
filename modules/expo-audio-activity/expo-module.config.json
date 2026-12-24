@@ -1,9 +1,12 @@
 {
   "platforms": ["ios", "android"],
   "ios": {
-    "modules": ["AudioActivityModule"]
+    "modules": ["AudioActivityModule", "AudioDuckingModule"]
   },
   "android": {
-    "modules": ["expo.modules.audioactivity.AudioActivityModule"]
+    "modules": [
+      "expo.modules.audioactivity.AudioActivityModule",
+      "expo.modules.audioactivity.AudioDuckingModule"
+    ]
   }
 }

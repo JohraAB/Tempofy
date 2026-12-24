@@ -201,6 +201,12 @@ describe('loadStoredSettings', () => {
         });
     });
 
+    it.each([['true', { softTransitions: true }], ['false', { softTransitions: false }], ['1', {}]])('reads on and off: %s', async (raw, expected) => {
+        const { storage } = fakeStorage({ softTransitions: raw });
+
+        expect(await loadStoredSettings(storage)).toEqual(expected);
+    });
+
     it('leaves out a stored pattern or mode that is not usable', async () => {
         const { storage } = fakeStorage({ restPattern: '[1,2', tempoMode: 'fast', tempoPattern: '[150]' });
 
@@ -246,6 +252,7 @@ describe('storeSetting', () => {
         expect(data.get('tempoPattern')).toBe('[150,110]');
         expect(data.get('tempoMode')).toBe('pattern');
         expect(serialiseSetting([5000])).toBe('[5000]');
+        expect(serialiseSetting(false)).toBe('false');
     });
 
     it('does not store an unusable value', async () => {

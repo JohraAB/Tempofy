@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
@@ -8,6 +8,7 @@ import { AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, Se
 import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { formatRests, formatSeconds } from '../helpers/format';
+import { spotifyFader } from '../spotify/fader';
 import { colors, radii, spacing } from '../theme';
 
 /** Intro and outro, in seconds. */
@@ -15,11 +16,14 @@ const SKIP = { min: 0, max: 60, step: 5 } as const;
 /** The width of the tempo window, in BPM. */
 const RANGE = { min: 1, max: 20 } as const;
 
+const SOFT_TRANSITIONS = 'Turns the music down before the timer changes it, and up again after.';
+
 const seconds = (value: number) => formatSeconds(value * 1000);
 
 export const SettingScreen = ({ navigation }: any) => {
     const {
         introSkipTime, setIntroSkipTime, outroSkipTime, setOutroSkipTime, restPattern, bpmRange, setBpmRange,
+        softTransitions, setSoftTransitions,
     } = useContext(SettingsContext);
 
     return (
@@ -77,6 +81,23 @@ export const SettingScreen = ({ navigation }: any) => {
                     <AppText variant="numeral">{formatRests(restPattern)}</AppText>
                     <Icon name="chevron-right" size={20} />
                 </Pressable>
+                {spotifyFader && (
+                    <View style={[styles.link, styles.divided]}>
+                        <View accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={styles.linkText}>
+                            <AppText variant="rowTitle">Soft transitions</AppText>
+                            <AppText variant="secondary" color="textMuted">{SOFT_TRANSITIONS}</AppText>
+                        </View>
+                        <Switch
+                            value={softTransitions}
+                            onValueChange={setSoftTransitions}
+                            accessibilityLabel="Soft transitions"
+                            accessibilityHint={SOFT_TRANSITIONS}
+                            trackColor={{ false: colors.borderStrong, true: colors.primary }}
+                            thumbColor={colors.onPrimary}
+                            ios_backgroundColor={colors.borderStrong}
+                        />
+                    </View>
+                )}
             </Card>
 
             <SectionHeading title="Spotify" style={styles.heading} />
