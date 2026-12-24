@@ -1,4 +1,4 @@
-import { AfterRest, TimerMode } from './types';
+import { AfterRest, SignalMode, TimerMode } from './types';
 import {
     DEFAULT_REST_PATTERN,
     DEFAULT_TEMPO_PATTERN,
@@ -35,6 +35,8 @@ export interface Settings {
     tempoPattern: number[];
     /** Turn the music down before the timer changes it and up after, instead of cutting it. */
     softTransitions: boolean;
+    /** The signal some seconds before the timer changes the music. */
+    signalMode: SignalMode;
 }
 
 export type SettingKey = keyof Settings;
@@ -55,6 +57,7 @@ export const SETTING_KEYS: readonly SettingKey[] = [
     'tempoMode',
     'tempoPattern',
     'softTransitions',
+    'signalMode',
 ];
 
 /**
@@ -88,6 +91,7 @@ export const defaultSettings: Settings = {
     tempoMode: 'single',
     tempoPattern: [...DEFAULT_TEMPO_PATTERN],
     softTransitions: true,
+    signalMode: 'off',
 };
 
 /**
@@ -143,6 +147,7 @@ export type SettingsAction =
 
 const TIMER_MODES: readonly unknown[] = ['off', 'skip', 'rest'] satisfies TimerMode[];
 const AFTER_REST: readonly unknown[] = ['nextTrack', 'sameTrack'] satisfies AfterRest[];
+const SIGNALS: readonly unknown[] = ['off', 'sound', 'vibration', 'both'] satisfies SignalMode[];
 
 /**
  * Whether `value` can be stored under `key`: a number that is not negative, a
@@ -160,6 +165,8 @@ export function isValidSetting<K extends SettingKey>(key: K, value: unknown): va
             return TIMER_MODES.includes(value);
         case 'afterRest':
             return AFTER_REST.includes(value);
+        case 'signalMode':
+            return SIGNALS.includes(value);
         case 'softTransitions':
             return typeof value === 'boolean';
         default:
@@ -225,6 +232,7 @@ const parseValue = (key: SettingKey, raw: string): unknown => {
         case 'tempoMode':
         case 'timerMode':
         case 'afterRest':
+        case 'signalMode':
             return raw;
         case 'softTransitions':
             return raw === 'true' ? true : raw === 'false' ? false : undefined;

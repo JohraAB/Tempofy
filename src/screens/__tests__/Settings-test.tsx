@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
+import { giveSignal } from '../../helpers/signal';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { ScreenOptions, blur, navigation, renderScreen } from '../testing/harness';
 import { RestPatternScreen } from '../RestPattern';
@@ -15,8 +16,9 @@ jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), 
 jest.mock('@react-native-firebase/database', () => ({}));
 // A phone that can turn Spotify down.
 jest.mock('../../../modules/expo-audio-activity', () => ({
-    isDuckingAvailable: true, duckOthers: jest.fn(), restoreOthers: jest.fn(), isAudioActivityAvailable: false, isAudioPlaying: () => false,
+    isDuckingAvailable: true, duckOthers: jest.fn(), restoreOthers: jest.fn(), isAudioActivityAvailable: false, isAudioPlaying: () => false, playSound: jest.fn(),
 }));
+jest.mock('../../helpers/signal', () => ({ SIGNAL_MODES: ['off', 'sound', 'vibration', 'both'], giveSignal: jest.fn(), prepareSignal: jest.fn(async () => null) }));
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const press = (name: string | RegExp) => userEvent.press(button(name));
@@ -186,5 +188,35 @@ describe('the rest pattern', () => {
         await press('Rest 2 5 seconds more');
         await unmount();
         expect(changed.mock.calls).toEqual([['restPattern', [20000, 25000]]]);
+    });
+});
+
+describe('the signal before a change', () => {
+    it('is off at first, is chosen here, and can be tried', async () => {
+        const { changed } = await renderScreen(<SettingScreen navigation={navigation} />);
+        const choice = (name: string) => screen.getByRole('radio', { name });
+        expect(choice('Off')).toBeChecked();
+        expect(screen.queryByRole('button', { name: 'Try it now' })).toBeNull();
+
+        await userEvent.press(choice('Both'));
+        expect(changed).toHaveBeenCalledWith('signalMode', 'both');
+        expect(giveSignal).not.toHaveBeenCalled();
+        await press('Try it now');
+        expect(giveSignal).toHaveBeenCalledWith('both');
+    });
+
+    it('is given with the mode that is chosen', async () => {
+        const probe = { play: () => {} };
+        const Probe = () => {
+            const { playInOrder } = React.useContext(NowPlayingContext);
+            probe.play = () => playInOrder({ id: 'p', name: 'P', tracks: [track('a'), track('b')] }, null);
+            return null;
+        };
+        const { advance, setSetting } = await renderScreen(<Probe />, { settings: { timerMode: 'rest', autoSkipTime: 30000 } });
+        await setSetting('signalMode', 'vibration');
+        await act(async () => probe.play());
+        await advance(26000);
+        expect(giveSignal).toHaveBeenCalledTimes(1);
+        expect(giveSignal).toHaveBeenCalledWith('vibration');
     });
 });

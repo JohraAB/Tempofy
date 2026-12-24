@@ -6,6 +6,7 @@ import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
 import { PlayerState, TrackObject } from '../helpers/types';
 import { readQueued, rememberQueued } from '../helpers/queueMemory';
+import { giveSignal, prepareSignal } from '../helpers/signal';
 import { spotifyFader } from '../spotify/fader';
 import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
@@ -156,7 +157,7 @@ export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, re
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions, signalMode,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
@@ -196,6 +197,11 @@ export const NowPlayingContextProvider = (props: Props) => {
     useEffect(() => {
         engine.configure(config);
     }, [engine, config]);
+
+    useEffect(() => {
+        engine.setSignal(() => { giveSignal(signalMode); });
+        prepareSignal(signalMode).catch(err => console.log('could not get the signal ready', err));
+    }, [engine, signalMode]);
 
     // The app may have been closed while Spotify had tracks of ours waiting.
     useEffect(() => {

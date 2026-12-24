@@ -289,6 +289,10 @@ const EARLY_RESTART_MS = 1000;
 const SHORTEST_PART_MS = 5000;
 /** What a part or a rest has left at least when a new time for it is over already. */
 export const TIME_IS_UP_MS = 5000;
+/** How long before a change the signal is given. */
+export const SIGNAL_BEFORE_MS = TIME_IS_UP_MS;
+/** Later than this it is left out: it would not leave time to do anything. */
+const SIGNAL_TOO_LATE_MS = 3000;
 /** How long what a new choice replaced can be brought back. */
 export const UNDO_MS = 10000;
 /** After a pause the sound stays down this long, so that the last of it is not heard to rise. */
@@ -353,6 +357,8 @@ interface Countdown {
     total: number | null;
     /** The countdown ends at the track's outro, not after a full part. */
     capped: boolean;
+    /** The change at its end has been announced with a signal. */
+    signalled?: boolean;
     /** Where in the track the part began. */
     from?: number;
     timeIsUp?: boolean;
@@ -370,6 +376,8 @@ interface Rest {
     index: number;
     /** How much longer this one rest was made than the pattern says. */
     extra: number;
+    /** Its end has been announced with a signal. */
+    signalled?: boolean;
     /** How much of it is only there because a shorter time had passed already. */
     grace?: number;
     timeIsUp?: boolean;
@@ -426,6 +434,7 @@ export class PlaybackEngine {
     private readonly random: (() => number) | undefined;
     private readonly log: (message: string, detail?: unknown) => void;
     private readonly onQueued: (uris: readonly string[]) => void;
+    private onSignal: () => void = () => undefined;
     private config: EngineConfig;
 
     private phase: EnginePhase = 'idle';
@@ -440,6 +449,7 @@ export class PlaybackEngine {
     private restIndex = 0;
     private replaced: Replaced | null = null;
     private undoTimer: unknown = null;
+    private signalTimer: unknown = null;
     /** What is being brought back, by the command of that generation. */
     private returning: { before: Replaced; generation: number } | null = null;
     /** The command that pauses the music, or keeps it paused after a rest: pressed, but perhaps not done yet. */
@@ -557,6 +567,11 @@ export class PlaybackEngine {
 
     // ---- Reading the engine -------------------------------------------------
 
+    /** `give` is called `SIGNAL_BEFORE_MS` before the timer stops, starts or changes the music, once each time. */
+    setSignal(give: () => void): void {
+        this.onSignal = give;
+    }
+
     getSnapshot = (): EngineSnapshot => this.snapshot;
 
     subscribe = (listener: () => void): (() => void) => {
@@ -666,6 +681,7 @@ export class PlaybackEngine {
             total: played + next,
             capped: untilOutro <= next,
             from,
+            signalled: this.countdown.signalled,
             timeIsUp: wanted <= 0 && next === TIME_IS_UP_MS,
         };
         this.publish();
@@ -2422,6 +2438,10 @@ export class PlaybackEngine {
                 await flow.sleepUntil(raiseAt);
                 this.raise();
             }
+            // Comes well before the music is turned down again.
+            for (let wait = this.signalWhenDue(rest, rest.endsAt); wait > 0; wait = this.signalWhenDue(rest, rest.endsAt)) {
+                await flow.sleepUntil(this.clock.now() + wait);
+            }
             await flow.sleepUntil(lowerAt);
             if (this.rest === rest) {
                 this.lower();
@@ -3015,6 +3035,7 @@ export class PlaybackEngine {
             this.countdownTimer = null;
         }
         this.stopFadeTimer();
+        this.stopSignalTimer();
         this.stopEndTimer();
     }
 
@@ -3031,6 +3052,45 @@ export class PlaybackEngine {
         }
         this.countdownTimer = this.clock.setTimeout(this.onCountdownTimer, Math.max(0, endsAt - this.clock.now()));
         this.armFadeTimer();
+        this.armSignalTimer();
+    }
+
+    /** The signal before the timer changes the music: once for each change. */
+    private armSignalTimer = (): void => {
+        this.stopSignalTimer();
+        const { endsAt } = this.countdown;
+        const end = this.countdownEnd();
+        if (this.phase !== 'playing' || endsAt === null || end === null || end === 'repeat') {
+            return;
+        }
+        const wait = this.signalWhenDue(this.countdown, endsAt);
+        if (wait > 0) {
+            this.signalTimer = this.clock.setTimeout(this.armSignalTimer, wait);
+        }
+    };
+
+    /** Gives the signal when it is time for it. Returns how long it is until then, or 0 when that is over. */
+    private signalWhenDue(what: { signalled?: boolean }, endsAt: number): number {
+        const left = endsAt - this.clock.now();
+        if (left > SIGNAL_BEFORE_MS) {
+            // Also when it was made longer after the signal.
+            what.signalled = false;
+            return left - SIGNAL_BEFORE_MS;
+        }
+        if (!what.signalled) {
+            what.signalled = true;
+            if (left >= SIGNAL_TOO_LATE_MS) {
+                this.onSignal();
+            }
+        }
+        return 0;
+    }
+
+    private stopSignalTimer(): void {
+        if (this.signalTimer !== null) {
+            this.clock.clearTimeout(this.signalTimer);
+            this.signalTimer = null;
+        }
     }
 
     private onCountdownTimer = (): void => {

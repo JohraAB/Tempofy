@@ -207,6 +207,13 @@ describe('loadStoredSettings', () => {
         expect(await loadStoredSettings(storage)).toEqual(expected);
     });
 
+    it.each([['both', { signalMode: 'both' }], ['loud', {}]])('reads the signal: %s', async (raw, expected) => {
+        const { storage } = fakeStorage({ signalMode: raw });
+
+        expect(await loadStoredSettings(storage)).toEqual(expected);
+        expect(defaultSettings.signalMode).toBe('off');
+    });
+
     it('leaves out a stored pattern or mode that is not usable', async () => {
         const { storage } = fakeStorage({ restPattern: '[1,2', tempoMode: 'fast', tempoPattern: '[150]' });
 
