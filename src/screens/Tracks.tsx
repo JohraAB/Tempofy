@@ -500,8 +500,10 @@ const NoDanceTracks = ({ tracks, choice, carriesOn, onHalfDouble, onChooseDance,
         const count = filterByWindows(tracks, [window]).length;
         return count > 0 ? [`${countOf(count, 'track')} ${count === 1 ? 'is' : 'are'} saved at ${name}, ${windowText(window)}.`] : [];
     });
+    const { min, max } = danceWindow(choice);
+    const closest = closestTempo(tracks, min, max - min);
     const texts = [
-        ...(others.length > 0 ? others : ['No track in this playlist has it.']),
+        ...(others.length > 0 ? others : [closest === null ? 'No track in this playlist has a BPM yet.' : `The closest tempo in this playlist is ${closest} BPM, ${trackBars(closest, choice)} bars a minute.`]),
         ...(carriesOn ? ['What is playing now carries on.'] : []),
     ];
     return (

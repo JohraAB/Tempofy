@@ -174,7 +174,7 @@ describe('no track for a dance', () => {
 
     it('leads to the other dances when there are none at half or double either', async () => {
         await open({ settings: { ...DANCE, dance: 'quickstep', danceBars: 60 } });
-        expect(screen.getByText('No track in this playlist has it.')).toBeTruthy();
+        expect(screen.getByText('The closest tempo in this playlist is 174 BPM, 44 bars a minute.')).toBeTruthy();
         await press('Choose another dance');
         expect(navigation.navigate).toHaveBeenCalledWith('Dances', { tracks: all });
     });
