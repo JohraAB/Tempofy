@@ -1,6 +1,6 @@
 import React, { createContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AfterRest, TimerMode } from '../helpers/types';
+import { AfterRest, SignalMode, TimerMode } from '../helpers/types';
 import { DanceId } from '../helpers/dances';
 import {
     Settings,
@@ -32,6 +32,8 @@ interface SettingsSetters {
     setTempoMode: (value: TempoChoice) => void,
     /** The tempo of each step, in BPM: 2 to 6 steps. */
     setTempoPattern: (value: number[]) => void,
+    setSoftTransitions: (value: boolean) => void,
+    setSignalMode: (value: SignalMode) => void,
     setDance: (value: DanceId) => void,
     /** The slowest bars a minute of the dance. */
     setDanceBars: (value: number) => void,
@@ -53,6 +55,8 @@ const defaults: SettingsContextValue = {
     setBpmRange: noop,
     setTempoMode: noop,
     setTempoPattern: noop,
+    setSoftTransitions: noop,
+    setSignalMode: noop,
     setDance: noop,
     setDanceBars: noop,
     setDanceHalfDouble: noop,
@@ -105,6 +109,8 @@ export const SettingsContextProvider = (props: Props) => {
             setBpmRange: setter('bpmRange'),
             setTempoMode: setter('tempoMode'),
             setTempoPattern: setter('tempoPattern'),
+            setSoftTransitions: setter('softTransitions'),
+            setSignalMode: setter('signalMode'),
             setDance: setter('dance'),
             setDanceBars: setter('danceBars'),
             setDanceHalfDouble: setter('danceHalfDouble'),

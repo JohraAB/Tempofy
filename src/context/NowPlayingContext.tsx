@@ -7,6 +7,8 @@ import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource 
 import { danceWindows } from '../helpers/dances';
 import { PlayerState, TrackObject } from '../helpers/types';
 import { readQueued, rememberQueued } from '../helpers/queueMemory';
+import { giveSignal, prepareSignal } from '../helpers/signal';
+import { spotifyFader } from '../spotify/fader';
 import { Settings } from '../helpers/settings';
 import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
@@ -68,6 +70,10 @@ interface NowPlayingContextValue {
      * drops, so that what is on screen does not come and go with it.
      */
     spotifyState: PlayerState | undefined;
+    /** What the last Play, Shuffle or tap on a track replaced, for some seconds. */
+    replaced: EngineSnapshot['undo'];
+    /** Brings it back: the track where it was, its queue and its timer. */
+    undoPlay: () => void;
     /** How far the current track has come, in ms; null when that is not known. */
     getPosition: () => number | null;
     /** True during the rest, while playback is paused but about to go on by itself. */
@@ -75,6 +81,8 @@ interface NowPlayingContextValue {
     /** When the rest ends, and how long it is in all (ms); null outside a rest. */
     pauseEndsAt: number | null;
     pauseTotal: number | null;
+    /** The time of this part or rest was made shorter than what has passed: a few seconds are left. */
+    timeIsUp: boolean;
     /** When the countdown reaches zero, and what it started from (ms); null while it is not running. */
     countdownEndsAt: number | null;
     countdownTotal: number | null;
@@ -112,6 +120,8 @@ const defaultValue: NowPlayingContextValue = {
     selectTrack: noop,
     playShuffled: noop,
     playInOrder: noop,
+    replaced: null,
+    undoPlay: noop,
     chooseTempo: noop,
     applySettings: noop,
     setSelectedTempo: noop,
@@ -123,6 +133,7 @@ const defaultValue: NowPlayingContextValue = {
     isAutoPausing: false,
     pauseEndsAt: null,
     pauseTotal: null,
+    timeIsUp: false,
     countdownEndsAt: null,
     countdownTotal: null,
     countdownEndsWith: null,
@@ -140,7 +151,7 @@ const defaultValue: NowPlayingContextValue = {
 };
 
 /** The settings as the engine takes them. To the engine a dance is one tempo with other limits. */
-const engineConfig = ({ tempoMode, dance, danceBars, danceHalfDouble, ...settings }: Settings): EngineConfig => ({
+const engineConfig = ({ tempoMode, dance, danceBars, danceHalfDouble, ...settings }: Omit<Settings, 'signalMode'>): EngineConfig => ({
     introSkipTime: settings.introSkipTime,
     outroSkipTime: settings.outroSkipTime,
     autoSkipTime: settings.autoSkipTime,
@@ -149,6 +160,7 @@ const engineConfig = ({ tempoMode, dance, danceBars, danceHalfDouble, ...setting
     restPattern: settings.restPattern,
     bpmRange: settings.bpmRange,
     tempoPattern: settings.tempoPattern,
+    softTransitions: settings.softTransitions,
     tempoMode: tempoMode === 'dance' ? 'single' : tempoMode,
     windows: tempoMode === 'dance' ? danceWindows({ dance, bars: danceBars, halfDouble: danceHalfDouble }) : null,
 });
@@ -168,17 +180,17 @@ export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, re
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions, signalMode,
         dance, danceBars, danceHalfDouble,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
 
     const config = useMemo(() => engineConfig({
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
         dance, danceBars, danceHalfDouble,
     }), [
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
         dance, danceBars, danceHalfDouble,
     ]);
 
@@ -188,6 +200,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             player: remote,
             clock: systemClock,
             config,
+            fader: spotifyFader,
             log: (message, detail) => console.log(message, detail),
             onQueued: rememberQueued,
         });
@@ -212,6 +225,11 @@ export const NowPlayingContextProvider = (props: Props) => {
     useEffect(() => {
         engine.configure(config);
     }, [engine, config]);
+
+    useEffect(() => {
+        engine.setSignal(() => { giveSignal(signalMode); });
+        prepareSignal(signalMode).catch(err => console.log('could not get the signal ready', err));
+    }, [engine, signalMode]);
 
     // The app may have been closed while Spotify had tracks of ours waiting.
     useEffect(() => {
@@ -317,6 +335,10 @@ export const NowPlayingContextProvider = (props: Props) => {
                 acted();
                 engine.playInOrder(source, tempo);
             },
+            undoPlay: () => {
+                acted();
+                engine.undo();
+            },
             chooseTempo: (tempo: number | null, source: TrackSource) => {
                 tempoChosen();
                 engine.chooseTempo(tempo, source);
@@ -353,6 +375,8 @@ export const NowPlayingContextProvider = (props: Props) => {
         isAutoPausing: snapshot.phase === 'resting',
         pauseEndsAt: snapshot.rest?.endsAt ?? null,
         pauseTotal: snapshot.rest?.total ?? null,
+        replaced: snapshot.undo,
+        timeIsUp: snapshot.rest?.timeIsUp ?? snapshot.countdown.timeIsUp,
         countdownEndsAt: snapshot.countdown.endsAt,
         countdownTotal: snapshot.countdown.total,
         countdownEndsWith: snapshot.countdown.endsWith,

@@ -23,6 +23,7 @@
     "@sentry/react-native": "~7.11.0",
     "@wwdrew/expo-spotify-sdk": "^2.3.2",
     "expo": "~57.0.34",
+    "expo-asset": "~57.0.22",
     "expo-build-properties": "~57.0.24",
     "expo-constants": "~57.0.25",
     "expo-dev-client": "~57.0.22",
