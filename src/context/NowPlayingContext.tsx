@@ -69,6 +69,8 @@ interface NowPlayingContextValue {
     /** When the rest ends, and how long it is in all (ms); null outside a rest. */
     pauseEndsAt: number | null;
     pauseTotal: number | null;
+    /** The time of this part or rest was made shorter than what has passed: a few seconds are left. */
+    timeIsUp: boolean;
     /** When the countdown reaches zero, and what it started from (ms); null while it is not running. */
     countdownEndsAt: number | null;
     countdownTotal: number | null;
@@ -116,6 +118,7 @@ const defaultValue: NowPlayingContextValue = {
     isAutoPausing: false,
     pauseEndsAt: null,
     pauseTotal: null,
+    timeIsUp: false,
     countdownEndsAt: null,
     countdownTotal: null,
     countdownEndsWith: null,
@@ -324,6 +327,7 @@ export const NowPlayingContextProvider = (props: Props) => {
         isAutoPausing: snapshot.phase === 'resting',
         pauseEndsAt: snapshot.rest?.endsAt ?? null,
         pauseTotal: snapshot.rest?.total ?? null,
+        timeIsUp: snapshot.rest?.timeIsUp ?? snapshot.countdown.timeIsUp,
         countdownEndsAt: snapshot.countdown.endsAt,
         countdownTotal: snapshot.countdown.total,
         countdownEndsWith: snapshot.countdown.endsWith,
