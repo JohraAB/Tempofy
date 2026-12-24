@@ -4,10 +4,12 @@ import { systemClock } from '../engine/clock';
 import { DeadlineTicker } from '../engine/deadlineTicker';
 import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
+import { danceWindows } from '../helpers/dances';
 import { PlayerState, TrackObject } from '../helpers/types';
 import { readQueued, rememberQueued } from '../helpers/queueMemory';
 import { giveSignal, prepareSignal } from '../helpers/signal';
 import { spotifyFader } from '../spotify/fader';
+import { Settings } from '../helpers/settings';
 import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
@@ -50,8 +52,11 @@ interface NowPlayingContextValue {
     playInOrder: (source: TrackSource, tempo: number | null) => void;
     /** A tempo was chosen on a playlist: its matching tracks become the queue. */
     chooseTempo: (tempo: number | null, source: TrackSource) => void;
-    /** Takes several settings and a playlist's tempo at once, so that the queue is built from all of them together. */
-    applySettings: (settings: EngineConfig, tempo: number | null, source: TrackSource) => void;
+    /**
+     * Has the engine take settings now, and not after the next render. With a
+     * tempo chosen for a playlist, the queue is built from all of it together.
+     */
+    applySettings: (settings: Settings, chosen?: { tempo: number | null; source: TrackSource }) => void;
     /** Changes the one tempo from anywhere; the queue is rebuilt from the playlist it came from. */
     setSelectedTempo: (tempo: number | null) => void;
     /** The playlist the queue comes from and its matching tracks. */
@@ -145,6 +150,21 @@ const defaultValue: NowPlayingContextValue = {
     retry: noop,
 };
 
+/** The settings as the engine takes them. To the engine a dance is one tempo with other limits. */
+const engineConfig = ({ tempoMode, dance, danceBars, danceHalfDouble, ...settings }: Omit<Settings, 'signalMode'>): EngineConfig => ({
+    introSkipTime: settings.introSkipTime,
+    outroSkipTime: settings.outroSkipTime,
+    autoSkipTime: settings.autoSkipTime,
+    timerMode: settings.timerMode,
+    afterRest: settings.afterRest,
+    restPattern: settings.restPattern,
+    bpmRange: settings.bpmRange,
+    tempoPattern: settings.tempoPattern,
+    softTransitions: settings.softTransitions,
+    tempoMode: tempoMode === 'dance' ? 'single' : tempoMode,
+    windows: tempoMode === 'dance' ? danceWindows({ dance, bars: danceBars, halfDouble: danceHalfDouble }) : null,
+});
+
 export const NowPlayingContext = createContext(defaultValue);
 
 interface TimeLeftValue {
@@ -161,13 +181,18 @@ export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
         introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions, signalMode,
+        dance, danceBars, danceHalfDouble,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
 
-    const config = useMemo<EngineConfig>(() => ({
+    const config = useMemo(() => engineConfig({
         introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
-    }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions]);
+        dance, danceBars, danceHalfDouble,
+    }), [
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
+        dance, danceBars, danceHalfDouble,
+    ]);
 
     // One engine for the life of the app, with its two display tickers.
     const [{ engine, taps, nextTaps, countdownTicker, restTicker }] = useState(() => {
@@ -318,11 +343,9 @@ export const NowPlayingContextProvider = (props: Props) => {
                 tempoChosen();
                 engine.chooseTempo(tempo, source);
             },
-            applySettings: ({
-                introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
-            }: EngineConfig, tempo: number | null, source: TrackSource) => {
-                tempoChosen();
-                engine.configure({ introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions }, { tempo, source });
+            applySettings: (settings: Settings, chosen?: { tempo: number | null; source: TrackSource }) => {
+                if (chosen) tempoChosen();
+                engine.configure(engineConfig(settings), chosen);
             },
             setSelectedTempo: (tempo: number | null) => {
                 tempoChosen();

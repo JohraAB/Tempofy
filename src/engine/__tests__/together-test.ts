@@ -3,7 +3,7 @@ import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 import { PlayingSpotify, numbers } from '../testing/spotify';
 
 // Features that were made apart, together: a phone that was locked, soft
-// transitions, new times, Undo, the signal and saved setups.
+// transitions, new times, Undo, the signal, saved setups and dances.
 
 const MINUTE = 60000;
 const many = Array.from({ length: 30 }, (_, index) => track(`t${index}`, 100 + index * 2));
@@ -82,7 +82,7 @@ it('no fade and no signal comes while it catches up, and the sound never stays d
     const changes: Partial<EngineConfig>[] = [
         { timerMode: 'off' }, { timerMode: 'skip' }, { timerMode: 'rest' }, { timerMode: 'rest', autoSkipTime: 20000 }, { autoSkipTime: 15000 },
         { timerMode: 'skip', autoSkipTime: 90000 }, { restPattern: [5000] }, { restPattern: [10000, 40000] }, { afterRest: 'sameTrack' },
-        { softTransitions: false }, { softTransitions: true },
+        { softTransitions: false }, { softTransitions: true }, { windows: [{ min: 110, max: 130 }] }, { windows: null },
         { tempoMode: 'pattern' }, { tempoMode: 'single' }, { tempoPattern: [150, 110] }, { tempoPattern: [140, 100] },
     ];
     const faults: string[] = [];
@@ -167,6 +167,8 @@ describe('Undo', () => {
     it.each<[string, (engine: PlaybackEngine) => void]>([
         ['a setup with a tempo', engine => engine.configure(baseConfig, { tempo: 110, source: sourceOf(many) })],
         ['a setup with a tempo that no track has', engine => engine.configure(baseConfig, { tempo: 300, source: sourceOf(many) })],
+        ['a dance', engine => engine.configure({ ...baseConfig, windows: [{ min: 110, max: 116 }] })],
+        ['a setup with a dance', engine => engine.configure({ ...baseConfig, windows: [{ min: 110, max: 116 }] }, { tempo: null, source: sourceOf(many) })],
     ])('ends when %s is chosen: the queue from before is not brought back', async (_name, choose) => {
         const { engine, snapshot, advance, player } = await tapped();
         choose(engine);
@@ -177,5 +179,12 @@ describe('Undo', () => {
         await advance(1000);
         expect(player.calls.filter(call => /^(play|seek|pause)/.test(call))).toEqual([]);
         expect(snapshot().queue.map(({ id }) => id)).toEqual(queue);
+    });
+
+    it('stays when the same settings come once more, as after each choice', async () => {
+        const windows = [{ min: 100, max: 116 }];
+        const { engine, snapshot } = await tapped({ windows });
+        engine.configure({ ...baseConfig, windows: windows.map(window => ({ ...window })) });
+        expect(snapshot().undo?.track.id).toBe('t0');
     });
 });

@@ -31,10 +31,13 @@ export const SetupsScreen = ({ route, navigation }: any) => {
 
     const load = (setup: Setup) => {
         const change = settingsOf(setup);
-        const { tempoMode, tempoPattern, bpmRange, timerMode, autoSkipTime, restPattern, afterRest } = change;
+        const { tempoMode, tempoPattern, bpmRange, dance, danceBars, danceHalfDouble, timerMode, autoSkipTime, restPattern, afterRest } = change;
         settings.setTempoMode(tempoMode);
         if (tempoPattern) settings.setTempoPattern(tempoPattern);
         if (bpmRange !== undefined) settings.setBpmRange(bpmRange);
+        if (dance) settings.setDance(dance);
+        if (danceBars !== undefined) settings.setDanceBars(danceBars);
+        if (danceHalfDouble !== undefined) settings.setDanceHalfDouble(danceHalfDouble);
         settings.setTimerMode(timerMode);
         if (autoSkipTime !== undefined) settings.setAutoSkipTime(autoSkipTime);
         if (restPattern) settings.setRestPattern(restPattern);
@@ -42,11 +45,10 @@ export const SetupsScreen = ({ route, navigation }: any) => {
         // What plays after the track that is on comes from this playlist from
         // now on, as after any choice of tempo on it. The tempos may have come
         // since this screen was opened.
-        applySettings(
-            { ...settings, ...change },
-            setup.tempo.mode === 'single' ? setup.tempo.tempo : tempo,
-            { ...parent, tracks: withSavedTempos(tracks, allTempos) },
-        );
+        applySettings({ ...settings, ...change }, {
+            tempo: setup.tempo.mode === 'single' ? setup.tempo.tempo : tempo,
+            source: { ...parent, tracks: withSavedTempos(tracks, allTempos) },
+        });
         setupUsed(setup.id, parent.id);
         logEvent(getAnalytics(), 'load_setup');
         navigation.goBack();
