@@ -34,11 +34,8 @@ The files in `targets/watch` become part of the Xcode target by themselves (`@ba
 
 `scripts/watch-check/run.sh pictures` checks the logic of the watch app and draws its screens on a Mac, without a watch or a simulator.
 
-The bundle identifier is `com.ekorn.Tempofy.watchkitapp`. It cannot be another one: an old Tempofy had a watch app with it, and Apple refuses an update that changes it (ITMS-90477). EAS needs an App Store profile for it, which `eas credentials -p ios` makes. The build profile `testflight-watch` in `eas.json` is the store build with the watch app in it, on an update channel of its own; `production` is without it.
+The bundle identifier is `com.ekorn.Tempofy.watchkitapp`. It cannot be another one: an old Tempofy had a watch app with it, and Apple refuses an update that changes it (ITMS-90477). EAS needs an App Store profile for it, which `eas credentials -p ios` makes. The build profile `production` in `eas.json` has the watch app in it. `testflight-watch` is the same build on an update channel of its own.
 
-To put the watch app in the store build:
-
-1. Set `TEMPOFY_WATCH_APP` to `1` for `production` in `eas.json`.
-2. Add watch screenshots in App Store Connect.
+To take the watch app out of the store build, remove `TEMPOFY_WATCH_APP` from `production` in `eas.json`, and the watch screenshots from the version in App Store Connect.
 
 `preview` and `development` have no profile for the watch app: a build of those with the variable set fails until `eas credentials` has made one.
