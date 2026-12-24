@@ -27,3 +27,4 @@ export * from './Stepper';
 export * from './TextField';
 export * from './Toast';
 export * from './usePressAndHold';
+export * from './useWindowControls';

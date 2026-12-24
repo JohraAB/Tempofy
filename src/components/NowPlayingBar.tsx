@@ -14,7 +14,7 @@ import { useNowPlayingView } from './player/useNowPlayingView';
 import { useRetry } from './player/useRetry';
 import { AppText, Artwork, Button, IconButton, Reserved, Toast, useFits, useJustMoved } from './ui';
 
-/** The mini-player, under every screen but the player itself. */
+/** The mini-player, under every screen but the player itself and the teacher view. */
 export const NowPlayingBar = () => {
     const { isConnected } = useContext(AppContext);
     const { countdownEndsWith, restStartsTrack, skipToNext, skipRest } = useContext(NowPlayingContext);
@@ -30,7 +30,7 @@ export const NowPlayingBar = () => {
     // It comes up where something else was pressed.
     const justCame = useJustMoved(view.status === 'none' ? 'gone' : view.status === 'failed' ? 'with a message' : 'there');
 
-    if (!isConnected || view.status === 'none' || route === 'Player') {
+    if (!isConnected || view.status === 'none' || route === 'Player' || route === 'Teacher') {
         return null;
     }
 

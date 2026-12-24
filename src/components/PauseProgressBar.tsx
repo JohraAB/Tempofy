@@ -1,10 +1,12 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Animated, Easing, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
-import { colors } from '../theme';
+import { ColorName, colors } from '../theme';
 
 export interface PauseProgressBarProps {
     height?: number;
+    /** Instead of pink or blue, on a ground that has that colour itself. */
+    color?: ColorName;
     style?: StyleProp<ViewStyle>;
 }
 
@@ -12,7 +14,7 @@ export interface PauseProgressBarProps {
  * How much of the running play time (pink) or rest (blue) has passed. The time
  * left is in words beside it, so it says nothing to screen readers.
  */
-export const PauseProgressBar = ({ height = 6, style }: PauseProgressBarProps) => {
+export const PauseProgressBar = ({ height = 6, color, style }: PauseProgressBarProps) => {
     const {
         isAutoPausing, pauseEndsAt, pauseTotal, countdownEndsAt, countdownTotal, countdownEndsWith,
     } = useContext(NowPlayingContext);
@@ -57,7 +59,7 @@ export const PauseProgressBar = ({ height = 6, style }: PauseProgressBarProps) =
             importantForAccessibility="no-hide-descendants"
             style={[styles.track, { height, borderRadius: height / 2 }, style]}
         >
-            <Animated.View style={[styles.fill, { backgroundColor: isAutoPausing ? colors.info : colors.primary, transform: [{ scaleX: progress }] }]} />
+            <Animated.View style={[styles.fill, { backgroundColor: colors[color ?? (isAutoPausing ? 'info' : 'primary')], transform: [{ scaleX: progress }] }]} />
         </View>
     );
 };
