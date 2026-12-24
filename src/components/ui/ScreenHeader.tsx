@@ -6,6 +6,8 @@ import { IconButton } from './IconButton';
 
 export interface ScreenHeaderProps {
     title: string;
+    /** A second line that comes and goes. Null keeps its room, so that nothing under the header moves. */
+    subtitle?: string | null;
     /** large: the title of a main screen. compact: a smaller title beside the back button. */
     variant?: 'large' | 'compact';
     /** Shows a back button. */
@@ -16,14 +18,31 @@ export interface ScreenHeaderProps {
     actions?: React.ReactNode;
 }
 
-export const ScreenHeader = ({ title, variant = 'large', onBack, backLabel = 'Back', actions }: ScreenHeaderProps) => {
+export const ScreenHeader = ({ title, subtitle, variant = 'large', onBack, backLabel = 'Back', actions }: ScreenHeaderProps) => {
     const large = variant === 'large';
+    const titleVariant = large ? 'screenTitle' : 'headerTitle';
+    const titleText = (
+        <AppText variant={titleVariant} heading numberOfLines={subtitle ? 1 : 2} style={subtitle === undefined && styles.title}>
+            {title}
+        </AppText>
+    );
     return (
         <View style={[styles.header, large ? styles.large : styles.compact, !onBack && styles.withoutBack]}>
             {onBack && <IconButton icon="chevron-left" iconSize={large ? 32 : 28} label={backLabel} onPress={onBack} />}
-            <AppText variant={large ? 'screenTitle' : 'headerTitle'} heading numberOfLines={2} style={styles.title}>
-                {title}
-            </AppText>
+            {subtitle === undefined ? titleText : (
+                <View style={styles.title}>
+                    {/* Two lines of the title: the highest it gets, with or without the second line. */}
+                    <View testID="title-room" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.room}>
+                        <AppText variant={titleVariant}>{' \n '}</AppText>
+                    </View>
+                    <View style={[StyleSheet.absoluteFill, styles.lines]}>
+                        {titleText}
+                        {subtitle !== null && (
+                            <AppText variant="secondary" color="textMuted" numberOfLines={1} accessibilityLiveRegion="polite">{subtitle}</AppText>
+                        )}
+                    </View>
+                </View>
+            )}
             {actions}
         </View>
     );
@@ -35,4 +54,6 @@ const styles = StyleSheet.create({
     compact: { minHeight: 48 },
     withoutBack: { paddingLeft: spacing.lg },
     title: { flex: 1 },
+    room: { opacity: 0 },
+    lines: { justifyContent: 'center' },
 });

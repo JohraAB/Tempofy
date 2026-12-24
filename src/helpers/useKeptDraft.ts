@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
- * A copy of a setting to work on. It is kept when the user leaves the screen,
- * whichever way that happens, and not for every step on the way: a change to a
- * pattern starts it over and builds the queue again. Until something is
- * changed here it follows the setting, which other screens change too.
+ * A copy of something saved to work on. It is kept when the user leaves the
+ * screen, whichever way that happens, and not for every step on the way: a
+ * change to a pattern starts it over and builds the queue again. Until
+ * something is changed here it follows what is saved, which other screens
+ * change too.
  */
-export const useKeptDraft = (saved: readonly number[], keep: (values: number[]) => void, navigation: any) => {
-    const [draft, setDraft] = useState<number[] | null>(null);
+export const useKeptDraft = <T extends object>(saved: T, keep: (values: T) => void, navigation: any) => {
+    const [draft, setDraft] = useState<T | null>(null);
     const latestRef = useRef({ draft, keep });
     useEffect(() => {
         latestRef.current = { draft, keep };
@@ -26,5 +27,5 @@ export const useKeptDraft = (saved: readonly number[], keep: (values: number[]) 
     }), [navigation, store]);
     useEffect(() => store, [store]);
 
-    return [draft ?? saved, setDraft as (values: number[]) => void] as const;
+    return [draft ?? saved, setDraft as (values: T) => void] as const;
 };

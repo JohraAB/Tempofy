@@ -3,6 +3,7 @@ import { useWindowDimensions } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import { NowPlayingContextProvider } from '../../context/NowPlayingContext';
 import { SettingsContext } from '../../context/SettingsContext';
+import { SetupsContextProvider } from '../../context/SetupsContext';
 import { AppContext } from '../../context/SpotifyContext';
 import { TempoContext } from '../../context/TempoContext';
 import { SEEK_SETTLE_MS } from '../../engine/engine';
@@ -92,7 +93,7 @@ export const renderScreen = async (element: React.ReactNode, { settings, app, te
             <AppContext.Provider value={{ remote: player.controls, playerState, ...context } as never}>
                 <SettingsContext.Provider value={settingsValue}>
                     <TempoContext.Provider value={tempoValue}>
-                        <NowPlayingContextProvider>{element}</NowPlayingContextProvider>
+                        <NowPlayingContextProvider><SetupsContextProvider>{element}</SetupsContextProvider></NowPlayingContextProvider>
                     </TempoContext.Provider>
                 </SettingsContext.Provider>
             </AppContext.Provider>

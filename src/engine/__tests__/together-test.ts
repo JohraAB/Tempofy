@@ -1,9 +1,9 @@
 import { EngineConfig, PlaybackEngine } from '../engine';
-import { baseConfig, sourceOf, track } from '../testing/harness';
+import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 import { PlayingSpotify, numbers } from '../testing/spotify';
 
 // Features that were made apart, together: a phone that was locked, soft
-// transitions, new times, Undo and the signal.
+// transitions, new times, Undo, the signal and saved setups.
 
 const MINUTE = 60000;
 const many = Array.from({ length: 30 }, (_, index) => track(`t${index}`, 100 + index * 2));
@@ -112,7 +112,7 @@ it('no fade and no signal comes while it catches up, and the sound never stays d
         const presses = [
             () => {
                 config = { ...config, ...pick(changes) };
-                engine.configure(config);
+                engine.configure(config, random() < 0.2 ? { tempo: pick([null, 110, 300]), source: sourceOf(many) } : undefined);
             },
             () => engine.setTempo(pick([null, 120, 300])),
             () => engine.next(),
@@ -143,4 +143,39 @@ it('no fade and no signal comes while it catches up, and the sound never stays d
     }
     expect(faults).toEqual([]);
     expect(caughtUp).toBeGreaterThan(100);
+});
+
+describe('Undo', () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+        jest.setSystemTime(new Date('2026-12-24T10:00:00Z'));
+    });
+    afterEach(() => jest.useRealTimers());
+
+    /** Something was playing, and t8 was tapped. */
+    const tapped = async (config: Partial<EngineConfig> = {}) => {
+        const ctx = setup({ config });
+        ctx.engine.playInOrder(sourceOf(many), null);
+        await ctx.flush();
+        await ctx.advance(12000);
+        ctx.engine.selectTrack(many[8], sourceOf(many), many.slice(9));
+        await ctx.advance(1000);
+        expect(ctx.snapshot().undo).not.toBeNull();
+        return ctx;
+    };
+
+    it.each<[string, (engine: PlaybackEngine) => void]>([
+        ['a setup with a tempo', engine => engine.configure(baseConfig, { tempo: 110, source: sourceOf(many) })],
+        ['a setup with a tempo that no track has', engine => engine.configure(baseConfig, { tempo: 300, source: sourceOf(many) })],
+    ])('ends when %s is chosen: the queue from before is not brought back', async (_name, choose) => {
+        const { engine, snapshot, advance, player } = await tapped();
+        choose(engine);
+        expect(snapshot().undo).toBeNull();
+        const queue = snapshot().queue.map(({ id }) => id);
+        player.calls.length = 0;
+        engine.undo();
+        await advance(1000);
+        expect(player.calls.filter(call => /^(play|seek|pause)/.test(call))).toEqual([]);
+        expect(snapshot().queue.map(({ id }) => id)).toEqual(queue);
+    });
 });
