@@ -1,6 +1,6 @@
 import React, { createContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AfterRest, TimerMode } from '../helpers/types';
+import { AfterRest, SignalMode, TimerMode } from '../helpers/types';
 import { TempoMode } from '../engine/patterns';
 import {
     Settings,
@@ -31,6 +31,8 @@ interface SettingsSetters {
     setTempoMode: (value: TempoMode) => void,
     /** The tempo of each step, in BPM: 2 to 6 steps. */
     setTempoPattern: (value: number[]) => void,
+    setSoftTransitions: (value: boolean) => void,
+    setSignalMode: (value: SignalMode) => void,
 }
 
 type SettingsContextValue = Settings & SettingsSetters;
@@ -48,6 +50,8 @@ const defaults: SettingsContextValue = {
     setBpmRange: noop,
     setTempoMode: noop,
     setTempoPattern: noop,
+    setSoftTransitions: noop,
+    setSignalMode: noop,
 }
 
 export const SettingsContext = createContext<SettingsContextValue>(defaults);
@@ -97,6 +101,8 @@ export const SettingsContextProvider = (props: Props) => {
             setBpmRange: setter('bpmRange'),
             setTempoMode: setter('tempoMode'),
             setTempoPattern: setter('tempoPattern'),
+            setSoftTransitions: setter('softTransitions'),
+            setSignalMode: setter('signalMode'),
         };
     }, []);
 

@@ -4,6 +4,7 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { TrackFilterHeader } from '../components/TrackFilterHeader';
 import { TrackListItem } from '../components/TrackListItem';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
+import { UndoToast } from '../components/UndoToast';
 import { useRetry } from '../components/player/useRetry';
 import {
     AppText,
@@ -391,6 +392,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
                     </AppText>
                 )}
             />
+            {/* A tempo that was pressed a moment ago went with the choice that is undone. */}
+            <UndoToast hidden={connectionLost} onUndo={cancel} />
         </ScreenContainer>
     );
 };

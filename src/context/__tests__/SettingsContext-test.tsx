@@ -16,7 +16,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 // Every setting, the single rest length from before the rest
 // pattern, and the timer from before Auto-skip without a rest.
-const STORED_KEYS = 11;
+const STORED_KEYS = 13;
 
 const setup = async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -188,6 +188,7 @@ describe('SettingsContext', () => {
             result.current.setTempoPattern([150, 110, 150]);
             result.current.setTimerMode('skip');
             result.current.setAfterRest('sameTrack');
+            result.current.setSoftTransitions(false);
         });
 
         expect(result.current.restPattern).toEqual([20000, 20000, 60000]);
@@ -199,6 +200,8 @@ describe('SettingsContext', () => {
         expect(await AsyncStorage.getItem('tempoPattern')).toBe('[150,110,150]');
         expect(await AsyncStorage.getItem('timerMode')).toBe('skip');
         expect(await AsyncStorage.getItem('afterRest')).toBe('sameTrack');
+        expect(result.current.softTransitions).toBe(false);
+        expect(await AsyncStorage.getItem('softTransitions')).toBe('false');
         // The key of the old numbers is left alone.
         expect(await AsyncStorage.getItem('autoSkipMode')).toBeNull();
     });

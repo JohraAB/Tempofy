@@ -6,6 +6,8 @@ import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
 import { PlayerState, TrackObject } from '../helpers/types';
 import { readQueued, rememberQueued } from '../helpers/queueMemory';
+import { giveSignal, prepareSignal } from '../helpers/signal';
+import { spotifyFader } from '../spotify/fader';
 import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
@@ -63,6 +65,10 @@ interface NowPlayingContextValue {
      * drops, so that what is on screen does not come and go with it.
      */
     spotifyState: PlayerState | undefined;
+    /** What the last Play, Shuffle or tap on a track replaced, for some seconds. */
+    replaced: EngineSnapshot['undo'];
+    /** Brings it back: the track where it was, its queue and its timer. */
+    undoPlay: () => void;
     /** How far the current track has come, in ms; null when that is not known. */
     getPosition: () => number | null;
     /** True during the rest, while playback is paused but about to go on by itself. */
@@ -70,6 +76,8 @@ interface NowPlayingContextValue {
     /** When the rest ends, and how long it is in all (ms); null outside a rest. */
     pauseEndsAt: number | null;
     pauseTotal: number | null;
+    /** The time of this part or rest was made shorter than what has passed: a few seconds are left. */
+    timeIsUp: boolean;
     /** When the countdown reaches zero, and what it started from (ms); null while it is not running. */
     countdownEndsAt: number | null;
     countdownTotal: number | null;
@@ -107,6 +115,8 @@ const defaultValue: NowPlayingContextValue = {
     selectTrack: noop,
     playShuffled: noop,
     playInOrder: noop,
+    replaced: null,
+    undoPlay: noop,
     chooseTempo: noop,
     applySettings: noop,
     setSelectedTempo: noop,
@@ -118,6 +128,7 @@ const defaultValue: NowPlayingContextValue = {
     isAutoPausing: false,
     pauseEndsAt: null,
     pauseTotal: null,
+    timeIsUp: false,
     countdownEndsAt: null,
     countdownTotal: null,
     countdownEndsWith: null,
@@ -149,14 +160,14 @@ export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, re
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions, signalMode,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
 
     const config = useMemo<EngineConfig>(() => ({
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
-    }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern]);
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
+    }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions]);
 
     // One engine for the life of the app, with its two display tickers.
     const [{ engine, taps, nextTaps, countdownTicker, restTicker }] = useState(() => {
@@ -164,6 +175,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             player: remote,
             clock: systemClock,
             config,
+            fader: spotifyFader,
             log: (message, detail) => console.log(message, detail),
             onQueued: rememberQueued,
         });
@@ -188,6 +200,11 @@ export const NowPlayingContextProvider = (props: Props) => {
     useEffect(() => {
         engine.configure(config);
     }, [engine, config]);
+
+    useEffect(() => {
+        engine.setSignal(() => { giveSignal(signalMode); });
+        prepareSignal(signalMode).catch(err => console.log('could not get the signal ready', err));
+    }, [engine, signalMode]);
 
     // The app may have been closed while Spotify had tracks of ours waiting.
     useEffect(() => {
@@ -293,15 +310,19 @@ export const NowPlayingContextProvider = (props: Props) => {
                 acted();
                 engine.playInOrder(source, tempo);
             },
+            undoPlay: () => {
+                acted();
+                engine.undo();
+            },
             chooseTempo: (tempo: number | null, source: TrackSource) => {
                 tempoChosen();
                 engine.chooseTempo(tempo, source);
             },
             applySettings: ({
-                introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+                introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
             }: EngineConfig, tempo: number | null, source: TrackSource) => {
                 tempoChosen();
-                engine.configure({ introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern }, { tempo, source });
+                engine.configure({ introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions }, { tempo, source });
             },
             setSelectedTempo: (tempo: number | null) => {
                 tempoChosen();
@@ -331,6 +352,8 @@ export const NowPlayingContextProvider = (props: Props) => {
         isAutoPausing: snapshot.phase === 'resting',
         pauseEndsAt: snapshot.rest?.endsAt ?? null,
         pauseTotal: snapshot.rest?.total ?? null,
+        replaced: snapshot.undo,
+        timeIsUp: snapshot.rest?.timeIsUp ?? snapshot.countdown.timeIsUp,
         countdownEndsAt: snapshot.countdown.endsAt,
         countdownTotal: snapshot.countdown.total,
         countdownEndsWith: snapshot.countdown.endsWith,
