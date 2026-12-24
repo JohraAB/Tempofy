@@ -131,7 +131,7 @@ describe('WelcomeScreen, signed out', () => {
 
 describe('WelcomeScreen, signed in', () => {
     it('leads to the playlists, and to supporting Tempofy', async () => {
-        jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+        jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
         await render(
             <Spotify isConnected user={{ display_name: 'Alex' }}><WelcomeScreen navigation={navigation} /></Spotify>,
         );

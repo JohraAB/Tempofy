@@ -1,11 +1,15 @@
-import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { systemClock } from '../engine/clock';
 import { DeadlineTicker } from '../engine/deadlineTicker';
 import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
+import { danceWindows } from '../helpers/dances';
 import { PlayerState, TrackObject } from '../helpers/types';
 import { readQueued, rememberQueued } from '../helpers/queueMemory';
+import { giveSignal, prepareSignal } from '../helpers/signal';
+import { spotifyFader } from '../spotify/fader';
+import { Settings } from '../helpers/settings';
 import { withSavedTempos } from '../helpers/tempo';
 import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
@@ -48,8 +52,15 @@ interface NowPlayingContextValue {
     playInOrder: (source: TrackSource, tempo: number | null) => void;
     /** A tempo was chosen on a playlist: its matching tracks become the queue. */
     chooseTempo: (tempo: number | null, source: TrackSource) => void;
+    /**
+     * Has the engine take settings now, and not after the next render. With a
+     * tempo chosen for a playlist, the queue is built from all of it together.
+     */
+    applySettings: (settings: Settings, chosen?: { tempo: number | null; source: TrackSource }) => void;
     /** Changes the one tempo from anywhere; the queue is rebuilt from the playlist it came from. */
     setSelectedTempo: (tempo: number | null) => void;
+    /** Stores a tempo pattern and has it apply at once, so that Next right after it goes by the new one. */
+    moveTempoPattern: (pattern: number[]) => void;
     /** The playlist the queue comes from and its matching tracks. */
     selection: EngineSnapshot['selection'];
     /** The track that was on when the tempo was last chosen. The new tempo is for the tracks after it. */
@@ -61,6 +72,10 @@ interface NowPlayingContextValue {
      * drops, so that what is on screen does not come and go with it.
      */
     spotifyState: PlayerState | undefined;
+    /** What the last Play, Shuffle or tap on a track replaced, for some seconds. */
+    replaced: EngineSnapshot['undo'];
+    /** Brings it back: the track where it was, its queue and its timer. */
+    undoPlay: () => void;
     /** How far the current track has come, in ms; null when that is not known. */
     getPosition: () => number | null;
     /** True during the rest, while playback is paused but about to go on by itself. */
@@ -68,6 +83,8 @@ interface NowPlayingContextValue {
     /** When the rest ends, and how long it is in all (ms); null outside a rest. */
     pauseEndsAt: number | null;
     pauseTotal: number | null;
+    /** The time of this part or rest was made shorter than what has passed: a few seconds are left. */
+    timeIsUp: boolean;
     /** When the countdown reaches zero, and what it started from (ms); null while it is not running. */
     countdownEndsAt: number | null;
     countdownTotal: number | null;
@@ -105,8 +122,12 @@ const defaultValue: NowPlayingContextValue = {
     selectTrack: noop,
     playShuffled: noop,
     playInOrder: noop,
+    replaced: null,
+    undoPlay: noop,
     chooseTempo: noop,
+    applySettings: noop,
     setSelectedTempo: noop,
+    moveTempoPattern: noop,
     selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], order: [], shuffled: false, revision: 0 },
     tempoChosenDuring: null,
     targetTrack: undefined,
@@ -115,6 +136,7 @@ const defaultValue: NowPlayingContextValue = {
     isAutoPausing: false,
     pauseEndsAt: null,
     pauseTotal: null,
+    timeIsUp: false,
     countdownEndsAt: null,
     countdownTotal: null,
     countdownEndsWith: null,
@@ -131,6 +153,21 @@ const defaultValue: NowPlayingContextValue = {
     retry: noop,
 };
 
+/** The settings as the engine takes them. To the engine a dance is one tempo with other limits. */
+const engineConfig = ({ tempoMode, dance, danceBars, danceHalfDouble, ...settings }: Omit<Settings, 'signalMode'>): EngineConfig => ({
+    introSkipTime: settings.introSkipTime,
+    outroSkipTime: settings.outroSkipTime,
+    autoSkipTime: settings.autoSkipTime,
+    timerMode: settings.timerMode,
+    afterRest: settings.afterRest,
+    restPattern: settings.restPattern,
+    bpmRange: settings.bpmRange,
+    tempoPattern: settings.tempoPattern,
+    softTransitions: settings.softTransitions,
+    tempoMode: tempoMode === 'dance' ? 'single' : tempoMode,
+    windows: tempoMode === 'dance' ? danceWindows({ dance, bars: danceBars, halfDouble: danceHalfDouble }) : null,
+});
+
 export const NowPlayingContext = createContext(defaultValue);
 
 interface TimeLeftValue {
@@ -146,14 +183,20 @@ export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, re
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions, signalMode,
+        dance, danceBars, danceHalfDouble,
+        setTempoPattern,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
 
-    const config = useMemo<EngineConfig>(() => ({
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
-    }), [introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern]);
+    const config = useMemo(() => engineConfig({
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
+        dance, danceBars, danceHalfDouble,
+    }), [
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
+        dance, danceBars, danceHalfDouble,
+    ]);
 
     // One engine for the life of the app, with its two display tickers.
     const [{ engine, taps, nextTaps, countdownTicker, restTicker }] = useState(() => {
@@ -161,6 +204,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             player: remote,
             clock: systemClock,
             config,
+            fader: spotifyFader,
             log: (message, detail) => console.log(message, detail),
             onQueued: rememberQueued,
         });
@@ -182,9 +226,16 @@ export const NowPlayingContextProvider = (props: Props) => {
     const timeLeft = useSyncExternalStore(countdownTicker.subscribe, countdownTicker.getSnapshot);
     const restTimeLeft = useSyncExternalStore(restTicker.subscribe, restTicker.getSnapshot);
 
+    const configRef = useRef(config);
     useEffect(() => {
+        configRef.current = config;
         engine.configure(config);
     }, [engine, config]);
+
+    useEffect(() => {
+        engine.setSignal(() => { giveSignal(signalMode); });
+        prepareSignal(signalMode).catch(err => console.log('could not get the signal ready', err));
+    }, [engine, signalMode]);
 
     // The app may have been closed while Spotify had tracks of ours waiting.
     useEffect(() => {
@@ -290,13 +341,25 @@ export const NowPlayingContextProvider = (props: Props) => {
                 acted();
                 engine.playInOrder(source, tempo);
             },
+            undoPlay: () => {
+                acted();
+                engine.undo();
+            },
             chooseTempo: (tempo: number | null, source: TrackSource) => {
                 tempoChosen();
                 engine.chooseTempo(tempo, source);
             },
+            applySettings: (settings: Settings, chosen?: { tempo: number | null; source: TrackSource }) => {
+                if (chosen) tempoChosen();
+                engine.configure(engineConfig(settings), chosen);
+            },
             setSelectedTempo: (tempo: number | null) => {
                 tempoChosen();
                 engine.setTempo(tempo);
+            },
+            moveTempoPattern: (pattern: number[]) => {
+                setTempoPattern(pattern);
+                engine.configure({ ...configRef.current, tempoPattern: pattern });
             },
             cancelAutoResume: () => {
                 acted();
@@ -310,7 +373,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             extendRest: (ms: number) => engine.extendRest(ms),
             retry: () => engine.retry(),
         };
-    }, [engine, taps, nextTaps]);
+    }, [engine, taps, nextTaps, setTempoPattern]);
 
     const value = useMemo<NowPlayingContextValue>(() => ({
         ...commands,
@@ -322,6 +385,8 @@ export const NowPlayingContextProvider = (props: Props) => {
         isAutoPausing: snapshot.phase === 'resting',
         pauseEndsAt: snapshot.rest?.endsAt ?? null,
         pauseTotal: snapshot.rest?.total ?? null,
+        replaced: snapshot.undo,
+        timeIsUp: snapshot.rest?.timeIsUp ?? snapshot.countdown.timeIsUp,
         countdownEndsAt: snapshot.countdown.endsAt,
         countdownTotal: snapshot.countdown.total,
         countdownEndsWith: snapshot.countdown.endsWith,

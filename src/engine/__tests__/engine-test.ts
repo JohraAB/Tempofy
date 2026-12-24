@@ -38,7 +38,7 @@ describe('starting a track', () => {
 
         expect(snapshot().phase).toBe('idle');
         expect(snapshot().currentTrack).toBeUndefined();
-        expect(snapshot().countdown).toEqual({ endsAt: null, remaining: null, total: null, endsWith: null });
+        expect(snapshot().countdown).toEqual({ endsAt: null, remaining: null, total: null, endsWith: null, timeIsUp: false });
         expect(snapshot().canSkipNext).toBe(false);
         expect(snapshot().canSkipPrevious).toBe(false);
     });
@@ -69,7 +69,7 @@ describe('starting a track', () => {
     it('starts the countdown at the full part and says what it ends with', async () => {
         const { snapshot } = await playing();
 
-        expect(snapshot().countdown).toEqual({ endsAt: Date.now() + 30000, remaining: null, total: 30000, endsWith: 'restThenNext' });
+        expect(snapshot().countdown).toEqual({ endsAt: Date.now() + 30000, remaining: null, total: 30000, endsWith: 'restThenNext', timeIsUp: false });
     });
 
     it('ends the countdown at the outro when the track is shorter than a part', async () => {
@@ -187,7 +187,7 @@ describe('skip mode: rest, then the next track', () => {
 
         await advance(30000);
         phases.push(snapshot().phase);
-        expect(snapshot().rest).toEqual({ endsAt: Date.now() + 5000, total: 5000, index: 0, then: 'nextTrack', startsTrack: true, trackAfter: b });
+        expect(snapshot().rest).toEqual({ endsAt: Date.now() + 5000, total: 5000, timeIsUp: false, index: 0, then: 'nextTrack', startsTrack: true, trackAfter: b });
         expect(snapshot().currentTrack).toBe(a);
         expect(snapshot().nextTrack).toBe(b);
 
@@ -1039,6 +1039,209 @@ describe("the report of the engine's own play", () => {
     });
 });
 
+describe('a new time for what is running', () => {
+    const part = (ctx: Awaited<ReturnType<typeof playing>>) => {
+        const { endsAt, remaining, total, timeIsUp } = ctx.snapshot().countdown;
+        return { left: endsAt === null ? remaining : endsAt - Date.now(), total, timeIsUp };
+    };
+    const rest = (ctx: Awaited<ReturnType<typeof playing>>) => {
+        const { endsAt = 0, total, timeIsUp } = ctx.snapshot().rest ?? {};
+        return { left: endsAt - Date.now(), total, timeIsUp };
+    };
+
+    it('counts from when the part began, both ways', async () => {
+        const ctx = await playing();
+        await ctx.advance(10000);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 45000 });
+        expect(part(ctx)).toEqual({ left: 35000, total: 45000, timeIsUp: false });
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 20000 });
+        expect(part(ctx)).toEqual({ left: 10000, total: 20000, timeIsUp: false });
+        await ctx.advance(9999);
+        expect(ctx.snapshot().phase).toBe('playing');
+        await ctx.advance(1);
+        expect(ctx.snapshot().phase).not.toBe('playing');
+    });
+
+    it('leaves five seconds when it has passed, and gives the time back when it is made longer again', async () => {
+        const ctx = await playing();
+        await ctx.advance(20000);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 15000 });
+        expect(part(ctx)).toEqual({ left: 5000, total: 25000, timeIsUp: true });
+        await ctx.advance(1000);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 40000 });
+        expect(part(ctx)).toEqual({ left: 19000, total: 40000, timeIsUp: false });
+    });
+
+    it('never goes past the outro of the track, and comes back from it', async () => {
+        const ctx = await playing();
+        await ctx.advance(10000);
+        ctx.report({ position: 10000 });
+        const untilOutro = (ctx.snapshot().currentTrack?.duration_ms ?? 0) - baseConfig.outroSkipTime - (ctx.engine.getPosition() ?? 0);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 300000 });
+        expect(part(ctx).left).toBe(untilOutro);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 295000 });
+        expect(part(ctx).left).toBe(untilOutro);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 30000 });
+        expect(part(ctx)).toEqual({ left: 20000, total: 30000, timeIsUp: false });
+    });
+
+    it('holds for a part that is paused', async () => {
+        const ctx = await playing();
+        await ctx.advance(10000);
+        ctx.engine.pause();
+        await ctx.flush();
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 60000 });
+        expect(ctx.snapshot().countdown).toMatchObject({ endsAt: null, remaining: 50000, total: 60000 });
+        await ctx.advance(3000);
+        ctx.engine.resume();
+        await ctx.flush();
+        expect(part(ctx)).toEqual({ left: 50000, total: 60000, timeIsUp: false });
+    });
+
+    it('is not lost when it comes while the music is being paused', async () => {
+        const ctx = await playing();
+        await ctx.advance(10000);
+        const release = ctx.player.hold('pause');
+        ctx.engine.pause();
+        await ctx.flush();
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 60000 });
+        release();
+        await ctx.flush();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'paused', countdown: { remaining: 50000, total: 60000 } });
+    });
+
+    it('makes the rest that is going on longer or shorter, without a word to Spotify', async () => {
+        const config = { restPattern: [20000] };
+        const ctx = await playing({ options: REST_FIRST, config });
+        await ctx.advance(30000);
+        await ctx.advance(8000);
+        const calls = [...ctx.player.calls];
+        ctx.engine.configure({ ...baseConfig, restPattern: [30000] });
+        await ctx.flush();
+        expect(rest(ctx)).toEqual({ left: 22000, total: 30000, timeIsUp: false });
+        ctx.engine.configure({ ...baseConfig, restPattern: [6000] });
+        await ctx.flush();
+        expect(rest(ctx)).toEqual({ left: 5000, total: 13000, timeIsUp: true });
+        expect(ctx.player.calls).toEqual(calls);
+        await ctx.advance(4999);
+        expect(ctx.snapshot().phase).toBe('resting');
+        await ctx.advance(1);
+        await ctx.settleCue();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: b });
+    });
+
+    it('keeps what was added to this rest', async () => {
+        const ctx = await playing({ options: REST_FIRST, config: { restPattern: [20000] } });
+        await ctx.advance(30000);
+        await ctx.advance(5000);
+        ctx.engine.extendRest(15000);
+        await ctx.flush();
+        ctx.engine.configure({ ...baseConfig, restPattern: [25000] });
+        await ctx.flush();
+        expect(rest(ctx)).toEqual({ left: 35000, total: 40000, timeIsUp: false });
+    });
+
+    it('leaves the rest alone when another rest of the pattern changes', async () => {
+        const ctx = await playing({ options: REST_FIRST, config: { restPattern: [20000, 40000] } });
+        await ctx.advance(30000);
+        await ctx.advance(5000);
+        ctx.engine.configure({ ...baseConfig, restPattern: [20000, 60000] });
+        await ctx.flush();
+        expect(rest(ctx)).toEqual({ left: 15000, total: 20000, timeIsUp: false });
+    });
+
+    it('leaves the rest alone when a rest is taken out of the pattern', async () => {
+        const ctx = await playing({ options: REST_FIRST, config: { restPattern: [20000, 40000] } });
+        await ctx.advance(30000);
+        await ctx.advance(5000);
+        ctx.engine.configure({ ...baseConfig, restPattern: [40000] });
+        await ctx.flush();
+        expect(rest(ctx)).toEqual({ left: 15000, total: 20000, timeIsUp: false });
+    });
+
+    it('never makes a rest shorter with a longer time, after time was added to one that was up', async () => {
+        const ctx = await playing({ options: REST_FIRST, config: { restPattern: [30000] } });
+        await ctx.advance(30000);
+        await ctx.advance(25000);
+        ctx.engine.configure({ ...baseConfig, restPattern: [10000] });
+        ctx.engine.extendRest(15000);
+        await ctx.flush();
+        expect(rest(ctx)).toEqual({ left: 20000, total: 45000, timeIsUp: false });
+        ctx.engine.configure({ ...baseConfig, restPattern: [15000] });
+        await ctx.flush();
+        expect(rest(ctx)).toEqual({ left: 25000, total: 50000, timeIsUp: false });
+    });
+
+    it('says that the time is up only when it is, and not with the timer off', async () => {
+        const ctx = await playing();
+        await ctx.advance(21000);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 25000 });
+        expect(part(ctx)).toEqual({ left: 5000, total: 26000, timeIsUp: false });
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 20000 });
+        expect(part(ctx).timeIsUp).toBe(true);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 20000, timerMode: 'off' });
+        expect(part(ctx).timeIsUp).toBe(false);
+    });
+
+    it('knows that a part began after the intro before Spotify has said so', async () => {
+        const short = { ...b, duration_ms: 90000 };
+        const ctx = setup({ config: { autoSkipTime: 60000 } });
+        ctx.engine.selectTrack(a, all, [short, c]);
+        await ctx.flush();
+        ctx.engine.next();
+        await ctx.settleCue();
+        await ctx.advance(1000);
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: { id: 'b' } });
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 80000 });
+        // 90 s, less 15 s of intro and 5 s of outro.
+        expect(part(ctx).total).toBe(70000);
+    });
+
+    it('stays at the end of the track when that is where the part ends already', async () => {
+        const ctx = await playing({ config: { autoSkipTime: 300000 } });
+        await ctx.advance(10000);
+        // Spotify's reports are never quite in step with the clock: the end does not move with them.
+        ctx.report({ position: 10400 });
+        const before = part(ctx);
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 310000 });
+        expect(part(ctx)).toEqual(before);
+    });
+
+    it('does not end a part while the music is being paused', async () => {
+        const ctx = await playing();
+        await ctx.advance(10000);
+        const release = ctx.player.hold('pause');
+        ctx.engine.pause();
+        await ctx.flush();
+        ctx.engine.configure({ ...baseConfig, autoSkipTime: 12000 });
+        await ctx.advance(6000);
+        release();
+        await ctx.flush();
+        expect(ctx.snapshot()).toMatchObject({ phase: 'paused', currentTrack: a });
+    });
+
+    it('turns the music up again when a part that was about to end is made longer', async () => {
+        const ctx = await playing({ leadMs: 1200 });
+        await ctx.advance(29000);
+        expect(ctx.player.calls).toContain('lower');
+        ctx.player.calls.length = 0;
+        ctx.engine.configure({ ...baseConfig, softTransitions: true, autoSkipTime: 45000 });
+        await ctx.flush();
+        expect(ctx.player.calls).toEqual(['raise']);
+        await ctx.advance(14900);
+        expect(ctx.player.calls).toEqual(['raise', 'lower']);
+    });
+
+    it('does nothing with the timer off, and a whole part follows when Auto-skip comes with a new time', async () => {
+        const ctx = await playing({ config: { timerMode: 'off' } });
+        await ctx.advance(10000);
+        ctx.engine.configure({ ...baseConfig, timerMode: 'off', autoSkipTime: 60000 });
+        expect(part(ctx)).toEqual({ left: 20000, total: 30000, timeIsUp: false });
+        ctx.engine.configure({ ...baseConfig, timerMode: 'skip', autoSkipTime: 45000 });
+        expect(part(ctx)).toEqual({ left: 45000, total: 45000, timeIsUp: false });
+    });
+});
+
 describe('making a rest longer', () => {
     it('adds to the rest that is going on, and then goes on as it would have', async () => {
         const { engine, advance, flush, player, settleCue, snapshot } = await playing({ options: REST_FIRST });
@@ -1050,7 +1253,7 @@ describe('making a rest longer', () => {
 
         expect(snapshot().phase).toBe('resting');
         expect(snapshot().rest).toEqual({
-            endsAt: Date.now() + 3000 + 15000, total: 20000, index: 0, then: 'nextTrack', startsTrack: true, trackAfter: b,
+            endsAt: Date.now() + 3000 + 15000, total: 20000, timeIsUp: false, index: 0, then: 'nextTrack', startsTrack: true, trackAfter: b,
         });
 
         await advance(17999);
@@ -2013,7 +2216,7 @@ describe('signing out', () => {
         await advance(600000);
 
         expect(player.calls).toEqual(['play a', 'queue b']);
-        expect(snapshot().countdown).toEqual({ endsAt: null, remaining: null, total: null, endsWith: null });
+        expect(snapshot().countdown).toEqual({ endsAt: null, remaining: null, total: null, endsWith: null, timeIsUp: false });
     });
 
     it('stops a cue halfway: nothing follows the call that was open', async () => {
@@ -2154,6 +2357,37 @@ describe('the queue follows the tempo filter from anywhere', () => {
 
         expect(snapshot().selection.listed).toEqual([]);
         expect(snapshot().queue).toEqual([slow2, mid, fast1, fast2]);
+    });
+
+    it('a new range leaves the queue of a dance alone', async () => {
+        const windows = [{ min: 150, max: 152 }];
+        const { engine, snapshot } = await started({ config: { windows } });
+        engine.setTempo(100);
+        const { queue, selection } = snapshot();
+        expect(queue).toEqual([fast1, fast2]);
+
+        engine.configure({ ...baseConfig, windows, bpmRange: 1 });
+
+        expect(snapshot().selection.revision).toBe(selection.revision);
+    });
+
+    it('settings that come with a tempo rebuild the queue once, from both', async () => {
+        const other = sourceOf([track('x', 150), track('y', 158)], 'playlist-2');
+        const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', tempoPattern: [150, 100] } });
+
+        engine.configure({ ...baseConfig, tempoMode: 'single', bpmRange: 1 }, { tempo: 150, source: other });
+
+        expect(snapshot().selection).toMatchObject({ sourceId: 'playlist-2', tempo: 150, listed: [other.tracks[0]] });
+        expect(snapshot().queue[0]).toBe(other.tracks[0]);
+    });
+
+    it('settings that come with a tempo no track has leave the queue as it was, not half changed', async () => {
+        const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', tempoPattern: [150, 100] } });
+        const before = snapshot().queue;
+
+        engine.configure({ ...baseConfig, tempoMode: 'single' }, { tempo: 300, source: playlist });
+
+        expect(snapshot().queue).toEqual(before);
     });
 
     it('choosing a tempo on a playlist makes that playlist the source', async () => {

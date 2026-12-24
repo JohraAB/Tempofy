@@ -28,6 +28,8 @@ export interface SpotifyOptions {
     reportDelay?: number;
     /** Spotify goes on to the next track this long before the end. */
     crossfade?: number;
+    /** Every call without a connection waits for it, for this long at most. Otherwise asking for the state and queueing fail at once. */
+    waits?: number;
 }
 
 /** Everything that is waiting for a promise gets its turn. */
@@ -59,9 +61,11 @@ export class PlayingSpotify {
     private isLocked = false;
     private isConnected = true;
     private lastReport = 0;
+    private waiting: (() => void)[] = [];
+    private isAsleep = false;
 
     constructor(options: SpotifyOptions = {}) {
-        this.options = { seed: 1, reportDelay: 150, crossfade: 0, ...options };
+        this.options = { seed: 1, reportDelay: 150, crossfade: 0, waits: 0, ...options };
         this.random = numbers(this.options.seed);
     }
 
@@ -100,6 +104,11 @@ export class PlayingSpotify {
         this.moveTo(this.queued.shift() ?? this.uri, 0, false);
     }
 
+    /** Something else is chosen in the Spotify app. */
+    playElsewhere(uri: string): void {
+        this.moveTo(uri, 0, false);
+    }
+
     /** Pause and play on a headset or the lock screen. */
     toggle(): void {
         this.moveTo(this.uri, this.at(), !this.isPaused);
@@ -124,23 +133,39 @@ export class PlayingSpotify {
     }
 
     /** The phone is locked: ours runs for a few seconds more, and then stands still. */
-    async lock(engine: PlaybackEngine, ms: number): Promise<void> {
+    async lock(engine: PlaybackEngine, ms: number, runsOn = 5000): Promise<void> {
         engine.leave();
-        await this.run(5000);
+        await this.run(runsOn);
         this.isLocked = true;
         this.isConnected = false;
         await this.run(ms);
     }
 
     /** The app is opened again. The connection comes back a little later: until then no call gets through. */
-    async unlock(engine: PlaybackEngine, connectedAfter = 500): Promise<void> {
+    async unlock(engine: PlaybackEngine, connectedAfter = 500, timersFirst = 0): Promise<void> {
         this.isLocked = false;
+        this.connect(connectedAfter);
+        if (timersFirst > 0) {
+            // As on iOS: the timers wake up before the app is told that it is on the screen.
+            await this.run(timersFirst);
+        }
         engine.sync();
-        this.after(connectedAfter, () => {
+        await this.run(Math.max(0, connectedAfter - timersFirst) + 1000);
+    }
+
+    /** As `unlock`, but the system has put Spotify to sleep: only a call that wakes it brings the connection back. */
+    unlockAsleep(engine: PlaybackEngine): void {
+        this.isLocked = false;
+        this.isAsleep = true;
+        engine.sync();
+    }
+
+    private connect(ms: number): void {
+        this.after(ms, () => {
             this.isConnected = true;
+            this.waiting.splice(0).forEach(goOn => goOn());
             this.report();
         }, false);
-        await this.run(connectedAfter + 1000);
     }
 
     /** The app is closed: whatever of ours was going on is gone. */
@@ -192,7 +217,13 @@ export class PlayingSpotify {
 
     private note(): void {
         if (!this.isPaused && this.at() > this.position) {
-            this.heard.push({ id: this.on, from: this.position / 1000, to: this.at() / 1000 });
+            const last = this.heard[this.heard.length - 1];
+            const [from, to] = [this.position / 1000, this.at() / 1000];
+            if (last?.id === this.on && last.to === from) {
+                last.to = to;
+            } else {
+                this.heard.push({ id: this.on, from, to });
+            }
         }
         this.position = this.at();
         this.since = this.now;
@@ -234,8 +265,22 @@ export class PlayingSpotify {
     }
 
     private call<T>(name: string, effect: () => T): Promise<T> {
-        this.calls.push(name);
         const [kind] = name.split(' ');
+        // Asking and queueing do not wake Spotify. The other calls do, and wait for it.
+        if (this.isAsleep && kind !== 'state' && kind !== 'queue' && kind !== 'pause') {
+            this.isAsleep = false;
+            this.connect(1500);
+        }
+        const isRefused = !this.options.waits && (kind === 'state' || kind === 'queue');
+        if (!this.isConnected && !isRefused) {
+            return new Promise<void>((resolve, reject) => {
+                this.waiting.push(resolve);
+                if (this.options.waits) {
+                    this.after(this.options.waits, () => reject(new Error('Not connected')), true);
+                }
+            }).then(() => this.call(name, effect));
+        }
+        this.calls.push(name);
         if (!this.isConnected) {
             return kind === 'state' ? Promise.resolve(undefined as T) : Promise.reject(new Error('Not connected'));
         }
