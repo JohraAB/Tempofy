@@ -1,0 +1,18 @@
+{
+  "iphone": {
+    "tempo": ["Play songs by tempo", "Choose a BPM. Only songs at that tempo play."],
+    "timer": ["Play 60 s, rest 20 s", "Then the next song starts by itself."],
+    "rest": ["Time to talk in every rest", "The music fades out, then the next song fades in."],
+    "pattern": ["Go from slow to fast", "One song at each tempo, then it starts over."],
+    "dances": ["The right tempo for each dance", "Waltz, cha-cha or jive, in bars a minute."],
+    "setups": ["Save a setup for each class", "Tap it to get the tempo and timer back."],
+    "playlists": ["Use your own playlists", "You need Spotify Premium."]
+  },
+  "ipad": {
+    "teacher": ["Read it from across the room", "Songs play by tempo, with timed rests."],
+    "rest": ["Blue means rest", "See how long is left, and the tempo that comes next."],
+    "soon": ["The last 5 seconds count down", "You see every change coming."],
+    "tempo": ["Play songs by tempo", "Choose a BPM. Only songs at that tempo play."],
+    "setups": ["Save a setup for each class", "Tap it to get the tempo and timer back."]
+  }
+}
