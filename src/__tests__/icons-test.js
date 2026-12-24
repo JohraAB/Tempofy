@@ -1,4 +1,4 @@
-/* global describe, expect, it */
+/* global __dirname, describe, expect, it */
 import fs from 'fs';
 import path from 'path';
 import { PNG } from 'pngjs';
