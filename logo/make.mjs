@@ -95,7 +95,7 @@ const write = async (path, svg, size, flat) => {
 
 const icon = square({ ground: GROUND, side: 0.78 });
 const jobs = [
-    // iOS: light, dark (the system draws the background) and tinted. icon.png is also the icon of the watch app.
+    // iOS: light, dark (the system draws the background) and tinted.
     write(join(assets, 'icon.png'), icon, 1024, true),
     write(join(assets, 'icon-dark.png'), square({ side: 0.78 }), 1024),
     write(join(assets, 'icon-tinted.png'), square({ colors: TINTED, ground: '#000000', side: 0.78 }), 1024, true),
