@@ -349,6 +349,8 @@ interface Countdown {
     total: number | null;
     /** The countdown ends at the track's outro, not after a full part. */
     capped: boolean;
+    /** Where in the track the part began. */
+    from?: number;
     timeIsUp?: boolean;
 }
 
@@ -364,6 +366,8 @@ interface Rest {
     index: number;
     /** How much longer this one rest was made than the pattern says. */
     extra: number;
+    /** How much of it is only there because a shorter time had passed already. */
+    grace?: number;
     timeIsUp?: boolean;
     then: 'nextTrack' | 'resume';
     /** The next track is already cued and waits, paused, for the rest to end. */
@@ -601,7 +605,7 @@ export class PlaybackEngine {
      * the new time does not end under the finger, but a few seconds later.
      */
     private partTimeChanged(): void {
-        const { endsAt, remaining, total, capped } = this.countdown;
+        const { endsAt, remaining, total, capped, from = 0 } = this.countdown;
         const left = endsAt !== null ? endsAt - this.clock.now() : remaining;
         if ((this.phase !== 'playing' && this.phase !== 'paused') || !this.current || left === null || left <= 0 || total === null) {
             return;
@@ -612,7 +616,9 @@ export class PlaybackEngine {
             // The track has no more to give.
             return;
         }
-        const untilOutro = this.currentDuration() - this.outro() - this.estimatePosition();
+        // Just after the start Spotify has not said yet that it is past the intro.
+        const position = Math.max(this.estimatePosition(), from + played);
+        const untilOutro = this.currentDuration() - this.outro() - position;
         const least = Math.min(TIME_IS_UP_MS, Math.max(untilOutro, left));
         const next = Math.max(Math.min(wanted, untilOutro), least);
         this.countdown = {
@@ -620,7 +626,8 @@ export class PlaybackEngine {
             remaining: endsAt !== null ? null : next,
             total: played + next,
             capped: untilOutro <= next,
-            timeIsUp: wanted < TIME_IS_UP_MS && next === TIME_IS_UP_MS,
+            from,
+            timeIsUp: wanted <= 0 && next === TIME_IS_UP_MS,
         };
         this.publish();
         if (!this.deaf) {
@@ -631,8 +638,11 @@ export class PlaybackEngine {
     /** The same for the rest that is going on. What it was made longer by with extendRest stays. */
     private restTimeChanged(previous: readonly number[]): void {
         const { rest } = this;
-        const length = restLengths(this.config.restPattern)[rest?.index ?? 0];
-        if (this.phase !== 'resting' || !rest || length === undefined || length === restLengths(previous)[rest.index]) {
+        const before = restLengths(previous);
+        const lengths = restLengths(this.config.restPattern);
+        const length = lengths[rest?.index ?? 0];
+        // With a rest more or less in the pattern, the same place is not the same rest.
+        if (this.phase !== 'resting' || !rest || lengths.length !== before.length || length === before[rest.index]) {
             return;
         }
         const left = rest.endsAt - this.clock.now();
@@ -642,7 +652,7 @@ export class PlaybackEngine {
         const rested = rest.total - left;
         const wanted = length + rest.extra - rested;
         const next = Math.min(Math.max(wanted, TIME_IS_UP_MS), REST_PATTERN_LIMITS.maxLength);
-        this.rest = { ...rest, endsAt: this.clock.now() + next, total: rested + next, timeIsUp: wanted < TIME_IS_UP_MS };
+        this.rest = { ...rest, endsAt: this.clock.now() + next, total: rested + next, grace: Math.max(0, next - wanted), timeIsUp: wanted <= 0 };
         this.publish();
         if (this.deaf) {
             // The command that is under way waits for the new end by itself.
@@ -1102,7 +1112,9 @@ export class PlaybackEngine {
         // count; the command that follows only waits for it.
         const endsAt = Math.min(running.endsAt + ms, this.clock.now() + REST_PATTERN_LIMITS.maxLength);
         const more = Math.max(0, endsAt - running.endsAt);
-        this.rest = { ...running, endsAt, total: running.total + more, extra: running.extra + more, timeIsUp: false };
+        // What a time that was up already gave it counts too, once it is made longer from there.
+        const extra = running.extra + (running.grace ?? 0) + more;
+        this.rest = { ...running, endsAt, total: running.total + more, extra, grace: 0, timeIsUp: false };
         this.publish();
         this.run(async (flow) => {
             if (this.phase !== 'resting' || !this.rest) {
@@ -2690,8 +2702,8 @@ export class PlaybackEngine {
             }
         }
         this.countdown = running
-            ? { endsAt: this.clock.now() + total, remaining: null, total, capped }
-            : { endsAt: null, remaining: total, total, capped };
+            ? { endsAt: this.clock.now() + total, remaining: null, total, capped, from: positionMs }
+            : { endsAt: null, remaining: total, total, capped, from: positionMs };
     }
 
     /** Sets the countdown for the current track, from its intro. */
@@ -2703,8 +2715,8 @@ export class PlaybackEngine {
         const least = Math.min(SHORTEST_PART_MS, this.config.autoSkipTime);
         if (this.countdown.capped && (this.countdown.total ?? 0) < least) {
             this.countdown = running
-                ? { endsAt: this.clock.now() + least, remaining: null, total: least, capped: true }
-                : { endsAt: null, remaining: least, total: least, capped: true };
+                ? { endsAt: this.clock.now() + least, remaining: null, total: least, capped: true, from: this.intro() }
+                : { endsAt: null, remaining: least, total: least, capped: true, from: this.intro() };
         }
     }
 
@@ -2929,7 +2941,7 @@ export class PlaybackEngine {
                 remaining: this.countdown.remaining,
                 total: this.countdown.total,
                 endsWith: this.countdownEnd(),
-                timeIsUp: this.countdown.timeIsUp ?? false,
+                timeIsUp: config.timerMode !== 'off' && (this.countdown.timeIsUp ?? false),
             },
             rest: this.rest ? {
                 endsAt: this.rest.endsAt,
