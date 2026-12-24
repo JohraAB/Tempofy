@@ -70,6 +70,9 @@ export const useTempoStepper = ({ tempo, fallback, min, max, onChoose }: TempoSt
         if (from === null) return false;
         const next = Math.min(max, Math.max(min, from + delta));
         if (delta > 0 ? next <= from : next >= from) return false;
+        // Pressed somewhere else a moment ago: taken first, so that it does not
+        // come after this one.
+        if (takeWaiting !== flush) takeWaiting?.();
         preview(next);
         timerRef.current = setTimeout(() => choose(next), TEMPO_SETTLE_MS);
         takeWaiting = flush;

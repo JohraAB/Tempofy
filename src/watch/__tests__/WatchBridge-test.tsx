@@ -194,3 +194,11 @@ it('answers what it does not know', async () => {
     expect(answer).toBe('unknown');
     expect(link.isWatchLinkAvailable).toBe(true);
 });
+
+it('offers no tempo while a dance is played: the dance decides what comes', async () => {
+    const view = await start({ settings: { tempoMode: 'dance', dance: 'waltz', danceBars: 28 } });
+    expect(shown().tempo).toBeNull();
+    expect(await press('tempo', { bpm: 128 })).not.toBe('done');
+    await view.setSetting('tempoMode', 'single');
+    expect(shown().tempo).not.toBeNull();
+});

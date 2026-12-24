@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { NowPlayingContext } from '../context/NowPlayingContext';
@@ -47,21 +47,13 @@ export interface TimerControlsProps {
 /** The timer: off, on to the next track, or a rest first; how long each part is, and what a rest leads to. */
 export const TimerControls = ({ onEditRests, nextRest, children }: TimerControlsProps) => {
     const { timerMode, setTimerMode, afterRest, setAfterRest, autoSkipTime, setAutoSkipTime, restPattern, setRestPattern } = useContext(SettingsContext);
-    const { phase, countdownTotal, isAutoPausing } = useContext(NowPlayingContext);
+    const { timeIsUp } = useContext(NowPlayingContext);
     const single = restPattern.length === 1;
 
-    // The part or the rest that is running keeps the time it started with.
-    const running = isAutoPausing || ((phase === 'playing' || phase === 'paused') && countdownTotal !== null);
-    const [changed, setChanged] = useState<{ resting: boolean } | null>(null);
-    if (changed && (!running || changed.resting !== isAutoPausing)) {
-        setChanged(null);
-    }
+    // A shorter time that has passed already: the change does not come under the finger.
     // Beside the heading, so that the button under the finger does not move.
-    const note = changed ? 'From the next round' : '';
+    const note = timeIsUp ? 'Time is up. 5 s more' : '';
     useAnnouncement(note);
-    const fromNextRound = () => {
-        if (running) setChanged({ resting: isAutoPausing });
-    };
 
     return (
         <View>
@@ -75,8 +67,6 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
                 value={timerMode}
                 onChange={(mode) => {
                     setTimerMode(mode);
-                    // This rest ends as it began. A part ends the new way.
-                    if (isAutoPausing) fromNextRound();
                     logEvent(getAnalytics(), 'toggle_auto_skip_mode');
                 }}
                 onCard
@@ -104,7 +94,6 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
                         unit="seconds"
                         onChange={(value) => {
                             setAutoSkipTime(value * 1000);
-                            fromNextRound();
                             logEvent(getAnalytics(), 'toggle_auto_skip_time');
                         }}
                         style={styles.row}
@@ -133,11 +122,7 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
                                     format={seconds}
                                     unit="seconds"
                                     valueColor="info"
-                                    onChange={(value) => {
-                                        setRestPattern([value * 1000]);
-                                        // During a part this is for the rest that is coming: no surprise.
-                                        if (isAutoPausing) fromNextRound();
-                                    }}
+                                    onChange={value => setRestPattern([value * 1000])}
                                     style={styles.row}
                                 />
                             ) : (
@@ -175,7 +160,6 @@ export const TimerControls = ({ onEditRests, nextRest, children }: TimerControls
                                     value={afterRest}
                                     onChange={(value) => {
                                         setAfterRest(value);
-                                        if (isAutoPausing) fromNextRound();
                                         logEvent(getAnalytics(), 'toggle_after_rest');
                                     }}
                                     onCard
