@@ -121,7 +121,7 @@ const TempoButton = ({ layout, icon, label, step, disabled }: TempoButtonProps) 
 
 const styles = StyleSheet.create({
     box: { alignItems: 'center', backgroundColor: colors.raised, borderRadius: 24, flexDirection: 'row', flexShrink: 0, justifyContent: 'center', overflow: 'hidden' },
-    words: { alignItems: 'center', paddingHorizontal: 4 },
+    words: { alignItems: 'center', paddingHorizontal: 10 },
     caption: { fontFamily: fonts.body },
     value: { fontFamily: fonts.headingBold },
     step: { alignItems: 'center', backgroundColor: colors.border, borderRadius: 24, justifyContent: 'center' },
