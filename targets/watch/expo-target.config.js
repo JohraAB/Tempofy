@@ -1,4 +1,4 @@
-/** The Tempofy app on Apple Watch. See README.md in this folder. */
+/** The Tempofy app on Apple Watch. See src/watch/README.md, and keep notes out of this folder: they end up in the app. */
 /** @type {import('@bacons/apple-targets/app.plugin').ConfigFunction} */
 module.exports = config => ({
     type: 'watch',
