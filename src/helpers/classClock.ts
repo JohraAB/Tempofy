@@ -10,6 +10,9 @@ export const CLASS_BREAK_MS = 20 * 60 * 1000;
 /** How often it is noted that the music is still on. */
 const NOTE_MS = 60 * 1000;
 
+/** When the app has slept, it takes this long before it is sure whether the music is still on. */
+const SETTLE_MS = 10 * 1000;
+
 const STORAGE_KEY = '@tempofy:class';
 
 interface ClassTimes {
@@ -69,6 +72,10 @@ export const createClassClock = () => {
             const now = Date.now();
             set({ startedAt: times && !isOver(times) ? times.startedAt : now, lastMusicAt: now });
         },
+        /** It never stopped, however long ago that was last noted: the app may have slept meanwhile. */
+        stillOn: () => {
+            if (times) set({ ...times, lastMusicAt: Date.now() });
+        },
         /** The music has stopped: just now, unless the app slept and only finds out today. */
         musicOff: () => {
             if (times && !isOver(times)) set({ ...times, lastMusicAt: Date.now() });
@@ -87,9 +94,18 @@ export const useClassClock = (musicOn: boolean) => {
     useEffect(() => {
         if (!musicOn) return;
         classClock.musicOn();
-        const timer = setInterval(classClock.musicOn, NOTE_MS);
+        let settling: ReturnType<typeof setTimeout> | undefined;
+        const timer = setInterval(() => {
+            clearTimeout(settling);
+            const asked = Date.now();
+            settling = setTimeout(() => {
+                // Far too late: it slept just now, and is not sure yet. The next one is.
+                if (Date.now() - asked < 2 * SETTLE_MS) classClock.stillOn();
+            }, SETTLE_MS);
+        }, NOTE_MS);
         return () => {
             clearInterval(timer);
+            clearTimeout(settling);
             classClock.musicOff();
         };
     }, [musicOn]);

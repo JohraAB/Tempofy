@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { CLASS_BREAK_MS, createClassClock } from '../classClock';
+import { act, renderHook } from '@testing-library/react-native';
+import { CLASS_BREAK_MS, createClassClock, useClassClock, useClassStart } from '../classClock';
 import { formatClassTime, formatTimeOfDay } from '../useTeacherTime';
 
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
@@ -47,6 +48,35 @@ describe('how long the class has gone on', () => {
         expect(clock.getStartedAt()).toBeNull();
         await clock.musicOn();
         expect(clock.getStartedAt()).toBe(START + CLASS_BREAK_MS + 1);
+    });
+
+    it('goes on when the music did, while the app slept for longer than a break', async () => {
+        const clock = createClassClock();
+        await clock.musicOn();
+        jest.setSystemTime(START + 2 * CLASS_BREAK_MS);
+        clock.stillOn();
+        expect(clock.getStartedAt()).toBe(START);
+    });
+
+    it('does not start a class when the app wakes up to music that has stopped', async () => {
+        const { result, rerender } = await renderHook(({ on }: { on: boolean }) => {
+            useClassClock(on);
+            return useClassStart();
+        }, { initialProps: { on: true } });
+        await act(async () => { await jest.advanceTimersByTimeAsync(10 * MINUTE); });
+        expect(result.current).toBe(START);
+
+        // The next day: the timer is first, and then it is known that the music is off.
+        jest.setSystemTime(START + 15 * 60 * MINUTE);
+        await act(async () => { await jest.advanceTimersByTimeAsync(MINUTE); });
+        await rerender({ on: false });
+        await act(async () => { await jest.advanceTimersByTimeAsync(5 * MINUTE); });
+        expect(result.current).toBeNull();
+
+        const next = Date.now();
+        await rerender({ on: true });
+        await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+        expect(result.current).toBe(next);
     });
 
     it('goes on after the app was closed', async () => {

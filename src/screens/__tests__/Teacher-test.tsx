@@ -221,6 +221,22 @@ describe('the teacher view', () => {
         expect(screen.getByText('Track b')).toBeTruthy();
     });
 
+    it('shows no time that is not true after Spotify stopped while the app slept', async () => {
+        const { player, advance } = await teacher();
+        await play();
+        await advance(10000);
+        player.state.isPaused = true;
+        jest.setSystemTime(Date.now() + 10 * 60000);
+        await advance(60000);
+        expect(now.phase).toBe('paused');
+        says('Paused');
+        expect(within(panel()).queryByText(/\d:\d\d|then/)).toBeNull();
+        await press('Play');
+        await advance(1000);
+        says('Playing');
+        says('then 20 s rest');
+    });
+
     it('drops a press on Next that lands on "+15 s", and the other way round', async () => {
         const { advance, settle } = await teacher();
         await play();

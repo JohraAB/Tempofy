@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import { NowPlayingContext, TimeLeftContext } from '../../context/NowPlayingContext';
+import { SettingsContext } from '../../context/SettingsContext';
 import { TempoContext } from '../../context/TempoContext';
 import { formatClock, formatSeconds } from '../../helpers/format';
 import { tempoOf } from '../../helpers/tempo';
@@ -46,6 +47,7 @@ export const useTeacherState = ({ status, duration, track }: NowPlayingView): Te
     const {
         countdownEndsWith, countdownTotal, pauseTotal, restPattern, restStartsTrack, nextTrack, trackAfterRest,
     } = useContext(NowPlayingContext);
+    const { timerMode } = useContext(SettingsContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { allTempos } = useContext(TempoContext);
     const position = usePosition();
@@ -83,11 +85,13 @@ export const useTeacherState = ({ status, duration, track }: NowPlayingView): Te
     const starting = status === 'starting';
     // Nothing counts down while a track starts: a time would flash by before every rest.
     // The position is rounded up to a whole second, as the timers are.
-    const left = starting ? null : timed ? timeLeft : known ? Math.ceil(Math.max(0, duration - position) / 1000) * 1000 : null;
+    // Stopped for so long that its part is over: Play starts another one, and not the rest of the track.
+    const spent = status === 'paused' && !timed && track !== undefined && timerMode !== 'off';
+    const left = starting || spent ? null : timed ? timeLeft : known ? Math.ceil(Math.max(0, duration - position) / 1000) * 1000 : null;
     const total = timed ? countdownTotal ?? 0 : duration ?? 0;
     const toRest = timed && countdownEndsWith !== 'nextTrack';
     // A track that Spotify plays by itself is followed by what Spotify chooses.
-    const follows = timed || (track !== undefined && nextTrack !== undefined);
+    const follows = !spent && (timed || (track !== undefined && nextTrack !== undefined));
 
     const soon = status === 'playing' && follows && left !== null && isSoon(left, total);
     const rest = formatSeconds(restPattern.nextLength);
@@ -105,7 +109,7 @@ export const useTeacherState = ({ status, duration, track }: NowPlayingView): Te
         then: soon ? (toRest ? `${rest} rest` : tempoAhead(nextTrack)) : starting ? '' : then,
         soon,
         fill: soon ? 'text' : null,
-        trackProgress: timed || starting ? null : known ? Math.min(1, position / duration) : 0,
+        trackProgress: timed || starting || spent ? null : known ? Math.min(1, position / duration) : 0,
     };
 };
 

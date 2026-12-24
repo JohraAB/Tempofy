@@ -12,5 +12,7 @@ export const useWindowControls = (): number => {
     const { width, height } = useWindowDimensions();
     if (Platform.OS !== 'ios' || !Platform.isPad) return 0;
     const screen = Dimensions.get('screen');
-    return width < screen.width || height < screen.height ? CONTROLS_WIDTH : 0;
+    // Not width with width: when it turns, one can be known before the other.
+    const fills = Math.min(width, height) >= Math.min(screen.width, screen.height) && Math.max(width, height) >= Math.max(screen.width, screen.height);
+    return fills ? 0 : CONTROLS_WIDTH;
 };
