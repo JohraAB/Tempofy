@@ -8,10 +8,12 @@ import { SettingsContext } from '../../context/SettingsContext';
 import { AppContext } from '../../context/SpotifyContext';
 import { TempoContext } from '../../context/TempoContext';
 import { TEMPO_PATTERN_LIMITS } from '../../engine/patterns';
+import { barsOf } from '../../helpers/dances';
 import { patternRoom } from '../../helpers/remote';
 import { useRemoteKeys } from '../../helpers/remoteKeys';
 import { middleTempo, tempoLimits, tempoOf } from '../../helpers/tempo';
-import { filterByTempo } from '../../helpers/trackSelection';
+import { filterByTempo, filterByWindows } from '../../helpers/trackSelection';
+import { useDanceTempo } from '../../helpers/useDanceTempo';
 import { useTempoStepper } from '../../helpers/useTempoStepper';
 import { useCurrentRoute } from '../../navigation';
 import { useNowPlayingView } from '../player/useNowPlayingView';
@@ -28,7 +30,7 @@ type Shown = { faster: boolean; atLimit: boolean };
 /**
  * Listens to the remote control, over every screen. Faster and slower are the
  * plus and minus of the player, for the playlist that plays. With a tempo
- * pattern they move all its tempos together.
+ * pattern they move all its tempos together, and with a dance its bars a minute.
  */
 export const RemoteControl = () => {
     const { step: size, buttons } = useContext(RemoteContext);
@@ -62,13 +64,15 @@ export const RemoteControl = () => {
         max: slowest + room.up,
         onChoose: to => moveTempoPattern(moved(to)),
     });
-    const stepper = pattern ? all : one;
+    // A dance goes by bars a minute, one for each press as on the screen: a tempo in BPM is not what plays then.
+    const { stepper: bars, choice, windows } = useDanceTempo();
+    const stepper = pattern ? all : windows ? bars : one;
     // The editor stores its own copy when it is left, over anything done here.
     const route = useCurrentRoute();
     const editing = pattern && route === 'TempoPattern';
 
     const change = (faster: boolean): boolean => {
-        const by = pattern ? Math.max(size, TEMPO_PATTERN_LIMITS.editorStep) : size;
+        const by = pattern ? Math.max(size, TEMPO_PATTERN_LIMITS.editorStep) : windows ? 1 : size;
         const took = !editing && hasSource && stepper.at !== null && stepper.step(faster ? by : -by);
         setShown({ faster, atLimit: !took });
         if (took) logEvent(getAnalytics(), 'remote_tempo');
@@ -162,12 +166,16 @@ export const RemoteControl = () => {
         }
         const tempos = pattern ? moved(at) : [at];
         // Said when the presses have stopped: on the way there it would only flicker.
-        const none = !stepper.pending && tempos.every(each => filterByTempo(selection.tracks, each, bpmRange).length === 0);
-        const range = pattern ? undefined : `to ${at + bpmRange} BPM`;
+        const none = !stepper.pending && (windows && !pattern
+            ? filterByWindows(selection.tracks, windows).length === 0
+            : tempos.every(each => filterByTempo(selection.tracks, each, bpmRange).length === 0));
+        const range = pattern ? undefined : windows ? `to ${barsOf({ ...choice, bars: at })[1]} bars` : `to ${at + bpmRange} BPM`;
         if (none) {
             return <TempoAnnouncement icon="alert-outline" headline="No tracks" tempos={tempos} unit={range} when="The tracks from before play on" warning onDismiss={close} />;
         }
         const { faster, atLimit } = shown;
+        // A dance can go past the tracks there are, but not past this.
+        const noFurther = windows && !pattern ? (faster ? 'No faster than this' : 'No slower than this') : (faster ? 'No faster tracks' : 'No slower tracks');
         // The track that waits for the rest to end keeps its place.
         const waiting = view.status === 'resting' && restStartsTrack;
         const from = view.uri === null ? 'When the music starts' : waiting ? 'After the next track' : 'From the next track';
@@ -178,7 +186,7 @@ export const RemoteControl = () => {
         return (
             <TempoAnnouncement
                 icon={atLimit ? (faster ? 'arrow-collapse-up' : 'arrow-collapse-down') : (faster ? 'arrow-up' : 'arrow-down')}
-                headline={atLimit ? (faster ? 'No faster tracks' : 'No slower tracks') : (faster ? 'Faster' : 'Slower')}
+                headline={atLimit ? noFurther : (faster ? 'Faster' : 'Slower')}
                 tempos={tempos}
                 unit={range}
                 when={from}
