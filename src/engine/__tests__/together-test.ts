@@ -3,13 +3,13 @@ import { baseConfig, sourceOf, track } from '../testing/harness';
 import { PlayingSpotify, numbers } from '../testing/spotify';
 
 // Features that were made apart, together: a phone that was locked, soft
-// transitions and Undo.
+// transitions, new times, Undo and the signal.
 
 const MINUTE = 60000;
 const many = Array.from({ length: 30 }, (_, index) => track(`t${index}`, 100 + index * 2));
 
 const recorded = (spotify: PlayingSpotify, config: Partial<EngineConfig>) => {
-    const log = { fades: [] as number[], isDown: false };
+    const log = { fades: [] as number[], signals: [] as number[], isDown: false };
     const engine = spotify.engine(many, { softTransitions: true, ...config }, {
         fader: {
             leadMs: 1000,
@@ -17,6 +17,7 @@ const recorded = (spotify: PlayingSpotify, config: Partial<EngineConfig>) => {
             raise: () => { log.isDown = false; },
         },
     });
+    engine.setSignal(() => log.signals.push(spotify.now));
     return { engine, log };
 };
 
@@ -57,9 +58,27 @@ describe('back from a locked phone, before Spotify has said what is on', () => {
         expect(spotify).toMatchObject({ on: 't3', paused: false });
         expect(Math.abs(spotify.at() - at)).toBeLessThan(6000);
     });
+
+    it.each([500, 3000, 7000])('a timer with a new play time gives no fade and no signal until the part of the track that is on ends (after %s ms)', async (connectedAfter) => {
+        const { spotify, engine, log, open } = await unlocked(connectedAfter);
+        engine.configure({ ...baseConfig, softTransitions: true, timerMode: 'off', autoSkipTime: 20000 });
+        engine.configure({ ...baseConfig, softTransitions: true, timerMode: 'rest', autoSkipTime: 20000 });
+        engine.configure({ ...baseConfig, softTransitions: true, timerMode: 'rest', autoSkipTime: 15000 });
+        await open;
+        const known = spotify.now;
+        await spotify.run(5000);
+        expect(engine.getSnapshot()).toMatchObject({ phase: 'playing', currentTrack: { id: 't3' } });
+        expect(spotify).toMatchObject({ on: 't3', paused: false });
+        await spotify.run(12000);
+        expect(log.signals[0]).toBeGreaterThan(known);
+        expect(log.fades[0]).toBeGreaterThan(log.signals[0]);
+        await spotify.run(10000);
+        expect(log.isDown).toBe(false);
+        expect(engine.getSnapshot().currentTrack?.id).toBe('t4');
+    });
 });
 
-it('no fade comes while it catches up, and the sound never stays down, whatever is pressed', async () => {
+it('no fade and no signal comes while it catches up, and the sound never stays down, whatever is pressed', async () => {
     const changes: Partial<EngineConfig>[] = [
         { timerMode: 'off' }, { timerMode: 'skip' }, { timerMode: 'rest' }, { timerMode: 'rest', autoSkipTime: 20000 }, { autoSkipTime: 15000 },
         { timerMode: 'skip', autoSkipTime: 90000 }, { restPattern: [5000] }, { restPattern: [10000, 40000] }, { afterRest: 'sameTrack' },
@@ -87,6 +106,9 @@ it('no fade comes while it catches up, and the sound never stays down, whatever 
             },
         });
         created.engine = engine;
+        engine.setSignal(() => {
+            if (isCatchingUp()) faults.push(`${seed}: signal`);
+        });
         const presses = [
             () => {
                 config = { ...config, ...pick(changes) };

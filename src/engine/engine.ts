@@ -3322,7 +3322,8 @@ export class PlaybackEngine {
             return left - SIGNAL_BEFORE_MS;
         }
         // On another screen no sound may start: it could leave Spotify turned down.
-        if (!what.signalled && !this.isAway) {
+        // Nor before it is known what Spotify is on: the change may not come.
+        if (!what.signalled && !this.isAway && !this.absence?.isBack) {
             what.signalled = true;
             if (left >= SIGNAL_TOO_LATE_MS) {
                 this.onSignal();
