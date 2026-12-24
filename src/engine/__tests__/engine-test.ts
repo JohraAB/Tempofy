@@ -1200,8 +1200,8 @@ describe('a new time for what is running', () => {
     it('stays at the end of the track when that is where the part ends already', async () => {
         const ctx = await playing({ config: { autoSkipTime: 300000 } });
         await ctx.advance(10000);
-        // Not where Spotify is any more: a new estimate would move the end.
-        ctx.report({ position: 0 });
+        // Spotify's reports are never quite in step with the clock: the end does not move with them.
+        ctx.report({ position: 10400 });
         const before = part(ctx);
         ctx.engine.configure({ ...baseConfig, autoSkipTime: 310000 });
         expect(part(ctx)).toEqual(before);
