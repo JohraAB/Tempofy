@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Tempofy: play and pendulum</title>
+<desc>Play (pink), then the arm of a metronome (blue) in the place of the line in the "next track" sign.</desc>
+<style>.music{color:#E93696}.rest{color:#419ef9}.light{color:#ffffff}</style>
+<path class="music" d="M210 314V710L520 512Z" fill="currentColor" stroke="currentColor" stroke-width="132" stroke-linejoin="round"/>
+<g class="rest" fill="currentColor" transform="rotate(16 760 512)"><rect x="714" y="176" width="92" height="640" rx="46"/><circle cx="760" cy="764" r="84"/></g>
+</svg>

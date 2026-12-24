@@ -15,6 +15,11 @@
       "**/*"
     ],
     "ios": {
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
+      },
       "supportsTablet": true,
       "bundleIdentifier": "com.ekorn.Tempofy",
       "config": {
@@ -29,7 +34,8 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FFFFFF"
+        "monochromeImage": "./assets/adaptive-icon-monochrome.png",
+        "backgroundColor": "#1e1e2f"
       },
       "package": "com.tempofy"
     },
@@ -65,12 +71,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/transparent-icon.png",
-          "imageWidth": 250,
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 192,
           "resizeMode": "contain",
           "backgroundColor": "#1e1e2f",
           "dark": {
-            "image": "./assets/transparent-icon.png",
+            "image": "./assets/splash-icon.png",
             "backgroundColor": "#1e1e2f"
           }
         }

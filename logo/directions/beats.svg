@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Tempofy: beats</title>
+<desc>Beats that come closer and closer, slow to fast (pink), then a rest (blue).</desc>
+<style>.music{color:#E93696}.rest{color:#419ef9}.light{color:#ffffff}</style>
+<g class="music" fill="currentColor"><rect x="114" y="222" width="116" height="580" rx="58"/><rect x="362" y="222" width="116" height="580" rx="58"/><rect x="546" y="222" width="116" height="580" rx="58"/></g>
+<circle class="rest" cx="824" cy="512" r="86" fill="currentColor"/>
+</svg>
