@@ -99,9 +99,9 @@ const jobs = [
     write(join(assets, 'icon.png'), icon, 1024, true),
     write(join(assets, 'icon-dark.png'), square({ side: 0.78 }), 1024),
     write(join(assets, 'icon-tinted.png'), square({ colors: TINTED, ground: '#000000', side: 0.78 }), 1024, true),
-    // Android: only a circle of 66 of the 108 units is never cut off.
-    write(join(assets, 'adaptive-icon.png'), square({ reach: 64 / 108 }), 1024),
-    write(join(assets, 'adaptive-icon-monochrome.png'), square({ colors: WHITE, reach: 64 / 108 }), 1024),
+    // Android: only a circle of 66 of the 108 units is never cut off. The drawing leaves some air in it.
+    write(join(assets, 'adaptive-icon.png'), square({ reach: 58 / 108 }), 1024),
+    write(join(assets, 'adaptive-icon-monochrome.png'), square({ colors: WHITE, reach: 58 / 108 }), 1024),
     // A notification icon is a white shape on nothing: 24 units, 22 of them used.
     write(join(assets, 'notification-icon.png'), square({ colors: WHITE, side: 22 / 24 }), 96),
     // Android 12 and later cut the splash picture to a circle of 192. In app.json the picture is 192 wide too.
