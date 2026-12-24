@@ -30,7 +30,8 @@ export const SIZES = {
 /**
  * The pictures in their order. `raw` is the capture. `lift` is the part of it
  * that is shown larger, in points of the capture: top, height, how much
- * larger, and how far down it is moved so that no line under it is cut in half.
+ * larger, and how far down it is moved so that no line under it is cut in half,
+ * and how far in from both sides it starts.
  */
 export const SHOTS = {
     iphone: [
@@ -46,8 +47,8 @@ export const SHOTS = {
         { id: 'teacher', raw: 'ipad-teacher', ground: PINK },
         { id: 'rest', raw: 'ipad-rest', ground: BLUE },
         { id: 'soon', raw: 'ipad-soon', ground: RAISED },
-        { id: 'tempo', raw: 'ipad-tempo', ground: PINK },
-        { id: 'setups', raw: 'ipad-setups', ground: RAISED },
+        { id: 'tempo', raw: 'ipad-tempo', ground: PINK, lift: [87, 368, 1.04, 1] },
+        { id: 'setups', raw: 'ipad-setups', ground: RAISED, lift: [106, 429, 1.6, 90, 412] },
     ],
 };
 
@@ -80,8 +81,8 @@ export const markup = (kind, shot, [title, sub], src, head) => {
     const image = (width, style = '') => `<img src="${src}" alt="" style="display: block; width: ${width}px; height: ${(width * h) / w}px; ${style}">`;
     let lifted = '';
     if (shot.lift) {
-        const [y, height, larger, down = 0] = shot.lift;
-        const inset = 17; // the card's edge in the app
+        // By default as wide as a card of the app, which is 17 from both sides.
+        const [y, height, larger, down = 0, inset = 17] = shot.lift;
         const part = [(w - 2 * inset) * scale * larger, height * scale * larger];
         const middle = top + (y + height / 2 + down) * scale;
         lifted = `<div style="position: absolute; left: ${(w - part[0]) / 2}px; top: ${middle - part[1] / 2}px; width: ${part[0]}px; height: ${part[1]}px; border-radius: 20px; overflow: hidden; box-shadow: 0 14px 34px rgba(13, 13, 23, 0.55)">${image(look.screen * larger, `margin: ${-y * scale * larger}px 0 0 ${-inset * scale * larger}px; max-width: none`)}</div>`;
