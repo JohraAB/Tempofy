@@ -66,6 +66,9 @@
   "jest": {
     "preset": "jest-expo",
     "testTimeout": 20000,
+    "moduleNameMapper": {
+      "^@react-native/assets-registry/registry$": "react-native/asset-registry"
+    },
     "testPathIgnorePatterns": [
       "/node_modules/",
       "<rootDir>/.claude/"
