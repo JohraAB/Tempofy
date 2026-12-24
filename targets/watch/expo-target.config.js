@@ -4,8 +4,9 @@ module.exports = config => ({
     type: 'watch',
     name: 'TempofyWatch',
     displayName: config.name,
-    // com.ekorn.Tempofy.watch: has to be registered with Apple before a build for a real watch.
-    bundleIdentifier: '.watch',
+    // com.ekorn.Tempofy.watchkitapp, and no other: an old Tempofy had a watch app
+    // with this identifier, and Apple refuses an update that changes it (ITMS-90477).
+    bundleIdentifier: '.watchkitapp',
     deploymentTarget: '10.0',
     icon: '../../assets/icon.png',
     frameworks: ['SwiftUI', 'WatchConnectivity', 'UserNotifications'],
