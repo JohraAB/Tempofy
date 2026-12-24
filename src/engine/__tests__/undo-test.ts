@@ -183,7 +183,10 @@ describe('after an undo it is as if the wrong choice had never been made', () =>
     };
     const STARTS: [string, Parameters<typeof setup>[0], (ctx: Ctx) => void][] = [
         ['in order', {}, ctx => ctx.engine.playInOrder(many, null)],
-        ['at a tempo', {}, ctx => ctx.engine.playInOrder(many, 100)],
+        ['at a tempo', {}, (ctx) => {
+            ctx.engine.chooseTempo(100, many);
+            ctx.engine.playInOrder(many, 100);
+        }],
         ['shuffled', {}, ctx => ctx.engine.playShuffled(many, null)],
         ['under a tempo pattern', { config: { tempoMode: 'pattern', tempoPattern: [120, 100] } }, ctx => ctx.engine.playInOrder(many, null)],
         ['with soft transitions', { leadMs: 1200 }, ctx => ctx.engine.playInOrder(many, null)],
@@ -191,8 +194,8 @@ describe('after an undo it is as if the wrong choice had never been made', () =>
     ];
     const FOLLOW: ((ctx: Ctx) => void)[] = [
         ctx => ctx.engine.previous(),
-        ctx => ctx.engine.next(),
-        ctx => ctx.engine.next(),
+        // All the way round.
+        ...Array.from({ length: 7 }, () => (ctx: Ctx) => ctx.engine.next()),
         ctx => ctx.engine.setTempo(120),
         ctx => ctx.engine.next(),
     ];
@@ -203,7 +206,8 @@ describe('after an undo it is as if the wrong choice had never been made', () =>
             begin(ctx);
             await ctx.advance(3000);
             ctx.engine.next();
-            await ctx.advance(3000);
+            // Past the first rest.
+            await ctx.advance(39000);
             const seen = [state(ctx)];
             if (mistake) {
                 replace(ctx);
