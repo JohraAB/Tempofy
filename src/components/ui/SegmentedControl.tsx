@@ -27,6 +27,8 @@ export interface SegmentedControlProps<T extends string | number> {
     disabled?: boolean;
     /** It lies on a card, so its own ground is the darker one. */
     onCard?: boolean;
+    /** One under the other: for large text, where a word would break in the middle. */
+    stacked?: boolean;
     style?: StyleProp<ViewStyle>;
 }
 
@@ -38,9 +40,10 @@ export const SegmentedControl = <T extends string | number>({
     onChange,
     disabled = false,
     onCard = false,
+    stacked = false,
     style,
 }: SegmentedControlProps<T>) => (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.group, onCard && styles.onCard, disabled && styles.disabled, style]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.group, onCard && styles.onCard, stacked && styles.stacked, disabled && styles.disabled, style]}>
         {options.map((option) => {
             const selected = option.value === value;
             const tone = TONES[option.tone ?? 'primary'];
@@ -56,6 +59,7 @@ export const SegmentedControl = <T extends string | number>({
                     accessibilityState={{ checked: selected, selected, disabled }}
                     style={({ pressed }) => [
                         styles.segment,
+                        stacked && styles.stackedSegment,
                         selected && { backgroundColor: colors[tone.fill] },
                         pressed && !selected && styles.pressed,
                     ]}
@@ -81,6 +85,8 @@ const styles = StyleSheet.create({
         padding: spacing.xs,
     },
     onCard: { backgroundColor: colors.ground },
+    stacked: { flexDirection: 'column' },
+    stackedSegment: { flex: 0 },
     segment: {
         alignItems: 'center',
         borderRadius: radii.artwork,

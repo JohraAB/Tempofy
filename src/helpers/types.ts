@@ -21,6 +21,9 @@ export type TimerMode = 'off' | 'skip' | 'rest';
 /** What plays when a rest of the timer is over. */
 export type AfterRest = 'nextTrack' | 'sameTrack';
 
+/** How the timer tells that it is about to change the music. */
+export type SignalMode = 'off' | 'sound' | 'vibration' | 'both';
+
 export interface TempoData {
     tempo: number,
     updatedAt: string,

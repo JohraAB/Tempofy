@@ -24,5 +24,6 @@ export * from './Reserved';
 export * from './SortChip';
 export * from './Spinner';
 export * from './Stepper';
+export * from './TextField';
 export * from './Toast';
 export * from './usePressAndHold';

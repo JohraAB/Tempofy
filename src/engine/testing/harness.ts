@@ -24,6 +24,7 @@ export const baseConfig: EngineConfig = {
     bpmRange: 5,
     tempoMode: 'single',
     tempoPattern: [150, 110],
+    softTransitions: false,
 };
 
 /** The engine's clock on Jest's fake timers: `now` and the timers move together. */
@@ -100,6 +101,8 @@ export const makePlayer = () => {
     return {
         controls,
         calls,
+        /** When the engine gave its signal. */
+        signals: [] as number[],
         state,
         queued,
         /** Keeps every call of this kind open until `release()`. */
@@ -137,19 +140,27 @@ interface ReportedChange {
 export interface SetupOptions {
     config?: Partial<EngineConfig>;
     options?: Partial<EngineOptions>;
+    /** With a fader that turns the sound down this long before a change. It is recorded with the commands: "lower", "raise". */
+    leadMs?: number;
     /** Stands in for Math.random. The default never moves anything, so a shuffle keeps the order. */
     random?: () => number;
 }
 
-export const setup = ({ config, options, random = () => 0.999 }: SetupOptions = {}) => {
+export const setup = ({ config, options, leadMs, random = () => 0.999 }: SetupOptions = {}) => {
     const player = makePlayer();
     const engine = new PlaybackEngine({
         player: player.controls,
         clock: fakeTimerClock,
-        config: { ...baseConfig, ...config },
+        config: { ...baseConfig, softTransitions: leadMs !== undefined, ...config },
+        fader: leadMs === undefined ? undefined : {
+            leadMs,
+            lower: () => { player.calls.push('lower'); },
+            raise: () => { player.calls.push('raise'); },
+        },
         options,
         random,
     });
+    engine.setSignal(() => { player.signals.push(Date.now()); });
     /** Lets time pass, with everything that comes due on the way. */
     const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
     /** Lets everything that is ready to run, run. */
