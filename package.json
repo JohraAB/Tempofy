@@ -20,7 +20,7 @@
     "@react-native-vector-icons/material-design-icons": "^13.1.1",
     "@react-navigation/native": "^6.1.6",
     "@react-navigation/native-stack": "^6.9.12",
-    "@sentry/react-native": "~7.11.0",
+    "@sentry/react-native": "~8.28.1",
     "@wwdrew/expo-spotify-sdk": "^2.3.2",
     "expo": "~58.1.5",
     "expo-build-properties": "~58.0.12",
@@ -56,13 +56,6 @@
     "typescript": "~6.0.3"
   },
   "private": true,
-  "expo": {
-    "install": {
-      "exclude": [
-        "@sentry/react-native"
-      ]
-    }
-  },
   "jest": {
     "preset": "jest-expo",
     "testTimeout": 20000,
