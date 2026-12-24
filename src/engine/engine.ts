@@ -1075,6 +1075,10 @@ export class PlaybackEngine {
         if (!entry || phase === 'idle' || phase === 'error') {
             return null;
         }
+        if (this.absence?.isBack && !(this.absence.isPaused && phase === 'paused')) {
+            // The track on the screen may be long over, and what is on is not known yet.
+            return null;
+        }
         if (arriving && returning?.generation === this.generation) {
             // Something is being brought back right now: that is what was on.
             const { before } = returning;

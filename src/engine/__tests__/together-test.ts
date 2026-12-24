@@ -2,11 +2,62 @@ import { EngineConfig, PlaybackEngine } from '../engine';
 import { baseConfig, sourceOf, track } from '../testing/harness';
 import { PlayingSpotify, numbers } from '../testing/spotify';
 
-// Features that were made apart, together: a phone that was locked, and soft
-// transitions.
+// Features that were made apart, together: a phone that was locked, soft
+// transitions and Undo.
 
 const MINUTE = 60000;
 const many = Array.from({ length: 30 }, (_, index) => track(`t${index}`, 100 + index * 2));
+
+const recorded = (spotify: PlayingSpotify, config: Partial<EngineConfig>) => {
+    const log = { fades: [] as number[], isDown: false };
+    const engine = spotify.engine(many, { softTransitions: true, ...config }, {
+        fader: {
+            leadMs: 1000,
+            lower: () => { log.fades.push(spotify.now); log.isDown = true; },
+            raise: () => { log.isDown = false; },
+        },
+    });
+    return { engine, log };
+};
+
+/** Back after a long lock with the timer off: t3 is on, t0 on the screen, and Spotify has not answered yet. */
+const unlocked = async (connectedAfter: number) => {
+    const spotify = new PlayingSpotify();
+    const { engine, log } = recorded(spotify, { timerMode: 'off' });
+    engine.playInOrder(sourceOf(many), null);
+    await spotify.run(50000);
+    await spotify.lock(engine, 630000);
+    expect(spotify.on).toBe('t3');
+    expect(engine.getSnapshot().currentTrack?.id).toBe('t0');
+    return { spotify, engine, log, since: spotify.now, open: spotify.unlock(engine, connectedAfter) };
+};
+
+describe('back from a locked phone, before Spotify has said what is on', () => {
+    it.each([500, 3000, 7000])('a tap on a track offers no Undo to a track that ended long ago (after %s ms)', async (connectedAfter) => {
+        const { spotify, engine, open } = await unlocked(connectedAfter);
+        engine.selectTrack(many[20], sourceOf(many), many.slice(21));
+        expect(engine.getSnapshot().undo).toBeNull();
+        engine.undo();
+        await open;
+        await spotify.run(5000);
+        expect(spotify).toMatchObject({ on: 't20', paused: false });
+        expect(engine.getSnapshot()).toMatchObject({ phase: 'playing', currentTrack: { id: 't20' } });
+    });
+
+    it('once it is known, Undo goes back to the track that was really on', async () => {
+        const { spotify, engine, open } = await unlocked(500);
+        await open;
+        await spotify.run(2000);
+        const at = spotify.at();
+        engine.selectTrack(many[20], sourceOf(many), many.slice(21));
+        expect(engine.getSnapshot().undo?.track.id).toBe('t3');
+        await spotify.run(3000);
+        engine.undo();
+        await spotify.run(5000);
+        expect(spotify).toMatchObject({ on: 't3', paused: false });
+        expect(Math.abs(spotify.at() - at)).toBeLessThan(6000);
+    });
+});
 
 it('no fade comes while it catches up, and the sound never stays down, whatever is pressed', async () => {
     const changes: Partial<EngineConfig>[] = [
@@ -44,6 +95,7 @@ it('no fade comes while it catches up, and the sound never stays down, whatever 
             () => engine.setTempo(pick([null, 120, 300])),
             () => engine.next(),
             () => engine.previous(),
+            () => engine.undo(),
             () => engine.togglePlayPause(),
             () => engine.skipRest(),
             () => engine.playInOrder(sourceOf(many), pick([null, 120])),
