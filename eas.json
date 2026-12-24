@@ -34,7 +34,8 @@
       },
       "channel": "production",
       "env": {
-        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true",
+        "EAS_BUILD_DISABLE_COCOAPODS_CACHE": "1"
       }
     },
     "testflight-watch": {
@@ -43,6 +44,7 @@
       "channel": "testflight-watch",
       "env": {
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
+        "EAS_BUILD_DISABLE_COCOAPODS_CACHE": "1",
         "TEMPOFY_WATCH_APP": "1"
       }
     }
