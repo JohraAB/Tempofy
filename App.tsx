@@ -19,6 +19,8 @@ import { useAppFonts } from './src/theme/fonts';
 import { useKeepAwake } from 'expo-keep-awake';
 import { SettingScreen } from './src/screens/Settings';
 import { PlayerScreen } from './src/screens/Player';
+import { TeacherScreen } from './src/screens/Teacher';
+import { ClassClock } from './src/components/teacher/ClassClock';
 import { RestPatternScreen } from './src/screens/RestPattern';
 import { TempoPatternScreen } from './src/screens/TempoPattern';
 import * as Sentry from '@sentry/react-native';
@@ -73,6 +75,7 @@ function App() {
                             <NavigationRoutes />
                         </NavigationContainer>
                         <NowPlayingBar />
+                        <ClassClock />
                         <AuthenticateScreen />
                         <PremiumRequiredScreen />
                     </Providers>
@@ -115,6 +118,7 @@ const NavigationRoutes = () => (
         {/* No swipe back: dragging the tempo slider near the edge of the screen would leave it. */}
         <Stack.Screen name="Tracks" component={TrackScreen} options={{ gestureEnabled: false }} />
         <Stack.Screen name="Player" component={PlayerScreen} options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="Teacher" component={TeacherScreen} options={{ animation: 'fade' }} />
         <Stack.Screen name="Tempo" component={TempoScreen} />
         <Stack.Screen name="TempoPattern" component={TempoPatternScreen} />
         <Stack.Screen name="RestPattern" component={RestPatternScreen} />

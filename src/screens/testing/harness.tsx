@@ -23,6 +23,8 @@ export interface ScreenOptions {
     /** The saved tempos are still on their way. */
     temposLoading?: boolean;
     fontScale?: number;
+    /** Another window than that of a phone. */
+    window?: object;
 }
 
 const listeners = new Map<string, () => void>();
@@ -44,8 +46,8 @@ export const setWindow = (window: object = {}) => {
     (useWindowDimensions as jest.Mock).mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1, ...window });
 };
 
-export const renderScreen = async (element: React.ReactNode, { settings, app, tempos = {}, temposLoading = false, fontScale = 1 }: ScreenOptions = {}) => {
-    setWindow({ fontScale });
+export const renderScreen = async (element: React.ReactNode, { settings, app, tempos = {}, temposLoading = false, fontScale = 1, window }: ScreenOptions = {}) => {
+    setWindow({ fontScale, ...window });
     const player = makePlayer();
     /** Every setting that was changed, with its new value. */
     const changed = jest.fn();

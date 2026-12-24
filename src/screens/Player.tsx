@@ -9,7 +9,8 @@ import { TrackPosition } from '../components/player/TrackPosition';
 import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { useRetry } from '../components/player/useRetry';
-import { AppText, Artwork, Banner, Card, Icon, IconButton, Message, Reserved, ScreenContainer, useLargeText, useLowWindow } from '../components/ui';
+import { useTeacherRoom } from '../components/teacher/useTeacherRoom';
+import { AppText, Artwork, Banner, Button, Card, Icon, IconButton, Message, Reserved, ScreenContainer, useLargeText, useLowWindow } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { SettingsContext } from '../context/SettingsContext';
@@ -31,6 +32,7 @@ export const PlayerScreen = ({ navigation }: any) => {
     const { remoteConnected } = useContext(AppContext);
     const view = useNowPlayingView();
     const largeText = useLargeText();
+    const teacherRoom = useTeacherRoom();
     const { status, title, artist, track, duration } = view;
     // Large text and a low window push the timer off the screen. The time left stays in sight.
     const lowWindow = useLowWindow();
@@ -47,12 +49,22 @@ export const PlayerScreen = ({ navigation }: any) => {
     // The screens this opens can be under it already: each gets a new one on
     // top, and Back leads here again.
     const header = (
-        <View style={styles.header}>
+        <View style={[styles.header, teacherRoom && styles.wideHeader]}>
             <IconButton icon="chevron-down" iconSize={30} label="Close the player" onPress={() => navigation.goBack()} />
             <View accessible style={styles.from}>
                 <AppText variant="secondary" color="textMuted" align="center">{track && !fromHere ? 'Next tracks from' : 'Playing from'}</AppText>
                 <AppText variant="label" align="center" numberOfLines={1}>{(track && selection.sourceName) || 'Spotify'}</AppText>
             </View>
+            {teacherRoom && (
+                <Button
+                    title="Teacher view"
+                    icon="human-male-board"
+                    variant="tonal"
+                    size="small"
+                    accessibilityHint="The tempo and the time left, large enough to read from across the room"
+                    onPress={() => navigation.push('Teacher')}
+                />
+            )}
             <IconButton icon="tune-variant" label="Settings" onPress={() => navigation.push('Settings')} />
         </View>
     );
@@ -206,6 +218,7 @@ export const PlayerScreen = ({ navigation }: any) => {
 
 const styles = StyleSheet.create({
     header: { alignItems: 'center', flexDirection: 'row', minHeight: 48, paddingHorizontal: spacing.sm },
+    wideHeader: { columnGap: spacing.sm, minHeight: 60 },
     from: { flex: 1, minWidth: 0 },
     content: { paddingTop: spacing.sm },
     problem: { marginBottom: spacing.lg },
