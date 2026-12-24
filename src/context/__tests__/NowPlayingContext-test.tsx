@@ -39,7 +39,7 @@ const setters = {
     setBpmRange: noop,
     setTempoMode: noop,
     setTempoPattern: noop,
-    setSoftTransitions: noop,
+    setSignalMode: () => {}, setSoftTransitions: noop,
 };
 
 const NO_TEMPOS: TempoMap = {};

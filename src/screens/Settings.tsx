@@ -4,10 +4,14 @@ import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
-import { AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, SectionHeading, Stepper } from '../components/ui';
+import {
+    AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, SectionHeading, SegmentOption, SegmentedControl, Stepper, useFits, useLargeText,
+} from '../components/ui';
 import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { formatRests, formatSeconds } from '../helpers/format';
+import { SIGNAL_MODES, giveSignal, usableSignal } from '../helpers/signal';
+import { SignalMode } from '../helpers/types';
 import { spotifyFader } from '../spotify/fader';
 import { colors, radii, spacing } from '../theme';
 
@@ -17,6 +21,20 @@ const SKIP = { min: 0, max: 60, step: 5 } as const;
 const RANGE = { min: 1, max: 20 } as const;
 
 const SOFT_TRANSITIONS = 'Turns the music down before the timer changes it, and up again after.';
+
+const SIGNALS: readonly SegmentOption<SignalMode>[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'sound', label: 'Sound' },
+    { value: 'vibration', label: 'Vibration' },
+    { value: 'both', label: 'Both' },
+];
+
+const SIGNAL_TEXT: Record<SignalMode, string> = {
+    off: 'Tells you 5\u00a0s before the timer stops, starts or changes the music.',
+    sound: 'Two short tones, 5\u00a0s before the timer stops, starts or changes the music. Heard in silent mode too, like the music.',
+    vibration: 'The phone vibrates twice, 5\u00a0s before the timer stops, starts or changes the music.',
+    both: 'Two short tones, and the phone vibrates twice, 5\u00a0s before the timer stops, starts or changes the music. The tones are heard in silent mode too, like the music.',
+};
 
 const seconds = (value: number) => formatSeconds(value * 1000);
 
@@ -100,6 +118,8 @@ export const SettingScreen = ({ navigation }: any) => {
                 )}
             </Card>
 
+            {SIGNAL_MODES.length > 1 && <SignalCard />}
+
             <SectionHeading title="Spotify" style={styles.heading} />
             <SpotifyAccount />
 
@@ -123,6 +143,29 @@ export const SettingScreen = ({ navigation }: any) => {
                 </View>
             </Card>
         </ScreenContainer>
+    );
+};
+
+const SignalCard = () => {
+    const { signalMode: chosen, setSignalMode } = useContext(SettingsContext);
+    const signalMode = usableSignal(chosen);
+    const largeText = useLargeText();
+    // Four words on one line, the longest of them on a quarter of it.
+    const oneLine = useFits(296, 72);
+    const options = SIGNALS.filter(({ value }) => SIGNAL_MODES.includes(value));
+
+    return (
+        <>
+            <SectionHeading title="Signal before a change" style={styles.heading} />
+            <Card style={styles.signal}>
+                <SegmentedControl label="Signal before a change" options={options} value={signalMode} onChange={setSignalMode} onCard stacked={!oneLine || largeText} />
+                {/* Under the choices, which stay where they are when it gets longer. */}
+                <AppText variant="secondary" color="textMuted">{SIGNAL_TEXT[signalMode]}</AppText>
+                {signalMode !== 'off' && (
+                    <Button title="Try it now" icon="bell-ring-outline" variant="tonal" size="compact" onPress={() => { giveSignal(signalMode); }} />
+                )}
+            </Card>
+        </>
     );
 };
 
@@ -192,6 +235,7 @@ const styles = StyleSheet.create({
     heading: { marginTop: spacing.sm, paddingBottom: 6, paddingHorizontal: spacing.xs },
     card: { paddingVertical: 0 },
     account: { gap: spacing.md, paddingVertical: spacing.lg },
+    signal: { gap: spacing.md, paddingVertical: spacing.lg },
     row: { minHeight: 76, paddingVertical: 10 },
     divided: { borderTopColor: colors.border, borderTopWidth: 1 },
     link: { alignItems: 'center', columnGap: spacing.sm, flexDirection: 'row', flexWrap: 'wrap', minHeight: 76, paddingVertical: 10 },

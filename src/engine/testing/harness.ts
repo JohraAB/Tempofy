@@ -101,6 +101,8 @@ export const makePlayer = () => {
     return {
         controls,
         calls,
+        /** When the engine gave its signal. */
+        signals: [] as number[],
         state,
         queued,
         /** Keeps every call of this kind open until `release()`. */
@@ -158,6 +160,7 @@ export const setup = ({ config, options, leadMs, random = () => 0.999 }: SetupOp
         options,
         random,
     });
+    engine.setSignal(() => { player.signals.push(Date.now()); });
     /** Lets time pass, with everything that comes due on the way. */
     const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
     /** Lets everything that is ready to run, run. */

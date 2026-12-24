@@ -85,6 +85,7 @@ export const renderScreen = async (element: React.ReactNode, { settings, app, te
                 setTempoMode: setter('tempoMode'),
                 setTempoPattern: setter('tempoPattern'),
                 setSoftTransitions: setter('softTransitions'),
+                setSignalMode: setter('signalMode'),
             };
         }, [values]);
         return (
