@@ -23,7 +23,8 @@
       "infoPlist": {
         "LSApplicationQueriesSchemes": [
           "spotify"
-        ]
+        ],
+        "UIViewControllerBasedStatusBarAppearance": false
       }
     },
     "android": {
