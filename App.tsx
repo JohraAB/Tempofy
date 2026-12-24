@@ -19,6 +19,7 @@ import { RemoteContextProvider } from './src/context/RemoteContext';
 import { navigationRef } from './src/navigation';
 import { colors } from './src/theme';
 import { useAppFonts } from './src/theme/fonts';
+import { WatchBridge } from './src/watch/WatchBridge';
 import { useKeepAwake } from 'expo-keep-awake';
 import { SettingScreen } from './src/screens/Settings';
 import { PlayerScreen } from './src/screens/Player';
@@ -81,6 +82,7 @@ function App() {
                             <NavigationRoutes />
                         </NavigationContainer>
                         <NowPlayingBar />
+                        <WatchBridge />
                         <AuthenticateScreen />
                         <PremiumRequiredScreen />
                         <RemoteControl />

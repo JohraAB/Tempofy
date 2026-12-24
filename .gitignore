@@ -135,3 +135,6 @@ package-lock.json
 
 # Jest coverage
 coverage/
+
+# Made by prebuild from the app icon (@bacons/apple-targets)
+/targets/*/Assets.xcassets/
