@@ -7,6 +7,8 @@ A small SwiftUI app that shows what the phone's player does and presses its butt
 
 ## Where things are
 
+The Swift files are in `targets/watch`.
+
 | | |
 |---|---|
 | `src/watch/protocol.ts`, `Protocol.swift` | What the two say to each other. Change them together. |
@@ -28,7 +30,7 @@ It is left out of a build unless `TEMPOFY_WATCH_APP=1` is set when `expo prebuil
 TEMPOFY_WATCH_APP=1 npx expo prebuild -p ios --clean
 ```
 
-The files in this folder become part of the Xcode target by themselves (`@bacons/apple-targets`).
+The files in `targets/watch` become part of the Xcode target by themselves (`@bacons/apple-targets`). Anything put there can end up in the app, which is why this text is here instead.
 
 `scripts/watch-check/run.sh pictures` checks the logic of the watch app and draws its screens on a Mac, without a watch or a simulator.
 
