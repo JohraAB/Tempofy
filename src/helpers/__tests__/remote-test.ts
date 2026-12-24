@@ -43,6 +43,11 @@ it('lets a pattern that reaches past the playlist come in, from both sides', () 
     expect(patternRoom([180, 170], { min: 120, max: 150 }, editor, 5)).toEqual({ down: 50, up: 0 });
 });
 
+it('lets a pattern as wide as the playlist go one step each way', () => {
+    expect(patternRoom([150, 110], { min: 108, max: 153 }, editor, 5)).toEqual({ down: 5, up: 5 });
+    expect(patternRoom([150, 110], { min: 110, max: 150 }, editor, 5)).toEqual({ down: 5, up: 5 });
+});
+
 it('never moves a pattern past what its editor offers', () => {
     expect(patternRoom([185, 65], { min: 40, max: 210 }, editor, 5)).toEqual({ down: 5, up: 10 });
 });

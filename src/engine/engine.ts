@@ -367,7 +367,7 @@ export class PlaybackEngine {
     private retryBody: FlowBody | null = null;
     /** The queued track that could not be played; Next passes over it. */
     /** Where the track that is being started stands in a pattern that was changed since. */
-    private arrived: { entry: PlanEntry; step: number | null; place: number | null } | null = null;
+    private arrived: { track: TrackObject; step: number | null; place: number | null } | null = null;
     private failedEntry: PlanEntry | null = null;
     /** The track of the error phase, for the screens; also when Next does not pass over it. */
     private failedOnScreen: PlanEntry | null = null;
@@ -524,7 +524,7 @@ export class PlaybackEngine {
             ? modeChanged || rangeChanged || patternChanged
             : modeChanged || (rangeChanged && this.selectionTempo !== null);
         if (this.source && filterChanged) {
-            this.rebuildQueue(isSamePatternMoved(previous.tempoPattern, config.tempoPattern));
+            this.rebuildQueue(!modeChanged && isSamePatternMoved(previous.tempoPattern, config.tempoPattern));
         }
         this.publish();
         if (previous.timerMode !== config.timerMode || previous.afterRest !== config.afterRest) {
@@ -2386,7 +2386,7 @@ export class PlaybackEngine {
             }
         }
         // The pattern may have changed while the track was being started.
-        const arrived = this.arrived?.entry === entry ? this.arrived : this.plan?.locate(entry, true);
+        const arrived = this.arrived?.track === entry.track ? this.arrived : this.plan?.locate(entry, true);
         this.current = { track: entry.track, step: this.plan ? arrived?.step ?? null : null, place: arrived?.place ?? null };
         this.arrived = null;
         this.guard = confirmed ? null : { uri: entry.track.uri, until: this.clock.now() + TRACK_CHANGE_GUARD_MS };
@@ -2452,7 +2452,7 @@ export class PlaybackEngine {
         // A track that is being started right now counts as playing too, and
         // so does one that failed and may be tried again.
         const arriving: PlanEntry | undefined = this.target
-            ?? (this.phase === 'error' && this.error ? this.failedEntry ?? { track: this.error.track, step: null } : undefined);
+            ?? (this.phase === 'error' && this.error ? this.failedEntry ?? this.failedOnScreen ?? { track: this.error.track, step: null } : undefined);
         this.revision++;
         if (this.config.tempoMode === 'pattern') {
             const plan = this.makePlan();
@@ -2472,9 +2472,9 @@ export class PlaybackEngine {
                 const { track, step: before } = this.failedOnScreen;
                 this.failedOnScreen = { track, step: plan.stepOf(track, before) };
             }
-            const before = this.arrived?.entry === arriving ? this.arrived : arriving;
+            const before = arriving && this.arrived?.track === arriving.track ? this.arrived : arriving;
             const arrived = arriving && before ? plan.locate({ ...before, track: arriving.track }, moved) : null;
-            this.arrived = arriving && arrived ? { entry: arriving, ...arrived } : null;
+            this.arrived = arriving && arrived ? { track: arriving.track, ...arrived } : null;
             plan.continueAfter((arrived ?? this.current)?.place ?? null);
             this.plan = plan;
             this.upcoming = [];

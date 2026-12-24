@@ -71,6 +71,37 @@ describe('a pattern that is moved to other tempos while a track plays', () => {
         expect(snapshot().nextTrack?.tempo).toBe(140);
     });
 
+    it('keeps the place of a track that failed, moved or edited before the retry', async () => {
+        const { engine, player, snapshot, flush } = setup({ config: pattern(110, 125, 140, 155) });
+        player.fail('playUri', new Error('Track is not available'));
+        engine.selectTrack(tracks[2], sourceOf(tracks), [], null, tracks, 1);
+        await flush();
+        expect(snapshot().phase).toBe('error');
+        engine.configure(pattern(116, 131, 146, 161));
+        expect(snapshot().nextTrack?.tempo).toBe(146);
+
+        engine.configure(pattern(125, 155, 140, 110));
+        player.succeed('playUri');
+        engine.retry();
+        await flush();
+        expect(snapshot().phase).toBe('playing');
+        expect(snapshot().tempo.step).toBe(0);
+        expect(snapshot().nextTrack?.tempo).toBe(155);
+    });
+
+    it('is found by its tempo when the pattern was edited while it was off', async () => {
+        const { engine, snapshot, flush } = setup({ config: pattern(110, 125, 140) });
+        engine.selectTrack(tracks[1], sourceOf(tracks), [], null, tracks, 0);
+        await flush();
+        engine.configure({ ...pattern(110, 125, 140), tempoMode: 'single' });
+        engine.configure({ ...pattern(125, 110, 155), tempoMode: 'single' });
+        engine.configure(pattern(125, 110, 155));
+        // 116 is at none of them.
+        expect(snapshot().nextTrack?.tempo).toBe(125);
+        engine.configure(pattern(110, 155, 125));
+        expect(snapshot().nextTrack?.tempo).toBe(110);
+    });
+
     it('starts from the first step when that step is gone', async () => {
         const { engine, snapshot, flush } = setup({ config: pattern(110, 125, 140, 155) });
         engine.selectTrack(tracks[6], sourceOf(tracks), [], null, tracks, 3);

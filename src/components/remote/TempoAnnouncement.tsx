@@ -43,7 +43,8 @@ export const TempoAnnouncement = ({ icon, headline, tempos, unit, when, next, wa
     const room = beside ? width * 0.45 : width - 2 * side;
     const number = Math.floor(Math.min(room / (digits * DIGIT), (height * (beside ? 0.55 : 0.32)) / Math.max(1, lines.length)));
     // What stands around the number follows the screen, not the number.
-    const heading = Math.floor(Math.min(beside ? width * 0.07 : width * 0.135, height * 0.13, 120));
+    // Upright it leaves room for a headline and a title of two lines each.
+    const heading = Math.floor(beside ? Math.min(width * 0.07, height * 0.13, 92) : Math.min(width * 0.135, height * 0.065));
     const small = Math.max(24, Math.floor(heading * 0.58));
 
     // The height Space Grotesk asks for: with less, iOS cuts the digits off.

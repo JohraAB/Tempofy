@@ -106,8 +106,10 @@ export const patternRoom = (
         const wanted = Math.max(Math.floor(toTheEnd / step), Math.ceil(comingIn / step));
         return Math.max(0, Math.min(wanted, Math.floor(inEditor / step)) * step);
     };
-    return {
-        down: room(slowest - limits.min, fastest - limits.max, slowest - editor.min),
-        up: room(limits.max - fastest, limits.min - slowest, editor.max - fastest),
-    };
+    const down = room(slowest - limits.min, fastest - limits.max, slowest - editor.min);
+    const up = room(limits.max - fastest, limits.min - slowest, editor.max - fastest);
+    // A pattern that is just as wide as the playlist can go one step each way.
+    return down === 0 && up === 0
+        ? { down: room(0, step, slowest - editor.min), up: room(0, step, editor.max - fastest) }
+        : { down, up };
 };
