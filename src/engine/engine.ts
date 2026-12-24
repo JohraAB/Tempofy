@@ -2999,8 +2999,9 @@ export class PlaybackEngine {
         }
     }
 
+    /** Not before it is known what Spotify is on: a call can wait for the connection for seconds. */
     private lower(): void {
-        if (this.fader && this.config.softTransitions && !this.isAway) {
+        if (this.fader && this.config.softTransitions && !this.isAway && !this.absence?.isBack) {
             this.isLowered = true;
             this.fader.lower();
         }
