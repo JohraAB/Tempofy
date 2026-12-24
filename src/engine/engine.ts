@@ -184,6 +184,8 @@ export interface EngineSnapshot {
         /** Whether that is a new track (true), or the one from before the rest goes on (false). */
         startsTrack: boolean;
     } | null;
+    /** What `undo` brings back; null when there is nothing to undo. */
+    undo: { track: TrackObject; position: number | null; resting: boolean } | null;
     restPattern: {
         lengths: number[];
         /** Which entry the next rest will use. */
@@ -287,6 +289,8 @@ const EARLY_RESTART_MS = 1000;
 const SHORTEST_PART_MS = 5000;
 /** What a part or a rest has left at least when a new time for it is over already. */
 export const TIME_IS_UP_MS = 5000;
+/** How long what a new choice replaced can be brought back. */
+export const UNDO_MS = 10000;
 /** After a pause the sound stays down this long, so that the last of it is not heard to rise. */
 export const RAISE_AFTER_PAUSE_MS = 400;
 /** After a resume that failed, how long the phone gets to turn the sound up before the next try. */
@@ -391,6 +395,30 @@ interface Rest {
     cued: boolean;
 }
 
+/** What was playing when something else was chosen, with all that belongs to it. */
+interface Replaced {
+    entry: PlanEntry;
+    /** Null while it was being cued: at its intro. */
+    position: number | null;
+    phase: 'playing' | 'paused' | 'resting';
+    /** The part, standing still. Empty when the track was only being started. */
+    countdown: Countdown;
+    /** The play time that part was made with. */
+    playTime: number;
+    rest: { rest: Rest; left: number } | null;
+    source: TrackSource | null;
+    shuffled: boolean;
+    order: readonly TrackObject[];
+    plan: TempoPlan | null;
+    upcoming: PlanEntry[];
+    history: PlanEntry[];
+    listed: TrackObject[];
+    round: readonly TrackObject[];
+    selectedTempo: number | null;
+    selectionTempo: number | null;
+    restIndex: number;
+}
+
 const NO_TRACKS: readonly TrackObject[] = [];
 
 const NO_COUNTDOWN: Countdown = { endsAt: null, remaining: null, total: null, capped: false };
@@ -427,6 +455,12 @@ export class PlaybackEngine {
     private rest: Rest | null = null;
     /** Which entry of the rest pattern the next rest uses. */
     private restIndex = 0;
+    private replaced: Replaced | null = null;
+    private undoTimer: unknown = null;
+    /** What is being brought back, by the command of that generation. */
+    private returning: { before: Replaced; generation: number } | null = null;
+    /** The command that pauses the music, or keeps it paused after a rest: pressed, but perhaps not done yet. */
+    private stoppedBy: number | null = null;
     private error: EngineError | null = null;
     /** What `retry()` does in the error phase. */
     private retryBody: FlowBody | null = null;
@@ -594,6 +628,11 @@ export class PlaybackEngine {
         const filterChanged = config.tempoMode === 'pattern'
             ? modeChanged || rangeChanged || patternChanged
             : modeChanged || (rangeChanged && this.selectionTempo !== null);
+        if (modeChanged || rangeChanged || patternChanged || previous.timerMode !== config.timerMode || previous.afterRest !== config.afterRest
+            || previous.autoSkipTime !== config.autoSkipTime || !sameList(previous.restPattern, config.restPattern)) {
+            // It was played with other settings.
+            this.forgetReplaced();
+        }
         if (this.source && filterChanged) {
             this.rebuildQueue();
         }
@@ -770,6 +809,12 @@ export class PlaybackEngine {
      * only the track that is on, which would then play again and again.
      */
     updateTracks(update: (tracks: readonly TrackObject[]) => readonly TrackObject[]): void {
+        const kept = this.replaced?.source?.tracks;
+        if (kept && update(kept).some((track, index) => track !== kept[index])) {
+            // Its queue was made from the old tempos.
+            this.forgetReplaced();
+            this.publish();
+        }
         const source = this.source;
         const tracks = source && update(source.tracks);
         if (!source || !tracks || tracks.every((track, index) => track === source.tracks[index])) {
@@ -820,6 +865,7 @@ export class PlaybackEngine {
         listed?: readonly TrackObject[],
         step: number | null = null,
     ): void {
+        this.rememberReplaced();
         // Under a pattern the rows are in the order of the steps, not shuffled.
         this.takeSource(source, this.config.tempoMode === 'pattern' ? false : undefined);
         this.restIndex = 0;
@@ -862,8 +908,6 @@ export class PlaybackEngine {
      * and its queue are left alone.
      */
     playShuffled(source: TrackSource, tempo: number | null): void {
-        // Another order each time.
-        this.order = NO_TRACKS;
         this.playFromTop(source, tempo, true);
     }
 
@@ -873,6 +917,11 @@ export class PlaybackEngine {
     }
 
     private playFromTop(source: TrackSource, tempo: number | null, shuffled: boolean): void {
+        const before = this.whatPlays();
+        if (shuffled) {
+            // Another order each time.
+            this.order = NO_TRACKS;
+        }
         this.takeSource(source, shuffled);
         this.selectionTempo = tempo;
         let first: PlanEntry | undefined;
@@ -899,6 +948,7 @@ export class PlaybackEngine {
             return;
         }
         const entry = first;
+        this.rememberReplaced(before);
         this.round = this.listed;
         this.restIndex = 0;
         this.history = [];
@@ -1017,6 +1067,189 @@ export class PlaybackEngine {
         this.publish();
     }
 
+    /** What is on, to come back to; null when nothing of ours is. */
+    private whatPlays(): Replaced | null {
+        const { phase, current, target, returning } = this;
+        const arriving = phase === 'starting' || phase === 'introSkip';
+        const entry = arriving ? target ?? current : current;
+        if (!entry || phase === 'idle' || phase === 'error') {
+            return null;
+        }
+        if (this.absence?.isBack && !(this.absence.isPaused && phase === 'paused')) {
+            // The track on the screen may be long over, and what is on is not known yet.
+            return null;
+        }
+        if (arriving && returning?.generation === this.generation) {
+            // Something is being brought back right now: that is what was on.
+            const { before } = returning;
+            return this.pauseWhenStarted && before.phase === 'playing' ? { ...before, phase: 'paused' } : before;
+        }
+        const { endsAt, remaining } = this.countdown;
+        const now = this.clock.now();
+        const what: Replaced = {
+            entry,
+            position: phase === 'starting' ? 0 : phase === 'introSkip' || this.rest?.cued ? null : this.estimatePosition(),
+            phase: !arriving ? phase : this.pauseWhenStarted ? 'paused' : 'playing',
+            countdown: arriving ? NO_COUNTDOWN : { ...this.countdown, endsAt: null, remaining: endsAt !== null ? Math.max(0, endsAt - now) : remaining },
+            playTime: this.config.autoSkipTime,
+            rest: phase === 'resting' && this.rest ? { rest: this.rest, left: Math.max(0, this.rest.endsAt - now) } : null,
+            source: this.source,
+            shuffled: this.shuffled,
+            order: this.order,
+            plan: this.plan,
+            upcoming: this.upcoming,
+            history: this.history,
+            listed: this.listed,
+            round: this.round,
+            selectedTempo: this.selectedTempo,
+            selectionTempo: this.selectionTempo,
+            restIndex: this.restIndex,
+        };
+        if (!arriving || !target) {
+            if (this.stoppedBy === this.generation && (phase === 'playing' || (phase === 'resting' && this.rest?.then === 'resume'))) {
+                what.phase = 'paused';
+                what.rest = null;
+            }
+            return what;
+        }
+        // As it is a moment later, when Spotify has started the track.
+        const [first, ...others] = this.upcoming;
+        const left = this.startsFresh || !current ? [] : [current];
+        if (first && (first === target || (first.track.uri === target.track.uri && current?.track.uri !== target.track.uri))) {
+            what.upcoming = others;
+            what.history = [...this.history, ...left];
+        } else if (this.history.includes(target)) {
+            what.history = this.history.filter(item => item !== target);
+            what.upcoming = [...left, ...this.upcoming];
+        }
+        if (this.cueBeforeRest?.then === 'hold') {
+            what.phase = 'paused';
+        } else if (this.cueBeforeRest?.then === 'rest') {
+            const { rest, restIndex } = this.nextRest('resume', true);
+            what.phase = 'resting';
+            what.rest = { rest, left: rest.total };
+            what.restIndex = restIndex;
+        }
+        return what;
+    }
+
+    /**
+     * Something else was chosen. What was on can be brought back for a while.
+     * Two wrong taps in a row: that is still what was on before the first.
+     */
+    private rememberReplaced(before = this.whatPlays()): void {
+        this.replaced ??= before;
+        this.stopUndoTimer();
+        if (this.replaced) {
+            this.undoTimer = this.clock.setTimeout(() => {
+                this.forgetReplaced();
+                this.publish();
+            }, UNDO_MS);
+        }
+    }
+
+    private forgetReplaced(): void {
+        this.stopUndoTimer();
+        this.replaced = null;
+    }
+
+    private stopUndoTimer(): void {
+        if (this.undoTimer !== null) {
+            this.clock.clearTimeout(this.undoTimer);
+            this.undoTimer = null;
+        }
+    }
+
+    /**
+     * Brings back what the last Play, Shuffle or tap on a track replaced: the
+     * track where it was, its queue, and what was left of the part or the rest.
+     */
+    undo(): void {
+        const before = this.replaced;
+        if (!before) {
+            return;
+        }
+        this.forgetReplaced();
+        this.source = before.source;
+        this.shuffled = before.shuffled;
+        this.order = before.order;
+        this.plan = before.plan;
+        this.upcoming = before.upcoming;
+        this.history = before.history;
+        this.listed = before.listed;
+        this.round = before.round;
+        this.selectedTempo = before.selectedTempo;
+        this.selectionTempo = before.selectionTempo;
+        this.restIndex = before.restIndex;
+        this.revision++;
+        this.startsFresh = true;
+        this.steppedTo = null;
+        this.announce('introSkip', before.entry);
+        this.run(flow => this.bringBack(flow, before));
+        this.returning = { before, generation: this.generation };
+    }
+
+    private async bringBack(flow: Flow, before: Replaced): Promise<void> {
+        const { entry, countdown } = before;
+        this.returning = { before, generation: this.generation };
+        this.announce('introSkip', entry);
+        // The beginning of the track should not be heard.
+        this.lower();
+        this.expectJumpTo(entry.track.uri, 0);
+        this.awaited = { uri: entry.track.uri, arrived: false };
+        try {
+            await this.moveTo(flow, entry, 'start');
+        } catch (err) {
+            this.rethrowCancelled(err);
+            this.fail(entry, err, next => this.bringBack(next, before));
+            await this.attempt(flow.call(() => this.player.pause()), 'pause after a failed play');
+            return;
+        }
+        this.commit(entry, 'start', this.awaited?.arrived);
+        const goesOn = before.phase === 'playing' && !this.pauseWhenStarted;
+        const position = before.position ?? this.intro();
+        await this.attempt(flow.call(() => this.player.pause()), 'pause to go back');
+        await flow.sleepUntil(this.clock.now() + SEEK_SETTLE_MS);
+        await this.attempt(flow.call(() => this.player.seek(position)), 'seek to where it was');
+        if (goesOn) {
+            const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
+            if (!await this.ensurePlaying(flow, entry.track, state)) {
+                // With what was left, not a whole part.
+                this.retryBody = next => this.bringBack(next, before);
+                return;
+            }
+        } else {
+            // A pause this soon after the play does not always take.
+            await this.keepQuiet(flow);
+        }
+        this.target = undefined;
+        this.returning = null;
+        if (before.rest) {
+            this.rest = { ...before.rest.rest, endsAt: this.clock.now() + before.rest.left };
+            this.phase = 'resting';
+            this.publish();
+            await this.finishRest(flow);
+            return;
+        }
+        if (countdown.remaining === null) {
+            this.setCountdown(position, entry.track.duration_ms, goesOn);
+        } else {
+            this.countdown = countdown;
+            if (goesOn) {
+                this.unfreezeCountdown();
+            }
+        }
+        this.phase = goesOn ? 'playing' : 'paused';
+        if (before.playTime !== this.config.autoSkipTime && this.config.timerMode !== 'off') {
+            this.partTimeChanged();
+        }
+        this.publish();
+        if (goesOn) {
+            this.armCountdownTimer();
+            await this.seed(flow);
+        }
+    }
+
     /** The one play and pause button. What it does depends on the phase. */
     togglePlayPause(): void {
         switch (this.phase) {
@@ -1071,6 +1304,7 @@ export class PlaybackEngine {
                 this.publish();
             }
         });
+        this.stoppedBy = this.generation;
     }
 
     resume(): void {
@@ -1117,6 +1351,7 @@ export class PlaybackEngine {
             this.phase = 'paused';
             this.publish();
         });
+        this.stoppedBy = this.generation;
     }
 
     /** Ends the rest now and goes on with what was to follow it. */
@@ -1221,6 +1456,7 @@ export class PlaybackEngine {
         this.missed = false;
         this.awaited = null;
         this.steppedTo = null;
+        this.forgetReplaced();
         this.publish();
     }
 
@@ -2391,12 +2627,17 @@ export class PlaybackEngine {
         await this.finishRest(flow);
     }
 
-    private beginRest(then: Rest['then'], cued = false): void {
+    private nextRest(then: Rest['then'], cued: boolean): { rest: Rest; restIndex: number } {
         const lengths = restLengths(this.config.restPattern);
         const index = this.restIndex % lengths.length;
         const total = lengths[index];
-        this.rest = { endsAt: this.clock.now() + total, total, index, extra: 0, then, cued };
-        this.restIndex = (index + 1) % lengths.length;
+        return { rest: { endsAt: this.clock.now() + total, total, index, extra: 0, then, cued }, restIndex: (index + 1) % lengths.length };
+    }
+
+    private beginRest(then: Rest['then'], cued = false): void {
+        const { rest, restIndex } = this.nextRest(then, cued);
+        this.rest = rest;
+        this.restIndex = restIndex;
         this.phase = 'resting';
         this.publish();
     }
@@ -3193,6 +3434,11 @@ export class PlaybackEngine {
                 trackAfter: this.rest.then === 'nextTrack' ? next?.track : this.current?.track,
                 startsTrack: this.rest.cued || this.rest.then === 'nextTrack',
             } : null,
+            undo: this.replaced && {
+                track: this.replaced.entry.track,
+                position: this.replaced.position,
+                resting: this.replaced.rest !== null,
+            },
             restPattern: { lengths, nextIndex, nextLength: lengths[nextIndex] },
             tempo: {
                 mode: config.tempoMode,

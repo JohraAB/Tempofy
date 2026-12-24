@@ -62,6 +62,10 @@ interface NowPlayingContextValue {
      * drops, so that what is on screen does not come and go with it.
      */
     spotifyState: PlayerState | undefined;
+    /** What the last Play, Shuffle or tap on a track replaced, for some seconds. */
+    replaced: EngineSnapshot['undo'];
+    /** Brings it back: the track where it was, its queue and its timer. */
+    undoPlay: () => void;
     /** How far the current track has come, in ms; null when that is not known. */
     getPosition: () => number | null;
     /** True during the rest, while playback is paused but about to go on by itself. */
@@ -108,6 +112,8 @@ const defaultValue: NowPlayingContextValue = {
     selectTrack: noop,
     playShuffled: noop,
     playInOrder: noop,
+    replaced: null,
+    undoPlay: noop,
     chooseTempo: noop,
     setSelectedTempo: noop,
     selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], order: [], shuffled: false, revision: 0 },
@@ -295,6 +301,10 @@ export const NowPlayingContextProvider = (props: Props) => {
                 acted();
                 engine.playInOrder(source, tempo);
             },
+            undoPlay: () => {
+                acted();
+                engine.undo();
+            },
             chooseTempo: (tempo: number | null, source: TrackSource) => {
                 tempoChosen();
                 engine.chooseTempo(tempo, source);
@@ -327,6 +337,7 @@ export const NowPlayingContextProvider = (props: Props) => {
         isAutoPausing: snapshot.phase === 'resting',
         pauseEndsAt: snapshot.rest?.endsAt ?? null,
         pauseTotal: snapshot.rest?.total ?? null,
+        replaced: snapshot.undo,
         timeIsUp: snapshot.rest?.timeIsUp ?? snapshot.countdown.timeIsUp,
         countdownEndsAt: snapshot.countdown.endsAt,
         countdownTotal: snapshot.countdown.total,
