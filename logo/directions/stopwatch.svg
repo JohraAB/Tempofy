@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Tempofy: stopwatch</title>
+<desc>A round of the timer: the music (pink), then the rest (blue), under the button of a stopwatch, with the note of the first icon in the middle.</desc>
+<style>.music{color:#E93696}.rest{color:#419ef9}.light{color:#ffffff}</style>
+<path class="music" d="M581.7 282.4A292 292 0 1 1 220 565" fill="none" stroke="currentColor" stroke-width="104" stroke-linecap="round"/>
+<path class="rest" d="M253.7 429.8A292 292 0 0 1 442.3 282.4" fill="none" stroke="currentColor" stroke-width="104" stroke-linecap="round"/>
+<rect class="light" x="420" y="104" width="184" height="84" rx="42" fill="currentColor"/>
+<g class="light" fill="currentColor"><path d="M436 484L652 432V640H608V530L480 561V672H436Z" stroke="currentColor" stroke-width="14" stroke-linejoin="round"/><ellipse cx="425" cy="672" rx="62" ry="52"/><ellipse cx="597" cy="640" rx="62" ry="52"/></g>
+</svg>

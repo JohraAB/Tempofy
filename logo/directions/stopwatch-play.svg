@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Tempofy: stopwatch with play</title>
+<desc>A round of the timer: the music (pink), then the rest (blue), under the button of a stopwatch, with play in the middle. Clearer than the note when very small, but it does not say music.</desc>
+<style>.music{color:#E93696}.rest{color:#419ef9}.light{color:#ffffff}</style>
+<path class="music" d="M581.7 282.4A292 292 0 1 1 220 565" fill="none" stroke="currentColor" stroke-width="104" stroke-linecap="round"/>
+<path class="rest" d="M253.7 429.8A292 292 0 0 1 442.3 282.4" fill="none" stroke="currentColor" stroke-width="104" stroke-linecap="round"/>
+<rect class="light" x="420" y="104" width="184" height="84" rx="42" fill="currentColor"/>
+<path class="light" d="M458 484V648L600 566Z" fill="currentColor" stroke="currentColor" stroke-width="76" stroke-linejoin="round"/>
+</svg>

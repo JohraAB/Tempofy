@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<title>Tempofy: open metronome</title>
+<desc>A metronome (pink) whose side is open, so that its arm (blue) swings out.</desc>
+<style>.music{color:#E93696}.rest{color:#419ef9}.light{color:#ffffff}</style>
+<path class="music" d="M596 222H424L284 794H756L722 656" fill="none" stroke="currentColor" stroke-width="108" stroke-linejoin="round" stroke-linecap="round"/>
+<path class="rest" d="M516 634L766 296" fill="none" stroke="currentColor" stroke-width="88" stroke-linecap="round"/>
+</svg>
