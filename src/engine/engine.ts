@@ -442,6 +442,8 @@ export class PlaybackEngine {
     private undoTimer: unknown = null;
     /** What is being brought back, by the command of that generation. */
     private returning: { before: Replaced; generation: number } | null = null;
+    /** The command that pauses the music, or keeps it paused after a rest: pressed, but perhaps not done yet. */
+    private stoppedBy: number | null = null;
     private error: EngineError | null = null;
     /** What `retry()` does in the error phase. */
     private retryBody: FlowBody | null = null;
@@ -1066,6 +1068,10 @@ export class PlaybackEngine {
             restIndex: this.restIndex,
         };
         if (!arriving || !target) {
+            if (this.stoppedBy === this.generation && (phase === 'playing' || (phase === 'resting' && this.rest?.then === 'resume'))) {
+                what.phase = 'paused';
+                what.rest = null;
+            }
             return what;
         }
         // As it is a moment later, when Spotify has started the track.
@@ -1179,6 +1185,7 @@ export class PlaybackEngine {
             await this.keepQuiet(flow);
         }
         this.target = undefined;
+        this.returning = null;
         if (before.rest) {
             this.rest = { ...before.rest.rest, endsAt: this.clock.now() + before.rest.left };
             this.phase = 'resting';
@@ -1195,7 +1202,7 @@ export class PlaybackEngine {
             }
         }
         this.phase = goesOn ? 'playing' : 'paused';
-        if (before.playTime !== this.config.autoSkipTime) {
+        if (before.playTime !== this.config.autoSkipTime && this.config.timerMode !== 'off') {
             this.partTimeChanged();
         }
         this.publish();
@@ -1259,6 +1266,7 @@ export class PlaybackEngine {
                 this.publish();
             }
         });
+        this.stoppedBy = this.generation;
     }
 
     resume(): void {
@@ -1305,6 +1313,7 @@ export class PlaybackEngine {
             this.phase = 'paused';
             this.publish();
         });
+        this.stoppedBy = this.generation;
     }
 
     /** Ends the rest now and goes on with what was to follow it. */

@@ -20,7 +20,7 @@ export const UndoToast = ({ hidden, onUndo }: UndoToastProps) => {
     // an Undo that comes a moment too late is not a tap on that row.
     const justMoved = useJustMoved(shown ? 'there' : 'gone');
     if (!shown) {
-        return justMoved ? <View testID="undo-gone" style={[styles.place, { height }]} /> : null;
+        return justMoved ? <View testID="undo-gone" collapsable={false} style={[styles.place, { height }]} /> : null;
     }
     const { track, position, resting } = replaced;
     const message = resting ? 'The rest was stopped'

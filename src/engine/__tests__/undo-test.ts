@@ -302,3 +302,20 @@ it('keeps what was left when the music cannot go on at once, and takes a new pla
     expect(ctx.snapshot().phase).toBe('playing');
     expect(left(ctx)).toBe(18000);
 });
+
+it.each(['a pause', 'a rest that is held'])('remembers %s that Spotify has not heard of yet', async (what) => {
+    const ctx = await playing(12000);
+    if (what !== 'a pause') {
+        await ctx.advance(18000);
+        await ctx.settleCue();
+        await ctx.advance(1000);
+        expect(ctx.snapshot().phase).toBe('resting');
+    }
+    ctx.engine.togglePlayPause();
+    ctx.engine.playInOrder(other, null);
+    await ctx.advance(2000);
+    await undo(ctx);
+    await ctx.advance(8000);
+    expect(ctx.snapshot()).toMatchObject({ phase: 'paused', currentTrack: { id: what === 'a pause' ? 'a' : 'b' } });
+    expect(ctx.player.state.isPaused).toBe(true);
+});
