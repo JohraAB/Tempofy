@@ -15,6 +15,14 @@ export const SIGNAL_MODES: readonly SignalMode[] = [
     ...(Platform.OS === 'ios' && Platform.isPad ? [] : ['vibration' as const, ...(isDuckingAvailable ? ['both' as const] : [])]),
 ];
 
+/** A choice that came with a backup from another device: as much of it as works here. */
+export const usableSignal = (mode: SignalMode): SignalMode => {
+    if (SIGNAL_MODES.includes(mode)) {
+        return mode;
+    }
+    return SIGNAL_MODES.find(one => mode === 'both' && one !== 'off') ?? 'off';
+};
+
 const withSound = (mode: SignalMode) => mode === 'sound' || mode === 'both';
 
 /** Has the tones ready as a file, so that they come at once when they are needed. */
@@ -29,7 +37,8 @@ export const prepareSignal = async (mode: SignalMode): Promise<string | null> =>
 };
 
 /** Tells that the timer is about to stop, start or change the music. */
-export const giveSignal = async (mode: SignalMode): Promise<void> => {
+export const giveSignal = async (chosen: SignalMode): Promise<void> => {
+    const mode = usableSignal(chosen);
     if (mode === 'vibration' || mode === 'both') {
         Vibration.vibrate(VIBRATIONS);
     }

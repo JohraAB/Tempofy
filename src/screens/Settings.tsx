@@ -5,12 +5,12 @@ import * as Linking from 'expo-linking';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import {
-    AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, SectionHeading, SegmentOption, SegmentedControl, Stepper, useFits,
+    AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, SectionHeading, SegmentOption, SegmentedControl, Stepper, useFits, useLargeText,
 } from '../components/ui';
 import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { formatRests, formatSeconds } from '../helpers/format';
-import { SIGNAL_MODES, giveSignal } from '../helpers/signal';
+import { SIGNAL_MODES, giveSignal, usableSignal } from '../helpers/signal';
 import { SignalMode } from '../helpers/types';
 import { spotifyFader } from '../spotify/fader';
 import { colors, radii, spacing } from '../theme';
@@ -147,7 +147,9 @@ export const SettingScreen = ({ navigation }: any) => {
 };
 
 const SignalCard = () => {
-    const { signalMode, setSignalMode } = useContext(SettingsContext);
+    const { signalMode: chosen, setSignalMode } = useContext(SettingsContext);
+    const signalMode = usableSignal(chosen);
+    const largeText = useLargeText();
     // Four words on one line, the longest of them on a quarter of it.
     const oneLine = useFits(296, 72);
     const options = SIGNALS.filter(({ value }) => SIGNAL_MODES.includes(value));
@@ -156,7 +158,7 @@ const SignalCard = () => {
         <>
             <SectionHeading title="Signal before a change" style={styles.heading} />
             <Card style={styles.signal}>
-                <SegmentedControl label="Signal before a change" options={options} value={signalMode} onChange={setSignalMode} onCard stacked={!oneLine} />
+                <SegmentedControl label="Signal before a change" options={options} value={signalMode} onChange={setSignalMode} onCard stacked={!oneLine || largeText} />
                 {/* Under the choices, which stay where they are when it gets longer. */}
                 <AppText variant="secondary" color="textMuted">{SIGNAL_TEXT[signalMode]}</AppText>
                 {signalMode !== 'off' && (

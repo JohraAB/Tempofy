@@ -93,3 +93,15 @@ it('comes for a rest of five seconds too', async () => {
     await advance(33000);
     expect(signals()).toHaveLength(2);
 });
+
+it('is left out when it would come too late to be of use, and while the app is not on the screen', async () => {
+    const late = await playing();
+    await late.advance(20000);
+    late.engine.leave();
+    await late.advance(8000);
+    expect(late.signals()).toEqual([]);
+    // Back with two seconds left.
+    late.engine.sync();
+    await late.advance(1000);
+    expect(late.signals()).toEqual([]);
+});

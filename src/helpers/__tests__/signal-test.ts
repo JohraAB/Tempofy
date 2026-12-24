@@ -6,7 +6,8 @@ jest.mock('../../../modules/expo-audio-activity', () => ({ isDuckingAvailable: t
 
 const mockVibrate = jest.fn();
 const mockPlatform = { OS: 'ios', isPad: false };
-jest.mock('react-native', () => ({ Platform: mockPlatform, Vibration: { vibrate: mockVibrate } }));
+jest.mock('react-native/Libraries/Utilities/Platform', () => ({ __esModule: true, default: mockPlatform }));
+jest.mock('react-native/Libraries/Vibration/Vibration', () => ({ __esModule: true, default: { vibrate: mockVibrate } }));
 
 const load = (isPad = false): typeof import('../signal') => {
     mockPlatform.isPad = isPad;
@@ -38,5 +39,7 @@ it('still vibrates when the tones cannot be loaded', async () => {
 
 it('offers no vibration on an iPad', () => {
     expect(load().SIGNAL_MODES).toEqual(['off', 'sound', 'vibration', 'both']);
-    expect(load(true).SIGNAL_MODES).toEqual(['off', 'sound']);
+    const { SIGNAL_MODES, usableSignal } = load(true);
+    expect(SIGNAL_MODES).toEqual(['off', 'sound']);
+    expect(['off', 'sound', 'vibration', 'both'].map(mode => usableSignal(mode as never))).toEqual(['off', 'sound', 'off', 'sound']);
 });

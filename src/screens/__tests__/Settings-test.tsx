@@ -18,7 +18,7 @@ jest.mock('@react-native-firebase/database', () => ({}));
 jest.mock('../../../modules/expo-audio-activity', () => ({
     isDuckingAvailable: true, duckOthers: jest.fn(), restoreOthers: jest.fn(), isAudioActivityAvailable: false, isAudioPlaying: () => false, playSound: jest.fn(),
 }));
-jest.mock('../../helpers/signal', () => ({ SIGNAL_MODES: ['off', 'sound', 'vibration', 'both'], giveSignal: jest.fn(), prepareSignal: jest.fn(async () => null) }));
+jest.mock('../../helpers/signal', () => ({ SIGNAL_MODES: ['off', 'sound', 'vibration', 'both'], giveSignal: jest.fn(), usableSignal: (mode: string) => mode, prepareSignal: jest.fn(async () => null) }));
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const press = (name: string | RegExp) => userEvent.press(button(name));
