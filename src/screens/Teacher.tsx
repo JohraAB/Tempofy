@@ -1,11 +1,12 @@
 import React, { useContext, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { useRetry } from '../components/player/useRetry';
 import { BigButton } from '../components/teacher/BigButton';
+import { BigNumber } from '../components/teacher/BigNumber';
 import { TeacherPanel, TeacherProblem } from '../components/teacher/TeacherPanel';
 import { TeacherTempo } from '../components/teacher/TeacherTempo';
 import { TimeButton, TimeChooser } from '../components/teacher/TimeChooser';
@@ -17,7 +18,7 @@ import { QueueContext } from '../context/QueueContext';
 import { AppContext } from '../context/SpotifyContext';
 import { TempoContext } from '../context/TempoContext';
 import { REST_PATTERN_LIMITS } from '../engine/patterns';
-import { TeacherLayout, lineHeightOf, teacherLayout } from '../helpers/teacherLayout';
+import { TeacherLayout, teacherLayout } from '../helpers/teacherLayout';
 import { tempoOf } from '../helpers/tempo';
 import { useTeacherTime } from '../helpers/useTeacherTime';
 import { colors, fonts, radii } from '../theme';
@@ -46,11 +47,10 @@ const TeacherView = ({ navigation }: any) => {
     const [time, chooseTime] = useTeacherTime();
     const [choosing, setChoosing] = useState(false);
 
-    // What the view itself measures. Until then: the window without the safe area.
-    const window = useWindowDimensions();
+    // The app inside the status bar and the home indicator: the window is larger.
+    const frame = useSafeAreaFrame();
     const insets = useSafeAreaInsets();
-    const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
-    const layout = teacherLayout(measured?.width ?? window.width - insets.left - insets.right, measured?.height ?? window.height - insets.top - insets.bottom);
+    const layout = teacherLayout(frame.width - insets.left - insets.right, frame.height - insets.top - insets.bottom);
 
     const { status, title, artist } = view;
     const resting = status === 'resting';
@@ -143,7 +143,6 @@ const TeacherView = ({ navigation }: any) => {
         <ScreenContainer scroll={false} padded={false}>
             <View
                 testID="teacher-view"
-                onLayout={({ nativeEvent: { layout: { width, height } } }) => setMeasured({ width, height })}
                 style={[styles.view, { paddingBottom: layout.padding, paddingHorizontal: layout.padding }]}
             >
                 <View style={[styles.header, { height: layout.header }]}>
@@ -186,7 +185,7 @@ const Tempo = ({ layout, tempo, next, dimmed }: TempoProps) => {
             style={[styles.tempo, landscape ? { width: figure } : { height: figure }, dimmed && styles.dimmed]}
         >
             <Text allowFontScaling={false} style={[styles.caption, { fontSize: font.caption, lineHeight: font.caption * 1.2 }]}>{caption}</Text>
-            <Text allowFontScaling={false} numberOfLines={1} style={[styles.number, { fontSize: font.tempo, lineHeight: lineHeightOf(font.tempo) }]}>{tempo ?? '–'}</Text>
+            <BigNumber size={font.tempo}>{tempo === null ? '–' : String(tempo)}</BigNumber>
         </View>
     );
 };
@@ -207,7 +206,7 @@ const NextTrack = ({ layout: { font, gap }, title, tempo }: { layout: TeacherLay
 
 const styles = StyleSheet.create({
     view: { flex: 1 },
-    header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+    header: { alignItems: 'flex-start', flexDirection: 'row', justifyContent: 'space-between', paddingTop: 4 },
     back: { alignItems: 'center', backgroundColor: colors.raised, borderRadius: radii.full, flexDirection: 'row', paddingLeft: 10, paddingRight: 28 },
     backText: { color: colors.text, fontFamily: fonts.bodySemibold, fontSize: 22 },
     pressed: { opacity: 0.7 },
@@ -215,7 +214,6 @@ const styles = StyleSheet.create({
     tempo: { flexShrink: 0, justifyContent: 'center' },
     dimmed: { opacity: 0.4 },
     caption: { color: colors.textMuted, fontFamily: fonts.headingBold },
-    number: { color: colors.text, fontFamily: fonts.headingBold, fontVariant: ['tabular-nums'], includeFontPadding: false },
     tracks: { alignItems: 'center', flexDirection: 'row' },
     share: { flex: 1, minWidth: 0 },
     title: { color: colors.text, fontFamily: fonts.headingBold },

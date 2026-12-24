@@ -10,7 +10,7 @@ const SCREENS = [
     ['iPad Pro 13-inch, portrait', 1032, 1332, 'iPad'],
 ] as const;
 
-const WINDOWS = [...SCREENS.map(([name, width, height]) => [name, width, height] as const), ['half of a 13-inch', 683, 988], ['the smallest window', 600, 600], ['a flat window', 1376, 600], ['a high window', 600, 1332]] as const;
+const WINDOWS = [...SCREENS.map(([name, width, height]) => [name, width, height] as const), ['half of a 13-inch', 683, 988], ['the smallest window', 600, 600], ['the smallest window without the status bar', 600, 548], ['a flat window', 1376, 600], ['a high window', 600, 1332]] as const;
 
 describe('the sizes of the teacher view', () => {
     it.each(SCREENS)('can be read from 4 metres on an %s', (_, width, height, screen) => {

@@ -1,10 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { TeacherLayout, lineHeightOf } from '../../helpers/teacherLayout';
+import { TeacherLayout } from '../../helpers/teacherLayout';
 import { ColorName, colors, fonts } from '../../theme';
 import { PauseProgressBar } from '../PauseProgressBar';
 import { NowPlayingStatus } from '../player/useNowPlayingView';
 import { Icon } from '../ui';
+import { BigNumber } from './BigNumber';
 import { TeacherState } from './useTeacherState';
 
 const BAR = 16;
@@ -37,13 +38,7 @@ export const TeacherPanel = ({ layout, status, state: { state, icon, time, spoke
             style={[styles.panel, { padding: inset, backgroundColor: colors[fill ?? 'raised'] }, paused && styles.outlined]}
         >
             <State layout={layout} icon={icon} text={state} color={ink} />
-            <Text
-                allowFontScaling={false}
-                numberOfLines={1}
-                style={[styles.number, { color: colors[timeColor], fontSize: size, lineHeight: lineHeightOf(size) }]}
-            >
-                {time ?? '–'}
-            </Text>
+            <BigNumber size={size} color={timeColor}>{time ?? '–'}</BigNumber>
             {/* One line, also when there is nothing to say: what is around it stays where it is. */}
             <Text allowFontScaling={false} numberOfLines={1} style={[styles.then, { color: colors[ink], fontSize: font.then, lineHeight: font.then * 1.25 }]}>{then || ' '}</Text>
             <View style={{ marginTop: gap }}>
@@ -80,7 +75,6 @@ const styles = StyleSheet.create({
     problem: { borderColor: colors.warning },
     state: { alignItems: 'center', flexDirection: 'row' },
     word: { flexShrink: 1, fontFamily: fonts.headingBold },
-    number: { fontFamily: fonts.headingBold, fontVariant: ['tabular-nums'], includeFontPadding: false },
     then: { fontFamily: fonts.headingBold },
     message: { color: colors.text, fontFamily: fonts.headingMedium },
     bar: { backgroundColor: colors.borderStrong, borderRadius: BAR / 2, height: BAR, overflow: 'hidden' },

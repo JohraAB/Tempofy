@@ -103,7 +103,8 @@ const styles = StyleSheet.create({
     time: { color: colors.text, fontFamily: fonts.headingBold, fontVariant: ['tabular-nums'] },
     show: { color: colors.text, fontFamily: fonts.bodySemibold, fontSize: 22 },
     pressed: { opacity: 0.7 },
-    backdrop: { backgroundColor: '#141420b8' },
+    // Also behind the status bar and the home indicator.
+    backdrop: { backgroundColor: '#141420b8', bottom: -100, top: -100 },
     card: { backgroundColor: colors.raised, borderRadius: 28, maxWidth: '100%', padding: 20, position: 'absolute', width: 500 },
     choices: { rowGap: spacing.md },
     choice: { alignItems: 'center', backgroundColor: colors.border, borderRadius: 20, columnGap: spacing.md, flexDirection: 'row', minHeight: 80, paddingHorizontal: spacing.xl },
