@@ -111,8 +111,7 @@ const styles = StyleSheet.create({
     time: { color: colors.text, fontFamily: fonts.headingBold, fontVariant: ['tabular-nums'] },
     show: { color: colors.text, fontFamily: fonts.bodySemibold, fontSize: 22 },
     pressed: { opacity: 0.7 },
-    // Also behind the status bar and the home indicator.
-    backdrop: { backgroundColor: '#141420b8', bottom: -100, top: -100 },
+    backdrop: { backgroundColor: '#141420b8' },
     card: { backgroundColor: colors.raised, borderRadius: 28, maxWidth: '100%', padding: 20, position: 'absolute', width: 500 },
     heading: { color: colors.textMuted, fontFamily: fonts.bodySemibold, fontSize: 20, marginBottom: spacing.md, marginHorizontal: spacing.sm },
     choices: { rowGap: spacing.md },
