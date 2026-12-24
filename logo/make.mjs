@@ -25,7 +25,7 @@ const assets = join(here, '..', 'assets');
 const GROUND = '#1e1e2f';
 const COLORS = { music: '#E93696', rest: '#419ef9', light: '#ffffff' };
 // iOS colours the light parts of a tinted icon, so the parts differ in brightness.
-const TINTED = { music: '#ffffff', rest: '#8c8c8c', light: '#ffffff' };
+const TINTED = { music: '#ffffff', rest: '#a6a6a6', light: '#ffffff' };
 const WHITE = { music: '#ffffff', rest: '#ffffff', light: '#ffffff' };
 const ON_LIGHT = { music: '#E93696', rest: '#1f7fe0', light: '#1e1e2f' };
 
