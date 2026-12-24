@@ -51,13 +51,16 @@
         }
       ],
       "@react-native-firebase/app",
+      "./plugins/withFirebaseConfigure",
       [
         "expo-build-properties",
         {
           "ios": {
             "useFrameworks": "static",
-            "deploymentTarget": "16.4",
-            "enableSceneSupport": true
+            "deploymentTarget": "16.4"
+          },
+          "android": {
+            "enableMinifyInReleaseBuilds": false
           }
         }
       ],

@@ -309,7 +309,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
                 // The controls above the list are 0, when they are there.
                 stickyHeaderIndices={connectionLost ? [0] : [1]}
                 contentContainerStyle={styles.list}
-                ListHeaderComponent={connectionLost ? null : (
+                ListHeaderComponent={connectionLost ? undefined : (
                     <TrackFilterHeader
                         stepper={stepper}
                         limits={limits}

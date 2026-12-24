@@ -157,7 +157,7 @@ export const PlaylistScreen = ({ navigation }: any) => {
                 stickySectionHeadersEnabled={false}
                 style={styles.list}
                 contentContainerStyle={styles.listContent}
-                ListHeaderComponent={roomy ? null : <>{search}{sorts}</>}
+                ListHeaderComponent={roomy ? undefined : <>{search}{sorts}</>}
                 renderSectionHeader={({ section }) => <SectionHeading title={section.title} />}
                 renderItem={({ item }) => (
                     <PlaylistListItem
