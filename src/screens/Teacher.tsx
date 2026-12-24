@@ -12,7 +12,7 @@ import { TeacherTempo } from '../components/teacher/TeacherTempo';
 import { TimeButton, TimeChooser } from '../components/teacher/TimeChooser';
 import { useTeacherRoom } from '../components/teacher/useTeacherRoom';
 import { useTeacherState } from '../components/teacher/useTeacherState';
-import { Icon, ScreenContainer, useJustMoved } from '../components/ui';
+import { Icon, ScreenContainer, useJustMoved, useWindowControls } from '../components/ui';
 import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { AppContext } from '../context/SpotifyContext';
@@ -45,6 +45,7 @@ const TeacherView = ({ navigation }: any) => {
     const { remoteConnected } = useContext(AppContext);
     const { retry, retrying } = useRetry();
     const [time, chooseTime] = useTeacherTime();
+    const controls = useWindowControls();
     const [choosing, setChoosing] = useState(false);
     const closeChooser = useCallback(() => setChoosing(false), []);
 
@@ -154,7 +155,7 @@ const TeacherView = ({ navigation }: any) => {
                         accessibilityRole="button"
                         accessibilityLabel="All controls"
                         accessibilityHint="Goes back to the player"
-                        style={({ pressed }) => [styles.back, { height: layout.header - 16 }, pressed && styles.pressed]}
+                        style={({ pressed }) => [styles.back, { height: layout.header - 16, marginLeft: Math.max(0, controls - layout.padding) }, pressed && styles.pressed]}
                     >
                         <Icon name="chevron-left" size={36} />
                         <Text allowFontScaling={false} style={styles.backText}>All controls</Text>

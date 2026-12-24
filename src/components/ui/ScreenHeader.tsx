@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { spacing } from '../../theme';
 import { AppText } from './AppText';
 import { IconButton } from './IconButton';
+import { useWindowControls } from './useWindowControls';
 
 export interface ScreenHeaderProps {
     title: string;
@@ -18,8 +19,9 @@ export interface ScreenHeaderProps {
 
 export const ScreenHeader = ({ title, variant = 'large', onBack, backLabel = 'Back', actions }: ScreenHeaderProps) => {
     const large = variant === 'large';
+    const controls = useWindowControls();
     return (
-        <View style={[styles.header, large ? styles.large : styles.compact, !onBack && styles.withoutBack]}>
+        <View style={[styles.header, large ? styles.large : styles.compact, !onBack && styles.withoutBack, controls > 0 && { paddingLeft: controls }]}>
             {onBack && <IconButton icon="chevron-left" iconSize={large ? 32 : 28} label={backLabel} onPress={onBack} />}
             <AppText variant={large ? 'screenTitle' : 'headerTitle'} heading numberOfLines={2} style={styles.title}>
                 {title}

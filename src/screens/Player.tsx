@@ -10,7 +10,7 @@ import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { useRetry } from '../components/player/useRetry';
 import { useTeacherRoom } from '../components/teacher/useTeacherRoom';
-import { AppText, Artwork, Banner, Button, Card, Icon, IconButton, Message, Reserved, ScreenContainer, useLargeText, useLowWindow } from '../components/ui';
+import { AppText, Artwork, Banner, Button, Card, Icon, IconButton, Message, Reserved, ScreenContainer, useLargeText, useLowWindow, useWindowControls } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { SettingsContext } from '../context/SettingsContext';
@@ -33,6 +33,7 @@ export const PlayerScreen = ({ navigation }: any) => {
     const view = useNowPlayingView();
     const largeText = useLargeText();
     const teacherRoom = useTeacherRoom();
+    const controls = useWindowControls();
     const { status, title, artist, track, duration } = view;
     // Large text and a low window push the timer off the screen. The time left stays in sight.
     const lowWindow = useLowWindow();
@@ -49,7 +50,7 @@ export const PlayerScreen = ({ navigation }: any) => {
     // The screens this opens can be under it already: each gets a new one on
     // top, and Back leads here again.
     const header = (
-        <View style={[styles.header, teacherRoom && styles.wideHeader]}>
+        <View style={[styles.header, teacherRoom && styles.wideHeader, controls > 0 && { paddingLeft: controls }]}>
             <IconButton icon="chevron-down" iconSize={30} label="Close the player" onPress={() => navigation.goBack()} />
             <View accessible style={styles.from}>
                 <AppText variant="secondary" color="textMuted" align="center">{track && !fromHere ? 'Next tracks from' : 'Playing from'}</AppText>

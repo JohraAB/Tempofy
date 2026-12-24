@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { Dimensions, Platform, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
@@ -105,6 +105,17 @@ describe('the way to the teacher view', () => {
         await press('Back');
         expect(pop).toHaveBeenCalledWith(2);
         expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it('has its way out beside the buttons of a window that does not fill the screen', async () => {
+        const screenSize = jest.spyOn(Dimensions, 'get').mockReturnValue({ ...LANDSCAPE, scale: 2, fontScale: 1 });
+        const start = () => StyleSheet.flatten(button('All controls').props.style).marginLeft;
+        const full = await teacher();
+        expect(start()).toBe(0);
+        await full.unmount();
+        await teacher(undefined, { width: 900, height: 900 });
+        expect(start()).toBeGreaterThan(0);
+        screenSize.mockRestore();
     });
 
     it('has no mini-player under it', async () => {

@@ -26,3 +26,4 @@ export * from './Spinner';
 export * from './Stepper';
 export * from './Toast';
 export * from './usePressAndHold';
+export * from './useWindowControls';

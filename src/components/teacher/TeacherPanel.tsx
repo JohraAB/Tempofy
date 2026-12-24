@@ -38,7 +38,7 @@ export const TeacherPanel = ({ layout, status, state: { state, icon, time, spoke
             style={[styles.panel, { padding: inset, backgroundColor: colors[fill ?? 'raised'] }, paused && styles.outlined]}
         >
             <State layout={layout} icon={icon} text={state} color={ink} />
-            <BigNumber size={size} color={timeColor}>{time ?? '–'}</BigNumber>
+            <BigNumber size={size} color={timeColor}>{time ?? ' '}</BigNumber>
             {/* One line, also when there is nothing to say: what is around it stays where it is. */}
             <Text allowFontScaling={false} numberOfLines={1} style={[styles.then, { color: colors[ink], fontSize: font.then, lineHeight: font.then * 1.25 }]}>{then || ' '}</Text>
             <View style={{ marginTop: gap }}>
