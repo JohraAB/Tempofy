@@ -55,7 +55,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const nowPlaying = useNowPlayingView();
     const { retry, retrying } = useRetry();
     const connectionLost = nowPlaying.status === 'disconnected';
-    const playerInFront = useCurrentRoute() === 'Player';
+    const inFront = useCurrentRoute();
+    // The teacher view lies over the player.
+    const playerInFront = inFront === 'Player' || inFront === 'Teacher';
 
     // This playlist as the engine takes it: the queue is built from these
     // tracks, and built again from them when the tempo changes, whether or

@@ -1,7 +1,7 @@
 import React, { useContext } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, screen, userEvent, within } from '@testing-library/react-native';
+import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
@@ -200,6 +200,41 @@ describe('the teacher view', () => {
         expect(second()).toBe('none');
         await advance(1000);
         expect(second()).toBe('auto');
+    });
+
+    it('has another button for each: a finger that is down on one does not press the other', async () => {
+        const { advance, settle } = await teacher({ settings: { afterRest: 'sameTrack' } });
+        await play();
+        await advance(5000);
+        const next = button('Next track');
+        await advance(55000);
+        await settle();
+        expect(now.phase).toBe('resting');
+        const before = now.pauseEndsAt;
+        // The one that was held is gone, and is not the one that is there now.
+        expect(button('Rest 15 seconds longer')).not.toBe(next);
+        await fireEvent.press(next);
+        expect(now.pauseEndsAt).toBe(before);
+    });
+
+    it('still calls a short rest short when it was made longer', async () => {
+        const { advance, settle } = await teacher({ settings: { restPattern: [20000, 30000] } });
+        await play();
+        await advance(60000);
+        await settle();
+        await advance(1000);
+        await press('Rest 15 seconds longer');
+        await advance(100);
+        says('Rest');
+    });
+
+    it('promises no next track after one that Spotify plays by itself', async () => {
+        const { advance, report } = await teacher({ settings: { timerMode: 'off' } });
+        await act(async () => now.chooseTempo(128, source));
+        await report({ isPaused: false, playbackPosition: 1000, track: { uri: 'spotify:track:other', name: 'Another', duration: 200000, artist: { name: 'Someone' } } });
+        await advance(1000);
+        expect(screen.getByText('Another')).toBeTruthy();
+        expect(screen.queryByText('then next track')).toBeNull();
     });
 
     it('pauses, says so, and goes on', async () => {

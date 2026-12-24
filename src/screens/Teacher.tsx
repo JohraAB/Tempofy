@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useCallback, useContext, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
@@ -46,6 +46,7 @@ const TeacherView = ({ navigation }: any) => {
     const { retry, retrying } = useRetry();
     const [time, chooseTime] = useTeacherTime();
     const [choosing, setChoosing] = useState(false);
+    const closeChooser = useCallback(() => setChoosing(false), []);
 
     // The app inside the status bar and the home indicator: the window is larger.
     const frame = useSafeAreaFrame();
@@ -106,15 +107,17 @@ const TeacherView = ({ navigation }: any) => {
             return <BigButton layout={layout} title="Reconnect" color="primary" on="onPrimary" loading={retrying} onPress={retry} />;
         }
         const playing = status === 'playing';
+        // The keys: a finger that is down while one button takes the place of another presses neither.
         return (
             <>
                 <TeacherTempo layout={layout} view={view} />
                 {resting ? (
-                    <BigButton layout={layout} title="Start now" icon="play" color="info" on="onLight" share={1.4} label={restStartsTrack ? 'Start the next track now' : 'Start the music now'} onPress={skipRest} />
+                    <BigButton key="start" layout={layout} title="Start now" icon="play" color="info" on="onLight" share={1.4} label={restStartsTrack ? 'Start the next track now' : 'Start the music now'} onPress={skipRest} />
                 ) : failed ? (
-                    <BigButton layout={layout} title="Try again" icon="play" color="text" on="onLight" share={1.4} loading={retrying} onPress={retry} />
+                    <BigButton key="retry" layout={layout} title="Try again" icon="play" color="text" on="onLight" share={1.4} loading={retrying} onPress={retry} />
                 ) : (
                     <BigButton
+                        key="toggle"
                         layout={layout}
                         title={playing ? 'Pause' : 'Play'}
                         icon={playing ? 'pause' : 'play'}
@@ -130,9 +133,9 @@ const TeacherView = ({ navigation }: any) => {
                 )}
                 <View pointerEvents={justMoved ? 'none' : 'auto'} style={styles.second}>
                     {resting ? (
-                        <BigButton layout={layout} title="+15 s" color="border" label="Rest 15 seconds longer" disabled={(restTimeLeft ?? 0) >= REST_PATTERN_LIMITS.maxLength} onPress={() => extendRest(MORE_REST)} />
+                        <BigButton key="more" layout={layout} title="+15 s" color="border" label="Rest 15 seconds longer" disabled={(restTimeLeft ?? 0) >= REST_PATTERN_LIMITS.maxLength} onPress={() => extendRest(MORE_REST)} />
                     ) : (
-                        <BigButton layout={layout} title="Next" icon="skip-next" color="border" label="Next track" disabled={!canSkipNext} onPress={skipToNext} />
+                        <BigButton key="next" layout={layout} title="Next" icon="skip-next" color="border" label="Next track" disabled={!canSkipNext} onPress={skipToNext} />
                     )}
                 </View>
             </>
@@ -160,7 +163,7 @@ const TeacherView = ({ navigation }: any) => {
                 </View>
                 {body()}
                 <View style={[styles.buttons, { columnGap: layout.gap, marginTop: layout.gap }]}>{buttons()}</View>
-                {choosing && <TimeChooser layout={layout} time={time} onChoose={chooseTime} onClose={() => setChoosing(false)} />}
+                {choosing && <TimeChooser layout={layout} time={time} onChoose={chooseTime} onClose={closeChooser} />}
             </View>
         </ScreenContainer>
     );

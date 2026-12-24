@@ -18,30 +18,42 @@ describe('how long the class has gone on', () => {
         const clock = createClassClock();
         await clock.load();
         expect(clock.getStartedAt()).toBeNull();
-        await clock.begin();
+        await clock.musicOn();
         expect(clock.getStartedAt()).toBe(START);
     });
 
     it('goes on after a break, and starts over after a long one', async () => {
         const clock = createClassClock();
-        await clock.begin();
-        jest.setSystemTime(START + 30 * MINUTE);
-        clock.note();
-        jest.setSystemTime(START + 30 * MINUTE + CLASS_BREAK_MS);
-        await clock.begin();
+        await clock.musicOn();
+        jest.setSystemTime(START + 15 * MINUTE);
+        clock.musicOff();
+        jest.setSystemTime(START + 15 * MINUTE + CLASS_BREAK_MS);
+        await clock.musicOn();
         expect(clock.getStartedAt()).toBe(START);
 
-        const next = START + 31 * MINUTE + 2 * CLASS_BREAK_MS;
+        const next = START + 16 * MINUTE + 2 * CLASS_BREAK_MS;
         jest.setSystemTime(next);
-        await clock.begin();
+        await clock.musicOn();
         expect(clock.getStartedAt()).toBe(next);
     });
 
+    it('is over after a long break, also before the next music', async () => {
+        const clock = createClassClock();
+        await clock.musicOn();
+        jest.setSystemTime(START + CLASS_BREAK_MS + 1);
+        expect(clock.getStartedAt()).toBeNull();
+        // The app slept, and finds out only now that the music has stopped.
+        clock.musicOff();
+        expect(clock.getStartedAt()).toBeNull();
+        await clock.musicOn();
+        expect(clock.getStartedAt()).toBe(START + CLASS_BREAK_MS + 1);
+    });
+
     it('goes on after the app was closed', async () => {
-        await createClassClock().begin();
+        await createClassClock().musicOn();
         jest.setSystemTime(START + 5 * MINUTE);
         const reopened = createClassClock();
-        await reopened.begin();
+        await reopened.musicOn();
         expect(reopened.getStartedAt()).toBe(START);
     });
 
@@ -56,7 +68,7 @@ describe('how long the class has gone on', () => {
 
     it('starts when the teacher says so, and tells who listens', async () => {
         const clock = createClassClock();
-        await clock.begin();
+        await clock.musicOn();
         const listener = jest.fn();
         const unsubscribe = clock.subscribe(listener);
         jest.setSystemTime(START + 10 * MINUTE);

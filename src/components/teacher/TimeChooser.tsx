@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { restartClass } from '../../helpers/classClock';
 import { TeacherLayout } from '../../helpers/teacherLayout';
 import { TeacherTime, useTimesNow } from '../../helpers/useTeacherTime';
@@ -54,6 +54,14 @@ export interface TimeChooserProps {
 export const TimeChooser = ({ layout, time, onChoose, onClose }: TimeChooserProps) => {
     const times = useTimesNow();
     const [restarted, setRestarted] = useState(false);
+    // Back on Android closes this, and not the view behind it.
+    useEffect(() => {
+        const back = BackHandler.addEventListener('hardwareBackPress', () => {
+            onClose();
+            return true;
+        });
+        return () => back.remove();
+    }, [onClose]);
     return (
         <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
             <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, styles.backdrop]} />

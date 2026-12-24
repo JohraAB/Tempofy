@@ -1,6 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
 import { NowPlayingContext, TimeLeftContext } from '../../context/NowPlayingContext';
-import { SettingsContext } from '../../context/SettingsContext';
 import { TempoContext } from '../../context/TempoContext';
 import { formatClock, formatSeconds } from '../../helpers/format';
 import { tempoOf } from '../../helpers/tempo';
@@ -43,12 +42,11 @@ const usePosition = (): number | null => {
 };
 
 /** What the teacher view says about the music and the rest, in as few words as possible. */
-export const useTeacherState = ({ status, duration }: NowPlayingView): TeacherState => {
+export const useTeacherState = ({ status, duration, track }: NowPlayingView): TeacherState => {
     const {
         countdownEndsWith, countdownTotal, pauseTotal, restPattern, restStartsTrack, nextTrack, trackAfterRest,
     } = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
-    const { timerMode, autoSkipTime } = useContext(SettingsContext);
     const { allTempos } = useContext(TempoContext);
     const position = usePosition();
 
@@ -61,8 +59,10 @@ export const useTeacherState = ({ status, duration }: NowPlayingView): TeacherSt
         const left = restTimeLeft ?? 0;
         const total = pauseTotal ?? 0;
         const soon = isSoon(left, total);
-        const { lengths } = restPattern;
-        const long = lengths.some(length => length < Math.max(...lengths)) && total >= Math.max(...lengths);
+        // As the pattern has it, and not as long as "+15 s" has made it.
+        const { lengths, nextIndex } = restPattern;
+        const longest = Math.max(...lengths);
+        const long = lengths.some(length => length < longest) && lengths[(nextIndex - 1 + lengths.length) % lengths.length] === longest;
         const after = restStartsTrack ? 'then next track' : 'then same track';
         return {
             state: soon ? 'Music in' : long ? 'Long rest' : 'Rest',
@@ -80,12 +80,13 @@ export const useTeacherState = ({ status, duration }: NowPlayingView): TeacherSt
     const timed = timeLeft !== null && countdownEndsWith !== null && countdownEndsWith !== 'repeat';
     const known = duration !== undefined && duration > 0 && position !== null;
     const starting = status === 'starting';
-    const left = starting
-        ? (timerMode === 'off' ? duration ?? null : autoSkipTime)
-        : timed ? timeLeft : known ? Math.max(0, duration - position) : null;
+    // Nothing counts down while a track starts: a time would flash by before every rest.
+    // The position is rounded up to a whole second, as the timers are.
+    const left = starting ? null : timed ? timeLeft : known ? Math.ceil(Math.max(0, duration - position) / 1000) * 1000 : null;
     const total = timed ? countdownTotal ?? 0 : duration ?? 0;
     const toRest = timed && countdownEndsWith !== 'nextTrack';
-    const follows = toRest || (timed || nextTrack !== undefined);
+    // A track that Spotify plays by itself is followed by what Spotify chooses.
+    const follows = timed || (track !== undefined && nextTrack !== undefined);
 
     const soon = status === 'playing' && follows && left !== null && isSoon(left, total);
     const rest = formatSeconds(restPattern.nextLength);
@@ -99,7 +100,7 @@ export const useTeacherState = ({ status, duration }: NowPlayingView): TeacherSt
         state,
         icon,
         time: left === null ? null : soon ? secondsOf(left) : formatClock(left),
-        spoken: left === null || starting ? state : `${status === 'paused' ? 'Paused' : 'Playing'}. ${what} ${formatClock(left)}`,
+        spoken: left === null ? state : `${status === 'paused' ? 'Paused' : 'Playing'}. ${what} ${formatClock(left)}`,
         then: soon ? (toRest ? `${rest} rest` : tempoAhead(nextTrack)) : starting ? '' : then,
         soon,
         fill: soon ? 'text' : null,

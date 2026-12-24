@@ -53,23 +53,25 @@ export const createClassClock = () => {
         return loading;
     };
 
+    /** So long ago that another class has begun, or will. */
+    const isOver = ({ lastMusicAt }: ClassTimes) => Date.now() - lastMusicAt > CLASS_BREAK_MS;
+
     return {
         load,
         subscribe: (listener: () => void) => {
             listeners.add(listener);
             return () => { listeners.delete(listener); };
         },
-        getStartedAt: (): number | null => times?.startedAt ?? null,
-        /** The music has come on. */
-        begin: async () => {
+        getStartedAt: (): number | null => (times && !isOver(times) ? times.startedAt : null),
+        /** The music has come on, or is still on. */
+        musicOn: async () => {
             await load();
             const now = Date.now();
-            const goesOn = times !== null && now - times.lastMusicAt <= CLASS_BREAK_MS;
-            set({ startedAt: goesOn && times ? times.startedAt : now, lastMusicAt: now });
+            set({ startedAt: times && !isOver(times) ? times.startedAt : now, lastMusicAt: now });
         },
-        /** The music is still on, or has just stopped. */
-        note: () => {
-            if (times) set({ ...times, lastMusicAt: Date.now() });
+        /** The music has stopped: just now, unless the app slept and only finds out today. */
+        musicOff: () => {
+            if (times && !isOver(times)) set({ ...times, lastMusicAt: Date.now() });
         },
         /** The teacher says that it starts now. */
         restart: () => set({ startedAt: Date.now(), lastMusicAt: Date.now() }),
@@ -84,16 +86,16 @@ export const restartClass = classClock.restart;
 export const useClassClock = (musicOn: boolean) => {
     useEffect(() => {
         if (!musicOn) return;
-        classClock.begin();
-        const timer = setInterval(classClock.note, NOTE_MS);
+        classClock.musicOn();
+        const timer = setInterval(classClock.musicOn, NOTE_MS);
         return () => {
             clearInterval(timer);
-            classClock.note();
+            classClock.musicOff();
         };
     }, [musicOn]);
 };
 
-/** When the class started; null when there was no music yet. */
+/** When the class started; null when there was no music yet, or not for a long time. */
 export const useClassStart = (): number | null => {
     useEffect(() => {
         classClock.load();
