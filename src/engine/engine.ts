@@ -386,6 +386,8 @@ interface Replaced {
     phase: 'playing' | 'paused' | 'resting';
     /** The part, standing still. Empty when the track was only being started. */
     countdown: Countdown;
+    /** The play time that part was made with. */
+    playTime: number;
     rest: { rest: Rest; left: number } | null;
     source: TrackSource | null;
     shuffled: boolean;
@@ -438,6 +440,8 @@ export class PlaybackEngine {
     private restIndex = 0;
     private replaced: Replaced | null = null;
     private undoTimer: unknown = null;
+    /** What is being brought back, by the command of that generation. */
+    private returning: { before: Replaced; generation: number } | null = null;
     private error: EngineError | null = null;
     /** What `retry()` does in the error phase. */
     private retryBody: FlowBody | null = null;
@@ -882,8 +886,6 @@ export class PlaybackEngine {
      * and its queue are left alone.
      */
     playShuffled(source: TrackSource, tempo: number | null): void {
-        // Another order each time.
-        this.order = NO_TRACKS;
         this.playFromTop(source, tempo, true);
     }
 
@@ -894,6 +896,10 @@ export class PlaybackEngine {
 
     private playFromTop(source: TrackSource, tempo: number | null, shuffled: boolean): void {
         const before = this.whatPlays();
+        if (shuffled) {
+            // Another order each time.
+            this.order = NO_TRACKS;
+        }
         this.takeSource(source, shuffled);
         this.selectionTempo = tempo;
         let first: PlanEntry | undefined;
@@ -1027,19 +1033,25 @@ export class PlaybackEngine {
 
     /** What is on, to come back to; null when nothing of ours is. */
     private whatPlays(): Replaced | null {
-        const { phase, current, target } = this;
+        const { phase, current, target, returning } = this;
         const arriving = phase === 'starting' || phase === 'introSkip';
         const entry = arriving ? target ?? current : current;
         if (!entry || phase === 'idle' || phase === 'error') {
             return null;
         }
+        if (arriving && returning?.generation === this.generation) {
+            // Something is being brought back right now: that is what was on.
+            const { before } = returning;
+            return this.pauseWhenStarted && before.phase === 'playing' ? { ...before, phase: 'paused' } : before;
+        }
         const { endsAt, remaining } = this.countdown;
         const now = this.clock.now();
-        return {
+        const what: Replaced = {
             entry,
             position: phase === 'starting' ? 0 : phase === 'introSkip' || this.rest?.cued ? null : this.estimatePosition(),
-            phase: arriving ? 'playing' : phase,
+            phase: !arriving ? phase : this.pauseWhenStarted ? 'paused' : 'playing',
             countdown: arriving ? NO_COUNTDOWN : { ...this.countdown, endsAt: null, remaining: endsAt !== null ? Math.max(0, endsAt - now) : remaining },
+            playTime: this.config.autoSkipTime,
             rest: phase === 'resting' && this.rest ? { rest: this.rest, left: Math.max(0, this.rest.endsAt - now) } : null,
             source: this.source,
             shuffled: this.shuffled,
@@ -1053,6 +1065,28 @@ export class PlaybackEngine {
             selectionTempo: this.selectionTempo,
             restIndex: this.restIndex,
         };
+        if (!arriving || !target) {
+            return what;
+        }
+        // As it is a moment later, when Spotify has started the track.
+        const [first, ...others] = this.upcoming;
+        const left = this.startsFresh || !current ? [] : [current];
+        if (first && (first === target || (first.track.uri === target.track.uri && current?.track.uri !== target.track.uri))) {
+            what.upcoming = others;
+            what.history = [...this.history, ...left];
+        } else if (this.history.includes(target)) {
+            what.history = this.history.filter(item => item !== target);
+            what.upcoming = [...left, ...this.upcoming];
+        }
+        if (this.cueBeforeRest?.then === 'hold') {
+            what.phase = 'paused';
+        } else if (this.cueBeforeRest?.then === 'rest') {
+            const { rest, restIndex } = this.nextRest('resume', true);
+            what.phase = 'resting';
+            what.rest = { rest, left: rest.total };
+            what.restIndex = restIndex;
+        }
+        return what;
     }
 
     /**
@@ -1108,10 +1142,12 @@ export class PlaybackEngine {
         this.steppedTo = null;
         this.announce('introSkip', before.entry);
         this.run(flow => this.bringBack(flow, before));
+        this.returning = { before, generation: this.generation };
     }
 
     private async bringBack(flow: Flow, before: Replaced): Promise<void> {
         const { entry, countdown } = before;
+        this.returning = { before, generation: this.generation };
         this.announce('introSkip', entry);
         // The beginning of the track should not be heard.
         this.lower();
@@ -1134,6 +1170,8 @@ export class PlaybackEngine {
         if (goesOn) {
             const state = await this.attempt(flow.call(() => this.player.getPlayerState()), 'read the player');
             if (!await this.ensurePlaying(flow, entry.track, state)) {
+                // With what was left, not a whole part.
+                this.retryBody = next => this.bringBack(next, before);
                 return;
             }
         } else {
@@ -1157,6 +1195,9 @@ export class PlaybackEngine {
             }
         }
         this.phase = goesOn ? 'playing' : 'paused';
+        if (before.playTime !== this.config.autoSkipTime) {
+            this.partTimeChanged();
+        }
         this.publish();
         if (goesOn) {
             this.armCountdownTimer();
@@ -2341,12 +2382,17 @@ export class PlaybackEngine {
         await this.finishRest(flow);
     }
 
-    private beginRest(then: Rest['then'], cued = false): void {
+    private nextRest(then: Rest['then'], cued: boolean): { rest: Rest; restIndex: number } {
         const lengths = restLengths(this.config.restPattern);
         const index = this.restIndex % lengths.length;
         const total = lengths[index];
-        this.rest = { endsAt: this.clock.now() + total, total, index, extra: 0, then, cued };
-        this.restIndex = (index + 1) % lengths.length;
+        return { rest: { endsAt: this.clock.now() + total, total, index, extra: 0, then, cued }, restIndex: (index + 1) % lengths.length };
+    }
+
+    private beginRest(then: Rest['then'], cued = false): void {
+        const { rest, restIndex } = this.nextRest(then, cued);
+        this.rest = rest;
+        this.restIndex = restIndex;
         this.phase = 'resting';
         this.publish();
     }

@@ -561,5 +561,9 @@ describe('Undo', () => {
         expect(screen.getByText('Undo')).toBeTruthy();
         await advance(10000);
         expect(screen.queryByText('Undo')).toBeNull();
+        // An Undo that comes too late does not reach the row under it.
+        expect(screen.getByTestId('undo-gone')).toBeTruthy();
+        await advance(600);
+        expect(screen.queryByTestId('undo-gone')).toBeNull();
     });
 });

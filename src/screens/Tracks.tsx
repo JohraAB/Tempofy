@@ -348,7 +348,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
                     </AppText>
                 )}
             />
-            <UndoToast hidden={connectionLost} />
+            {/* A tempo that was pressed a moment ago went with the choice that is undone. */}
+            <UndoToast hidden={connectionLost} onUndo={cancel} />
         </ScreenContainer>
     );
 };

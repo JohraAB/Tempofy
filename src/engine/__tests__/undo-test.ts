@@ -169,3 +169,132 @@ it('says so when the track cannot be brought back, and Try again brings it back 
     expect(ctx.player.calls).toContain('seek 12000');
     expect(ctx.snapshot().currentTrack?.id).toBe('a');
 });
+
+describe('after an undo it is as if the wrong choice had never been made', () => {
+    const many = sourceOf(['p100', 'q120', 'r100', 's120', 't100', 'u120'].map(id => track(id, Number(id.slice(1)))));
+    /** Not the same order twice. */
+    const random = () => {
+        let state = 7;
+        return () => (state = (state * 16807) % 2147483647) / 2147483647;
+    };
+    const state = (ctx: Ctx) => {
+        const { phase, currentTrack, tempo, restPattern, canSkipPrevious, selection } = ctx.snapshot();
+        return { phase, current: currentTrack?.id, queue: queue(ctx), tempo, next: restPattern.nextIndex, canSkipPrevious, selection: { ...selection, revision: 0, listed: selection.listed.map(({ id }) => id), tracks: selection.tracks.map(({ id }) => id) } };
+    };
+    const STARTS: [string, Parameters<typeof setup>[0], (ctx: Ctx) => void][] = [
+        ['in order', {}, ctx => ctx.engine.playInOrder(many, null)],
+        ['at a tempo', {}, ctx => ctx.engine.playInOrder(many, 100)],
+        ['shuffled', {}, ctx => ctx.engine.playShuffled(many, null)],
+        ['under a tempo pattern', { config: { tempoMode: 'pattern', tempoPattern: [120, 100] } }, ctx => ctx.engine.playInOrder(many, null)],
+        ['with soft transitions', { leadMs: 1200 }, ctx => ctx.engine.playInOrder(many, null)],
+        ['with the timer off', { config: { timerMode: 'off' } }, ctx => ctx.engine.playInOrder(many, null)],
+    ];
+    const FOLLOW: ((ctx: Ctx) => void)[] = [
+        ctx => ctx.engine.previous(),
+        ctx => ctx.engine.next(),
+        ctx => ctx.engine.next(),
+        ctx => ctx.engine.setTempo(120),
+        ctx => ctx.engine.next(),
+    ];
+
+    it.each(STARTS.flatMap(start => WAYS.map(([way, replace]) => [start[0], way, start[1], start[2], replace] as const)))('%s: %s', async (_start, _way, options, begin, replace) => {
+        const run = async (mistake: boolean) => {
+            const ctx = setup({ ...options, config: { restPattern: [5000, 9000, 7000], ...options?.config }, random: random() });
+            begin(ctx);
+            await ctx.advance(3000);
+            ctx.engine.next();
+            await ctx.advance(3000);
+            const seen = [state(ctx)];
+            if (mistake) {
+                replace(ctx);
+                await ctx.advance(2000);
+                ctx.engine.undo();
+                await ctx.advance(3000);
+                expect(ctx.player.calls.lastIndexOf('raise')).toBeGreaterThanOrEqual(ctx.player.calls.lastIndexOf('lower'));
+            }
+            seen.push(state(ctx));
+            for (const step of FOLLOW) {
+                step(ctx);
+                await ctx.advance(3000);
+                seen.push(state(ctx));
+            }
+            return seen;
+        };
+        expect(await run(true)).toEqual(await run(false));
+    });
+});
+
+describe('a wrong choice while the next track is on its way', () => {
+    it.each([['Next', 'b', ['c', 'd']], ['Previous', 'a', ['b', 'c', 'd']]] as const)('%s: that track comes back, once, and the other stays in reach', async (name, now, rest) => {
+        const ctx = await playing(12000);
+        if (name === 'Previous') {
+            ctx.engine.next();
+            await ctx.advance(2000);
+        }
+        const release = ctx.player.hold('playUri');
+        if (name === 'Next') ctx.engine.next();
+        else ctx.engine.previous();
+        await ctx.flush();
+        ctx.engine.playInOrder(other, null);
+        release();
+        await ctx.advance(2000);
+
+        await undo(ctx);
+        await ctx.advance(1000);
+
+        expect(ctx.snapshot()).toMatchObject({ phase: 'playing', currentTrack: { id: now }, canSkipPrevious: name === 'Next' });
+        expect(queue(ctx).slice(0, rest.length)).toEqual(rest);
+    });
+
+    it('at the end of a part: the rest that was about to begin', async () => {
+        const ctx = await playing(0, { config: { restPattern: [20000] } });
+        const release = ctx.player.hold('playUri');
+        await ctx.advance(30000);
+        expect(ctx.snapshot().phase).toBe('introSkip');
+        ctx.engine.playInOrder(other, null);
+        release();
+        await ctx.advance(2000);
+
+        await undo(ctx);
+        await ctx.advance(1000);
+
+        expect(ctx.snapshot()).toMatchObject({ phase: 'resting', currentTrack: { id: 'b' }, rest: { total: 20000, index: 0 } });
+        expect(ctx.player.state.isPaused).toBe(true);
+    });
+});
+
+it('brings back the same thing after a wrong tap that comes while it is being brought back', async () => {
+    const ctx = await playing(12000);
+    ctx.engine.togglePlayPause();
+    await ctx.flush();
+    ctx.report();
+    await ctx.advance(1000);
+    const before = left(ctx);
+    ctx.engine.selectTrack(c, all, [d]);
+    await ctx.advance(1000);
+    ctx.engine.undo();
+    await ctx.flush();
+    ctx.engine.selectTrack(d, all, []);
+    await ctx.advance(1000);
+    await undo(ctx);
+    await ctx.advance(1000);
+    expect(ctx.snapshot()).toMatchObject({ phase: 'paused', currentTrack: { id: 'a' } });
+    expect(ctx.player.state.position).toBe(12000);
+    expect(left(ctx)).toBe(before);
+});
+
+it('keeps what was left when the music cannot go on at once, and takes a new play time with it', async () => {
+    const ctx = await playing(22000);
+    ctx.engine.selectTrack(c, all, [d]);
+    await ctx.advance(1000);
+    ctx.player.fail('resume', new Error('refused'));
+    ctx.engine.undo();
+    await ctx.advance(3000);
+    expect(ctx.snapshot().phase).toBe('error');
+    ctx.player.succeed('resume');
+    ctx.engine.configure({ ...baseConfig, autoSkipTime: 40000 });
+    ctx.engine.retry();
+    await ctx.settleCue();
+    expect(ctx.snapshot().phase).toBe('playing');
+    expect(left(ctx)).toBe(18000);
+});
