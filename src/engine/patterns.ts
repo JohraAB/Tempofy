@@ -37,6 +37,10 @@ export const TEMPO_PATTERN_LIMITS = {
 export const DEFAULT_REST_PATTERN: readonly number[] = [5000];
 export const DEFAULT_TEMPO_PATTERN: readonly number[] = [150, 110];
 
+/** Whether `after` is `before` made faster or slower as a whole, or the same: each step is still the same step. */
+export const isSamePatternMoved = (before: readonly number[], after: readonly number[]): boolean =>
+    before.length === after.length && after.every((tempo, index) => tempo - before[index] === after[0] - before[0]);
+
 const isWholeNumber = (value: unknown): value is number =>
     typeof value === 'number' && Number.isInteger(value);
 

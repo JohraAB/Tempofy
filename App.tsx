@@ -8,19 +8,27 @@ import { PremiumRequiredScreen } from './src/screens/PremiumRequired';
 import { WelcomeScreen } from './src/screens/Welcome';
 import { PlaylistScreen } from './src/screens/Playlist';
 import { NowPlayingBar } from './src/components/NowPlayingBar';
+import { RemoteControl } from './src/components/remote/RemoteControl';
 import { TrackScreen } from './src/screens/Tracks';
 import { TempoScreen } from './src/screens/Tempo';
 import { SettingsContextProvider } from './src/context/SettingsContext';
+import { SetupsContextProvider } from './src/context/SetupsContext';
 import { TempoContextProvider } from './src/context/TempoContext';
 import { NowPlayingContextProvider } from './src/context/NowPlayingContext';
+import { RemoteContextProvider } from './src/context/RemoteContext';
 import { navigationRef } from './src/navigation';
 import { colors } from './src/theme';
 import { useAppFonts } from './src/theme/fonts';
 import { useKeepAwake } from 'expo-keep-awake';
 import { SettingScreen } from './src/screens/Settings';
 import { PlayerScreen } from './src/screens/Player';
+import { RemoteScreen } from './src/screens/Remote';
 import { RestPatternScreen } from './src/screens/RestPattern';
 import { TempoPatternScreen } from './src/screens/TempoPattern';
+import { DancesScreen } from './src/screens/Dances';
+import { SetupsScreen } from './src/screens/Setups';
+import { SaveSetupScreen } from './src/screens/SaveSetup';
+import { ChangeSetupScreen } from './src/screens/ChangeSetup';
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
 
@@ -75,6 +83,7 @@ function App() {
                         <NowPlayingBar />
                         <AuthenticateScreen />
                         <PremiumRequiredScreen />
+                        <RemoteControl />
                     </Providers>
                 </SafeAreaProvider>
             </SafeAreaView>
@@ -100,7 +109,11 @@ const Providers = (props: Props) => (
         <SettingsContextProvider>
             <TempoContextProvider>
                 <NowPlayingContextProvider>
-                    {props.children}
+                    <SetupsContextProvider>
+                        <RemoteContextProvider>
+                            {props.children}
+                        </RemoteContextProvider>
+                    </SetupsContextProvider>
                 </NowPlayingContextProvider>
             </TempoContextProvider>
         </SettingsContextProvider>
@@ -117,7 +130,12 @@ const NavigationRoutes = () => (
         <Stack.Screen name="Player" component={PlayerScreen} options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="Tempo" component={TempoScreen} />
         <Stack.Screen name="TempoPattern" component={TempoPatternScreen} />
+        <Stack.Screen name="Dances" component={DancesScreen} />
         <Stack.Screen name="RestPattern" component={RestPatternScreen} />
+        <Stack.Screen name="Setups" component={SetupsScreen} />
+        <Stack.Screen name="SaveSetup" component={SaveSetupScreen} />
+        <Stack.Screen name="ChangeSetup" component={ChangeSetupScreen} />
         <Stack.Screen name="Settings" component={SettingScreen} />
+        <Stack.Screen name="Remote" component={RemoteScreen} />
     </Stack.Navigator>
 );

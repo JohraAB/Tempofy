@@ -235,15 +235,6 @@ describe('the player', () => {
         expect(screen.getByText('Track c')).toBeTruthy();
     });
 
-    it('says that a kind of timer chosen during a rest is for the next round', async () => {
-        const { advance, settle } = await player();
-        await play();
-        await advance(60000);
-        await settle();
-        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name: 'Auto-skip' }));
-        expect(screen.getByText('From the next round')).toBeTruthy();
-    });
-
     it('gives every track the same room, however long its names are', async () => {
         await player();
         await play();
@@ -263,23 +254,27 @@ describe('the player', () => {
         expect(now.phase).toBe('playing');
     });
 
-    it('says that a new time is for the next round, until that starts', async () => {
+    it('takes new times at once, and says so when they have passed already', async () => {
         const { advance, settle } = await player();
         await play();
-        // The rest that is coming takes a new time by itself.
         await press('Rest 5 seconds more');
         expect(screen.getByText('Plays 60 s, rests 25 s,\nthen the next track.')).toBeTruthy();
         await press('Play 5 seconds more');
-        expect(screen.getByText('Plays 65 s, rests 25 s,\nthen the next track.')).toBeTruthy();
-        expect(screen.getByText('From the next round')).toBeTruthy();
-        expect(now.countdownTotal).toBe(60000);
-        await advance(60000);
+        expect(now.countdownTotal).toBe(65000);
+        expect(screen.queryByText(/next round|Time is up/)).toBeNull();
+        await advance(61000);
+        for (let i = 0; i < 2; i++) await press('Play 5 seconds less');
+        expect(screen.getByText('Time is up. 5 s more')).toBeTruthy();
+        await advance(5000);
         await settle();
-        expect(screen.queryByText('From the next round')).toBeNull();
+        expect(now.phase).toBe('resting');
+        expect(screen.queryByText('Time is up. 5 s more')).toBeNull();
         await press('Rest 5 seconds more');
-        expect(now.pauseTotal).toBe(25000);
-        expect(screen.getByText('Plays 65 s, rests 30 s,\nthen the next track.')).toBeTruthy();
-        expect(screen.getByText('From the next round')).toBeTruthy();
+        expect(now.pauseTotal).toBe(30000);
+        await advance(23000);
+        await press('Rest 5 seconds less');
+        await press('Rest 5 seconds less');
+        expect(screen.getByText('Time is up. 5 s more')).toBeTruthy();
     });
 
     it('goes to the next track without a rest with Auto-skip', async () => {
@@ -297,7 +292,7 @@ describe('the player', () => {
         expect(now.phase).toBe('paused');
     });
 
-    it('says that a timer changed during a rest is for the next round', async () => {
+    it('lets a rest end as it began when the timer is changed during it', async () => {
         const { advance, settle } = await player();
         await play();
         await advance(60000);
@@ -305,7 +300,6 @@ describe('the player', () => {
         const choose = (name: string) => userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name }));
         await choose('Same track');
         expect(screen.getByText('Plays 60 s, rests 20 s,\nthen the same track goes on.')).toBeTruthy();
-        expect(screen.getByText('From the next round')).toBeTruthy();
         // This one still leads to the track that waits.
         expect(screen.getByLabelText(/^Next track starts in 0:/)).toBeTruthy();
         await choose('Auto-skip');
