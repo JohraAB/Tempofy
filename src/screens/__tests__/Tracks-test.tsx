@@ -533,3 +533,33 @@ it('has Reconnect beside the text on a phone on its side, also with large text',
     // Read out in full, also where it is not shown.
     expect(screen.getByRole('alert', { name: /Playback has stopped/ })).toBeTruthy();
 });
+
+describe('Undo', () => {
+    it('comes when a tap replaced what was playing, takes no press at first, and brings it back', async () => {
+        const { player, advance, report } = await open();
+        await press(/^Track slow/);
+        await advance(8000);
+        await report({ ...player.playerState()!, playbackPosition: 8000 });
+        expect(screen.queryByText('Undo')).toBeNull();
+        await press(/^Track fast/);
+        expect(screen.getByText('Track slow stopped at 0:08')).toBeTruthy();
+        // The second tap of a double tap.
+        await fireEvent.press(screen.getByText('Undo'));
+        expect(player.state.uri).toBe(fast.uri);
+        await advance(600);
+        await press('Undo');
+        await advance(1000);
+        expect(player.state.uri).toBe(slow.uri);
+        expect(screen.queryByText('Undo')).toBeNull();
+    });
+
+    it('goes by itself', async () => {
+        const { advance } = await open();
+        await press(/^Track slow/);
+        await advance(3000);
+        await press('Shuffle and restart');
+        expect(screen.getByText('Undo')).toBeTruthy();
+        await advance(10000);
+        expect(screen.queryByText('Undo')).toBeNull();
+    });
+});
