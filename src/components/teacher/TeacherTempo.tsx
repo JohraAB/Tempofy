@@ -16,7 +16,7 @@ const STEP = 2;
 
 /** The tempo of the tracks to come, with a button on either side. A tempo pattern only says where it is. */
 export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: NowPlayingView }) => {
-    const { selection, setSelectedTempo, tempo, restStartsTrack } = useContext(NowPlayingContext);
+    const { selection, setSelectedTempo, tempo } = useContext(NowPlayingContext);
     const { bpmRange } = useContext(SettingsContext);
     const limits = useMemo(() => tempoLimits(selection.tracks), [selection.tracks]);
     const middle = useMemo(() => middleTempo(selection.tracks), [selection.tracks]);
@@ -40,7 +40,7 @@ export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: No
 
     if (pattern) {
         const place = tempo.step === null ? 'Tempo pattern' : `Tempo ${tempo.step + 1} of ${tempo.stepCount}`;
-        const then = none ? 'No tracks' : tempo.next === null ? '' : `then ${tempo.next}`;
+        const then = none ? 'No tracks' : tempo.next === null ? '' : `then ${tempo.next}–${tempo.next + bpmRange}`;
         return (
             <View accessible style={[styles.box, box]}>
                 <Words layout={layout} caption={place} value={then} color={none ? 'warning' : 'link'} />
@@ -53,8 +53,7 @@ export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: No
         if (moved) logEvent(getAnalytics(), 'increment_tempo');
         return moved;
     };
-    // The track that waits for the rest to end is cued already: the tempo is for the one after it.
-    const caption = none ? 'No tracks at' : view.status === 'resting' && restStartsTrack ? 'After the next' : 'Next tracks';
+    const caption = none ? 'No tracks at' : 'Next tracks';
     const value = shown === null ? 'Any tempo' : `${shown}–${shown + bpmRange}`;
     return (
         <View style={[styles.box, box]}>

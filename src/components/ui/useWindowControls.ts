@@ -1,7 +1,7 @@
 import { Dimensions, Platform, useWindowDimensions } from 'react-native';
 
-/** How far the close, minimise and full-screen buttons of a window reach from its left edge. */
-const CONTROLS_WIDTH = 64;
+/** How far the close, minimise and full-screen buttons of a window reach from its left edge, and a little more. */
+const CONTROLS_WIDTH = 76;
 
 /**
  * The space to keep free at the start of a header. An iPad draws the buttons

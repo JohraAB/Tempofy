@@ -51,6 +51,8 @@ export interface TeacherLayout {
         state: number;
         then: number;
         title: number;
+        /** The tempo of the next track. */
+        badge: number;
         line: number;
         button: number;
         clock: number;
@@ -111,6 +113,7 @@ const layoutOf = (width: number, height: number, landscape: boolean): TeacherLay
             state,
             then,
             title: clamp(tracks * 0.32, 26, 40),
+            badge: clamp(tracks * 0.48, 36, 60),
             line: clamp(tracks * 0.22, 20, 28),
             button: clamp(Math.min(buttons * 0.25, content * 0.036), 20, 34),
             clock: clamp(header * 0.62, 40, 56),

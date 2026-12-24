@@ -66,7 +66,8 @@ export const useTeacherState = ({ status, duration, track }: NowPlayingView): Te
         const after = restStartsTrack ? 'then next track' : 'then same track';
         return {
             state: soon ? 'Music in' : long ? 'Long rest' : 'Rest',
-            icon: 'timer-sand',
+            // The icon of what comes, as before a rest.
+            icon: soon ? 'music' : 'timer-sand',
             time: soon ? secondsOf(left) : formatClock(left),
             spoken: `${long ? 'Long rest' : 'Rest'}. ${restStartsTrack ? 'Next track starts in' : 'The music goes on in'} ${formatClock(left)}`,
             then: soon ? tempoAhead(trackAfterRest) : after,

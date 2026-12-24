@@ -22,7 +22,8 @@ export interface TimeButtonProps {
 /** The time, large. Pressing it opens the choice of what it shows. */
 export const TimeButton = ({ layout, time, open, onPress }: TimeButtonProps) => {
     const times = useTimesNow();
-    const text = time === 'none' ? null : times[time];
+    // "In": a time alone could as well be what is left.
+    const text = time === 'none' ? null : time === 'class' ? `${times.class} in` : times.clock;
     const label = { none: 'Show the time', clock: `Clock, ${times.clock}`, class: `Class time, ${times.class}` }[time];
     return (
         <Pressable
@@ -66,6 +67,7 @@ export const TimeChooser = ({ layout, time, onChoose, onClose }: TimeChooserProp
         <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={StyleSheet.absoluteFill}>
             <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, styles.backdrop]} />
             <View style={[styles.card, { right: layout.padding, top: layout.header }]}>
+                <Text accessibilityRole="header" maxFontSizeMultiplier={1.3} style={styles.heading}>Show at the top</Text>
                 <View accessibilityRole="radiogroup" accessibilityLabel="Time to show" style={styles.choices}>
                     {CHOICES.map(({ value, label }) => {
                         const selected = value === time;
@@ -95,11 +97,9 @@ export const TimeChooser = ({ layout, time, onChoose, onClose }: TimeChooserProp
                         setRestarted(true);
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel="The class starts now"
-                    accessibilityHint="Counts the class time from zero"
-                    style={({ pressed }) => [styles.restart, pressed && styles.pressed]}
+                                        style={({ pressed }) => [styles.restart, pressed && styles.pressed]}
                 >
-                    <Text maxFontSizeMultiplier={1.3} style={styles.restartText}>{restarted ? 'Class time starts from 0' : 'Class starts now'}</Text>
+                    <Text maxFontSizeMultiplier={1.3} style={styles.restartText}>{restarted ? 'Class time is 0 now' : 'Restart class time from 0'}</Text>
                 </Pressable>
             </View>
         </View>
@@ -114,6 +114,7 @@ const styles = StyleSheet.create({
     // Also behind the status bar and the home indicator.
     backdrop: { backgroundColor: '#141420b8', bottom: -100, top: -100 },
     card: { backgroundColor: colors.raised, borderRadius: 28, maxWidth: '100%', padding: 20, position: 'absolute', width: 500 },
+    heading: { color: colors.textMuted, fontFamily: fonts.bodySemibold, fontSize: 20, marginBottom: spacing.md, marginHorizontal: spacing.sm },
     choices: { rowGap: spacing.md },
     choice: { alignItems: 'center', backgroundColor: colors.border, borderRadius: 20, columnGap: spacing.md, flexDirection: 'row', minHeight: 80, paddingHorizontal: spacing.xl },
     selected: { backgroundColor: colors.text },

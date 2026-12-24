@@ -202,15 +202,34 @@ describe('the teacher view', () => {
         expect(now.phase).toBe('playing');
     });
 
+    it('can stay paused after a rest, and has the tempo back then', async () => {
+        const { advance, settle } = await teacher();
+        await play();
+        await advance(60000);
+        await settle();
+        // It would be for the track after the one that waits.
+        expect(screen.queryByRole('button', { name: '2 BPM faster' })).toBeNull();
+        await advance(1000);
+        await press('Stay paused');
+        await advance(60000);
+        expect(now.phase).toBe('paused');
+        says('Paused');
+        expect(button('2 BPM faster')).toBeTruthy();
+        await press('Play');
+        await advance(100);
+        expect(now.phase).toBe('playing');
+        expect(screen.getByText('Track b')).toBeTruthy();
+    });
+
     it('drops a press on Next that lands on "+15 s", and the other way round', async () => {
         const { advance, settle } = await teacher();
         await play();
         await advance(60000);
         await settle();
-        const second = () => button('Rest 15 seconds longer').parent!.props.pointerEvents;
-        expect(second()).toBe('none');
+        const taken = () => ['Rest 15 seconds longer', 'Stay paused'].map(name => button(name).parent!.props.pointerEvents);
+        expect(taken()).toEqual(['none', 'none']);
         await advance(1000);
-        expect(second()).toBe('auto');
+        expect(taken()).toEqual(['auto', 'auto']);
     });
 
     it('has another button for each: a finger that is down on one does not press the other', async () => {
@@ -303,7 +322,7 @@ describe('the teacher view', () => {
         });
         await advance(1000);
         expect(screen.getByText('Tempo 1 of 2')).toBeTruthy();
-        expect(screen.getByText('then 150')).toBeTruthy();
+        expect(screen.getByText('then 150–155')).toBeTruthy();
         expect(screen.queryByRole('button', { name: '2 BPM faster' })).toBeNull();
     });
 

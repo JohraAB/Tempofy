@@ -38,7 +38,7 @@ export const TeacherScreen = ({ navigation }: any) => {
 const TeacherView = ({ navigation }: any) => {
     const view = useNowPlayingView();
     const state = useTeacherState(view);
-    const { nextTrack, restStartsTrack, skipToNext, skipRest, extendRest, togglePlayPause } = useContext(NowPlayingContext);
+    const { nextTrack, restStartsTrack, skipToNext, skipRest, extendRest, cancelAutoResume, togglePlayPause } = useContext(NowPlayingContext);
     const { restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
     const { allTempos } = useContext(TempoContext);
@@ -61,9 +61,9 @@ const TeacherView = ({ navigation }: any) => {
     const failed = status === 'failed';
     const noContact = useNoContact(status === 'playing' && !remoteConnected);
 
-    // "+15 s" comes where Next was, and the other way round: a press that was
-    // meant for the one before is dropped. The big button has its guard in the
-    // engine's context.
+    // "+15 s" comes where Next was, and "Stay paused" where the tempo was, and
+    // the other way round: a press that was meant for the one before is
+    // dropped. The big button has its guard in the engine's context.
     const justMoved = useJustMoved(resting ? 'rest' : disconnected || status === 'none' ? 'other' : 'music');
 
     const body = () => {
@@ -79,7 +79,7 @@ const TeacherView = ({ navigation }: any) => {
         return (
             <>
                 <View style={[styles.main, { columnGap: layout.gap, flexDirection: layout.landscape ? 'row' : 'column', rowGap: layout.gap }]}>
-                    <Tempo layout={layout} tempo={view.tempo} next={waiting} dimmed={disconnected || failed} />
+                    <Tempo layout={layout} tempo={view.tempo} next={waiting} dimmed={disconnected || failed || status === 'paused'} />
                     {disconnected ? <TeacherProblem layout={layout} title="Stopped" message="Lost the connection to Spotify." />
                         : failed ? <TeacherProblem layout={layout} title="Stopped" message={`Couldn't play ${title}.`} />
                             : <TeacherPanel layout={layout} status={status} state={state} />}
@@ -107,11 +107,18 @@ const TeacherView = ({ navigation }: any) => {
         if (disconnected) {
             return <BigButton layout={layout} title="Reconnect" color="primary" on="onPrimary" loading={retrying} onPress={retry} />;
         }
-        const playing = status === 'playing';
+        const playing = status === 'playing' || status === 'starting';
         // The keys: a finger that is down while one button takes the place of another presses neither.
         return (
             <>
-                <TeacherTempo layout={layout} view={view} />
+                {/* No tempo in a rest: the next track is chosen by then, and it would be for the one after it. */}
+                <View pointerEvents={justMoved ? 'none' : 'auto'} style={resting && { flexDirection: 'row', width: 2 * layout.step + layout.asked }}>
+                    {resting ? (
+                        <BigButton key="stay" layout={layout} title="Stay paused" icon="pause" color="border" onPress={cancelAutoResume} />
+                    ) : (
+                        <TeacherTempo key="tempo" layout={layout} view={view} />
+                    )}
+                </View>
                 {resting ? (
                     <BigButton key="start" layout={layout} title="Start now" icon="play" color="info" on="onLight" share={1.4} label={restStartsTrack ? 'Start the next track now' : 'Start the music now'} onPress={skipRest} />
                 ) : failed ? (
@@ -198,7 +205,7 @@ const NextTrack = ({ layout: { font, gap }, title, tempo }: { layout: TeacherLay
     <View accessible accessibilityLabel={`Next track: ${title}${tempo === null ? '' : `, ${tempo} BPM`}`} style={[styles.share, styles.next, { columnGap: gap }]}>
         {tempo !== null && (
             <View style={styles.badge}>
-                <Text allowFontScaling={false} style={[styles.title, { fontSize: font.title }]}>{tempo}</Text>
+                <Text allowFontScaling={false} style={[styles.title, { fontSize: font.badge }]}>{tempo}</Text>
             </View>
         )}
         <View style={styles.share}>
@@ -224,7 +231,7 @@ const styles = StyleSheet.create({
     artist: { color: colors.textMuted, fontFamily: fonts.body },
     warning: { color: colors.warning },
     next: { alignItems: 'center', flexDirection: 'row' },
-    badge: { backgroundColor: colors.border, borderRadius: 16, paddingHorizontal: 18, paddingVertical: 8 },
+    badge: { backgroundColor: colors.border, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 2 },
     nextTitle: { color: colors.text, fontFamily: fonts.bodySemibold },
     none: { alignItems: 'center', flex: 1, justifyContent: 'center' },
     heading: { color: colors.text, fontFamily: fonts.headingBold, textAlign: 'center' },
