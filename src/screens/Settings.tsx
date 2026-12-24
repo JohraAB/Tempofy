@@ -30,10 +30,10 @@ const SIGNALS: readonly SegmentOption<SignalMode>[] = [
 ];
 
 const SIGNAL_TEXT: Record<SignalMode, string> = {
-    off: 'Tells you 5 s before the timer stops, starts or changes the music.',
-    sound: 'Two short tones, 5 s before the timer stops, starts or changes the music. Heard in silent mode too, like the music.',
-    vibration: 'The phone vibrates twice, 5 s before the timer stops, starts or changes the music.',
-    both: 'Two short tones, and the phone vibrates twice, 5 s before the timer stops, starts or changes the music. The tones are heard in silent mode too, like the music.',
+    off: 'Tells you 5\u00a0s before the timer stops, starts or changes the music.',
+    sound: 'Two short tones, 5\u00a0s before the timer stops, starts or changes the music. Heard in silent mode too, like the music.',
+    vibration: 'The phone vibrates twice, 5\u00a0s before the timer stops, starts or changes the music.',
+    both: 'Two short tones, and the phone vibrates twice, 5\u00a0s before the timer stops, starts or changes the music. The tones are heard in silent mode too, like the music.',
 };
 
 const seconds = (value: number) => formatSeconds(value * 1000);
