@@ -7,8 +7,8 @@ public class WatchLinkModule: Module {
 
     Events("onCommand")
 
-    OnStartObserving {
-      DispatchQueue.main.async { [weak self] in
+    OnStartObserving { [weak self] in
+      DispatchQueue.main.async {
         WatchLink.shared.onCommand = { id, command in
           self?.sendEvent("onCommand", ["id": id, "command": command])
         }
