@@ -178,6 +178,23 @@ describe('SettingsContext', () => {
         expect(result.current.tempoMode).toBe('single');
     });
 
+    it('keeps what 5.0 stored, and gives what came after it its default', async () => {
+        const stored = {
+            introSkipTime: '10000', outroSkipTime: '0', autoSkipTime: '75000', timerMode: 'skip', afterRest: 'sameTrack',
+            restPattern: '[20000,60000]', bpmRange: '8', tempoMode: 'pattern', tempoPattern: '[150,110,130]',
+        };
+        await Promise.all(Object.entries(stored).map(([key, value]) => AsyncStorage.setItem(key, value)));
+
+        const { result } = await setup();
+
+        await waitFor(() => expect(result.current.autoSkipTime).toBe(75000));
+        expect(result.current).toMatchObject({
+            introSkipTime: 10000, outroSkipTime: 0, timerMode: 'skip', afterRest: 'sameTrack',
+            restPattern: [20000, 60000], bpmRange: 8, tempoMode: 'pattern', tempoPattern: [150, 110, 130],
+            softTransitions: true, signalMode: 'off', dance: 'waltz', danceBars: 28, danceHalfDouble: false,
+        });
+    });
+
     it('a setter changes the value and stores it under the same key', async () => {
         const { result } = await setup();
         await waitFor(() => expect(AsyncStorage.getItem).toHaveBeenCalledTimes(STORED_KEYS));

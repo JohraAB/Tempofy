@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { systemClock } from '../engine/clock';
 import { DeadlineTicker } from '../engine/deadlineTicker';
@@ -59,6 +59,8 @@ interface NowPlayingContextValue {
     applySettings: (settings: Settings, chosen?: { tempo: number | null; source: TrackSource }) => void;
     /** Changes the one tempo from anywhere; the queue is rebuilt from the playlist it came from. */
     setSelectedTempo: (tempo: number | null) => void;
+    /** Stores a tempo pattern and has it apply at once, so that Next right after it goes by the new one. */
+    moveTempoPattern: (pattern: number[]) => void;
     /** The playlist the queue comes from and its matching tracks. */
     selection: EngineSnapshot['selection'];
     /** The track that was on when the tempo was last chosen. The new tempo is for the tracks after it. */
@@ -125,6 +127,7 @@ const defaultValue: NowPlayingContextValue = {
     chooseTempo: noop,
     applySettings: noop,
     setSelectedTempo: noop,
+    moveTempoPattern: noop,
     selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], order: [], shuffled: false, revision: 0 },
     tempoChosenDuring: null,
     targetTrack: undefined,
@@ -182,6 +185,7 @@ export const NowPlayingContextProvider = (props: Props) => {
     const {
         introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions, signalMode,
         dance, danceBars, danceHalfDouble,
+        setTempoPattern,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
@@ -222,7 +226,9 @@ export const NowPlayingContextProvider = (props: Props) => {
     const timeLeft = useSyncExternalStore(countdownTicker.subscribe, countdownTicker.getSnapshot);
     const restTimeLeft = useSyncExternalStore(restTicker.subscribe, restTicker.getSnapshot);
 
+    const configRef = useRef(config);
     useEffect(() => {
+        configRef.current = config;
         engine.configure(config);
     }, [engine, config]);
 
@@ -351,6 +357,10 @@ export const NowPlayingContextProvider = (props: Props) => {
                 tempoChosen();
                 engine.setTempo(tempo);
             },
+            moveTempoPattern: (pattern: number[]) => {
+                setTempoPattern(pattern);
+                engine.configure({ ...configRef.current, tempoPattern: pattern });
+            },
             cancelAutoResume: () => {
                 acted();
                 engine.holdRest();
@@ -363,7 +373,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             extendRest: (ms: number) => engine.extendRest(ms),
             retry: () => engine.retry(),
         };
-    }, [engine, taps, nextTaps]);
+    }, [engine, taps, nextTaps, setTempoPattern]);
 
     const value = useMemo<NowPlayingContextValue>(() => ({
         ...commands,

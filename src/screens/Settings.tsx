@@ -13,6 +13,7 @@ import { formatRests, formatSeconds } from '../helpers/format';
 import { SIGNAL_MODES, giveSignal, usableSignal } from '../helpers/signal';
 import { SignalMode } from '../helpers/types';
 import { spotifyFader } from '../spotify/fader';
+import { canHearRemote } from '../helpers/remoteKeys';
 import { colors, radii, spacing } from '../theme';
 
 /** Intro and outro, in seconds. */
@@ -115,6 +116,21 @@ export const SettingScreen = ({ navigation }: any) => {
                             ios_backgroundColor={colors.borderStrong}
                         />
                     </View>
+                )}
+                {canHearRemote && (
+                    <Pressable
+                        onPress={() => navigation.push('Remote')}
+                        accessibilityRole="button"
+                        accessibilityLabel="Remote control"
+                        accessibilityHint="Opens what the buttons of a remote do, to change it"
+                        style={({ pressed }) => [styles.link, styles.divided, pressed && styles.pressed]}
+                    >
+                        <View style={styles.linkText}>
+                            <AppText variant="rowTitle">Remote control</AppText>
+                            <AppText variant="secondary" color="textMuted">Play faster or slower tracks from the floor.</AppText>
+                        </View>
+                        <Icon name="chevron-right" size={20} />
+                    </Pressable>
                 )}
             </Card>
 

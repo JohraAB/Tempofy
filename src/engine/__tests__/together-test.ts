@@ -3,7 +3,8 @@ import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 import { PlayingSpotify, numbers } from '../testing/spotify';
 
 // Features that were made apart, together: a phone that was locked, soft
-// transitions, new times, Undo, the signal, saved setups and dances.
+// transitions, new times, Undo, the signal, saved setups, dances and a pattern
+// that is moved with a remote.
 
 const MINUTE = 60000;
 const many = Array.from({ length: 30 }, (_, index) => track(`t${index}`, 100 + index * 2));
@@ -179,6 +180,12 @@ describe('Undo', () => {
         await advance(1000);
         expect(player.calls.filter(call => /^(play|seek|pause)/.test(call))).toEqual([]);
         expect(snapshot().queue.map(({ id }) => id)).toEqual(queue);
+    });
+
+    it('ends when the remote moves the tempo pattern', async () => {
+        const { engine, snapshot } = await tapped({ tempoMode: 'pattern', tempoPattern: [150, 110] });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [145, 105] });
+        expect(snapshot().undo).toBeNull();
     });
 
     it('stays when the same settings come once more, as after each choice', async () => {

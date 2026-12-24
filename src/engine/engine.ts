@@ -2,7 +2,7 @@ import { TempoWindow, filterByTempo, filterByWindows, shuffle } from '../helpers
 import { AfterRest, PlaybackControls, PlayerState, TimerMode, TrackObject } from '../helpers/types';
 import { Clock } from './clock';
 import { codeOf, isConnectionError } from '../spotify/errors';
-import { DEFAULT_REST_PATTERN, REST_PATTERN_LIMITS, TempoMode, sameList } from './patterns';
+import { DEFAULT_REST_PATTERN, REST_PATTERN_LIMITS, TempoMode, isSamePatternMoved, sameList } from './patterns';
 import { PlanEntry, TempoPlan } from './tempoPlan';
 
 // The playback engine: what plays, for how long, and what comes next. A state
@@ -484,6 +484,8 @@ export class PlaybackEngine {
     /** What `retry()` does in the error phase. */
     private retryBody: FlowBody | null = null;
     /** The queued track that could not be played; Next passes over it. */
+    /** Where the track that is being started stands in a pattern that was changed since. */
+    private arrived: { track: TrackObject; step: number | null; place: number | null } | null = null;
     private failedEntry: PlanEntry | null = null;
     /** The track of the error phase, for the screens; also when Next does not pass over it. */
     private failedOnScreen: PlanEntry | null = null;
@@ -670,7 +672,7 @@ export class PlaybackEngine {
             this.selectionTempo = chosen.tempo;
         }
         if (this.source && (filterChanged || chosen)) {
-            this.rebuildQueue();
+            this.rebuildQueue(!modeChanged && isSamePatternMoved(previous.tempoPattern, config.tempoPattern));
         }
         this.publish();
         if (previous.softTransitions !== config.softTransitions) {
@@ -906,6 +908,7 @@ export class PlaybackEngine {
         // Under a pattern the rows are in the order of the steps, not shuffled.
         this.takeSource(source, this.config.tempoMode === 'pattern' ? false : undefined);
         this.restIndex = 0;
+        this.arrived = null;
         this.history = [];
         this.startsFresh = true;
         // The list the track was picked from, and the tempo it was narrowed
@@ -984,6 +987,7 @@ export class PlaybackEngine {
             this.publish();
             return;
         }
+        this.arrived = null;
         const entry = first;
         this.rememberReplaced(before);
         this.round = this.listed;
@@ -3071,7 +3075,9 @@ export class PlaybackEngine {
             }
         }
         // The pattern may have changed while the track was being started.
-        this.current = { track: entry.track, step: this.plan ? this.plan.stepOf(entry.track, entry.step) : null };
+        const arrived = this.arrived?.track === entry.track ? this.arrived : this.plan?.locate(entry, true);
+        this.current = { track: entry.track, step: this.plan ? arrived?.step ?? null : null, place: arrived?.place ?? null };
+        this.arrived = null;
         this.guard = confirmed ? null : { uri: entry.track.uri, until: this.clock.now() + TRACK_CHANGE_GUARD_MS };
         if (this.absence) {
             // What was running when the app left has come to another track.
@@ -3133,9 +3139,10 @@ export class PlaybackEngine {
      * Builds the queue again from the playlist and the tempo filter. The
      * track that is playing is left out, so it does not come up again straight
      * away. When no track matches, the queue is kept: a tempo no track has
-     * must not stop the music.
+     * must not stop the music. `moved`: the pattern has the steps it had, at
+     * the same or other tempos, so it goes on from where it was.
      */
-    private rebuildQueue(): void {
+    private rebuildQueue(moved = true): void {
         const source = this.source;
         if (!source) {
             return;
@@ -3144,18 +3151,17 @@ export class PlaybackEngine {
         // A track that is being started right now counts as playing too, and
         // so does one that failed and may be tried again.
         const arriving: PlanEntry | undefined = this.target
-            ?? (this.phase === 'error' && this.error ? this.failedEntry ?? { track: this.error.track, step: null } : undefined);
+            ?? (this.phase === 'error' && this.error ? this.failedEntry ?? this.failedOnScreen ?? { track: this.error.track, step: null } : undefined);
         this.revision++;
         if (this.config.tempoMode === 'pattern') {
             const plan = this.makePlan();
             this.listed = plan.matching(source.tracks);
             if (this.listed.length === 0) {
-                this.keepQueue();
+                this.keepQueue(moved);
                 return;
             }
-            const step = current ? plan.stepOf(current.track, current.step) : null;
             if (current) {
-                this.current = { track: current.track, step };
+                this.current = { track: current.track, ...plan.locate(current, moved) };
                 plan.markPlayed(current.track);
             }
             if (arriving) {
@@ -3165,7 +3171,10 @@ export class PlaybackEngine {
                 const { track, step: before } = this.failedOnScreen;
                 this.failedOnScreen = { track, step: plan.stepOf(track, before) };
             }
-            plan.continueAfter(arriving ? plan.stepOf(arriving.track, arriving.step) : step);
+            const before = arriving && this.arrived?.track === arriving.track ? this.arrived : arriving;
+            const arrived = arriving && before ? plan.locate({ ...before, track: arriving.track }, moved) : null;
+            this.arrived = arriving && arrived ? { track: arriving.track, ...arrived } : null;
+            plan.continueAfter((arrived ?? this.current)?.place ?? null);
             this.plan = plan;
             this.upcoming = [];
             this.history = [];
@@ -3197,7 +3206,7 @@ export class PlaybackEngine {
     }
 
     /** No track matches the filter: what is queued stays, but no longer belongs to a tempo pattern. */
-    private keepQueue(): void {
+    private keepQueue(moved = false): void {
         if (this.plan) {
             const kept = [...(this.current ? [this.current] : []), ...this.upcoming].map(({ track }) => track);
             this.round = kept.filter((track, index) => kept.findIndex(({ id }) => id === track.id) === index);
@@ -3205,7 +3214,7 @@ export class PlaybackEngine {
         this.plan = null;
         this.upcoming = this.upcoming.map(({ track }) => ({ track, step: null }));
         if (this.current) {
-            this.current = { track: this.current.track, step: null };
+            this.current = { track: this.current.track, step: null, place: moved ? this.current.step ?? this.current.place : null };
         }
         if (this.failedOnScreen) {
             this.failedOnScreen = { track: this.failedOnScreen.track, step: null };

@@ -56,3 +56,15 @@ it('does not take the tempo that already applies', async () => {
     await act(async () => { result.current.choose(128); });
     expect(onChoose).not.toHaveBeenCalled();
 });
+
+it('takes a press from somewhere else first, so that the last press counts', async () => {
+    const screen = await setup();
+    const remote = await setup();
+    const order: string[] = [];
+    screen.onChoose.mockImplementation(tempo => order.push(`screen ${tempo}`));
+    remote.onChoose.mockImplementation(tempo => order.push(`remote ${tempo}`));
+    await act(async () => { screen.result.current.step(10); });
+    await act(async () => { remote.result.current.step(-2); remote.result.current.step(-2); });
+    await act(async () => { jest.advanceTimersByTime(TEMPO_SETTLE_MS); });
+    expect(order).toEqual(['screen 138', 'remote 124']);
+});
