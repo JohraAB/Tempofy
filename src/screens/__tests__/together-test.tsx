@@ -109,6 +109,21 @@ describe('a dance', () => {
         expect(now.selection.listed.map(({ id }) => id)).toEqual(['waltz', 'slower']);
     });
 
+    it('has its tracks in bars a minute in the teacher view, as in the player', async () => {
+        const { advance, settle } = await teacher({ ...dance, timerMode: 'rest', autoSkipTime: 60000, restPattern: [20000] });
+        await play(null);
+        // 87 and 81 BPM, three beats to a bar.
+        expect(screen.getByLabelText('29 bars a minute')).toBeTruthy();
+        expect(screen.getByLabelText('Next track: Track slower, 27 bars a minute')).toBeTruthy();
+        await advance(60000);
+        await settle();
+        expect(screen.getByLabelText('Next track, 27 bars a minute')).toBeTruthy();
+        expect(screen.getByText('Next bars')).toBeTruthy();
+        await advance(16000);
+        expect(screen.getByText('27 bars')).toBeTruthy();
+        expect(screen.queryByText(/BPM/)).toBeNull();
+    });
+
     it('that no track has is said in the teacher view', async () => {
         await teacher({ ...dance, dance: 'jive', danceBars: 42 });
         await play(null);

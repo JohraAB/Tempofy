@@ -12,14 +12,13 @@ import { TeacherTempo } from '../components/teacher/TeacherTempo';
 import { TimeButton, TimeChooser } from '../components/teacher/TimeChooser';
 import { useTeacherRoom } from '../components/teacher/useTeacherRoom';
 import { useTeacherState } from '../components/teacher/useTeacherState';
+import { TrackSpeed, useTrackSpeed } from '../components/teacher/useTrackSpeed';
 import { Icon, ScreenContainer, useJustMoved, useWindowControls } from '../components/ui';
 import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { AppContext } from '../context/SpotifyContext';
-import { TempoContext } from '../context/TempoContext';
 import { REST_PATTERN_LIMITS } from '../engine/patterns';
 import { TeacherLayout, teacherLayout } from '../helpers/teacherLayout';
-import { tempoOf } from '../helpers/tempo';
 import { useTeacherTime } from '../helpers/useTeacherTime';
 import { colors, fonts, radii } from '../theme';
 import { PlayerScreen } from './Player';
@@ -41,7 +40,7 @@ const TeacherView = ({ navigation }: any) => {
     const { nextTrack, restStartsTrack, skipToNext, skipRest, extendRest, cancelAutoResume, togglePlayPause } = useContext(NowPlayingContext);
     const { restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
-    const { allTempos } = useContext(TempoContext);
+    const { inBars, speedOf, speedOfTrack } = useTrackSpeed();
     const { remoteConnected } = useContext(AppContext);
     const { retry, retrying } = useRetry();
     const [time, chooseTime] = useTeacherTime();
@@ -79,7 +78,7 @@ const TeacherView = ({ navigation }: any) => {
         return (
             <>
                 <View style={[styles.main, { columnGap: layout.gap, flexDirection: layout.landscape ? 'row' : 'column', rowGap: layout.gap }]}>
-                    <Tempo layout={layout} tempo={view.tempo} next={waiting} dimmed={disconnected || failed || status === 'paused'} />
+                    <Tempo layout={layout} speed={speedOf(view.tempo)} unit={inBars ? 'bars' : 'BPM'} next={waiting} dimmed={disconnected || failed || status === 'paused'} />
                     {disconnected ? <TeacherProblem layout={layout} title="Stopped" message="Lost the connection to Spotify." />
                         : failed ? <TeacherProblem layout={layout} title="Stopped" message={`Couldn't play ${title}.`} />
                             : <TeacherPanel layout={layout} status={status} state={state} />}
@@ -93,7 +92,7 @@ const TeacherView = ({ navigation }: any) => {
                     </View>
                     {/* While the next track waits for the rest to end, that one is named already. */}
                     {!waiting && !disconnected && view.track && nextTrack && (
-                        <NextTrack layout={layout} title={nextTrack.name} tempo={tempoOf(nextTrack, allTempos)} />
+                        <NextTrack layout={layout} title={nextTrack.name} speed={speedOfTrack(nextTrack)} />
                     )}
                 </View>
             </>
@@ -179,33 +178,34 @@ const TeacherView = ({ navigation }: any) => {
 
 interface TempoProps {
     layout: TeacherLayout;
-    tempo: number | null;
+    speed: TrackSpeed | null;
+    unit: 'BPM' | 'bars';
     /** Of the track that waits for the rest to end. */
     next: boolean;
     dimmed: boolean;
 }
 
 /** The largest thing there is: the tempo of the track. */
-const Tempo = ({ layout, tempo, next, dimmed }: TempoProps) => {
+const Tempo = ({ layout, speed, unit, next, dimmed }: TempoProps) => {
     const { font, figure, landscape } = layout;
-    const caption = next ? 'Next BPM' : 'BPM';
+    const caption = next ? `Next ${unit}` : unit === 'bars' ? 'Bars' : unit;
     return (
         <View
             accessible
-            accessibilityLabel={tempo === null ? 'No BPM yet' : `${next ? 'Next track, ' : ''}${tempo} BPM`}
+            accessibilityLabel={speed === null ? 'No BPM yet' : `${next ? 'Next track, ' : ''}${speed.spoken}`}
             style={[styles.tempo, landscape ? { width: figure } : { height: figure }, dimmed && styles.dimmed]}
         >
             <Text allowFontScaling={false} style={[styles.caption, { fontSize: font.caption, lineHeight: font.caption * 1.2 }]}>{caption}</Text>
-            <BigNumber size={font.tempo}>{tempo === null ? '–' : String(tempo)}</BigNumber>
+            <BigNumber size={font.tempo}>{speed === null ? '–' : String(speed.value)}</BigNumber>
         </View>
     );
 };
 
-const NextTrack = ({ layout: { font, gap }, title, tempo }: { layout: TeacherLayout; title: string; tempo: number | null }) => (
-    <View accessible accessibilityLabel={`Next track: ${title}${tempo === null ? '' : `, ${tempo} BPM`}`} style={[styles.share, styles.next, { columnGap: gap }]}>
-        {tempo !== null && (
+const NextTrack = ({ layout: { font, gap }, title, speed }: { layout: TeacherLayout; title: string; speed: TrackSpeed | null }) => (
+    <View accessible accessibilityLabel={`Next track: ${title}${speed === null ? '' : `, ${speed.spoken}`}`} style={[styles.share, styles.next, { columnGap: gap }]}>
+        {speed !== null && (
             <View style={styles.badge}>
-                <Text allowFontScaling={false} style={[styles.title, { fontSize: font.badge }]}>{tempo}</Text>
+                <Text allowFontScaling={false} style={[styles.title, { fontSize: font.badge }]}>{speed.value}</Text>
             </View>
         )}
         <View style={styles.share}>

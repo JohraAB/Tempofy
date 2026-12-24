@@ -1,12 +1,11 @@
 import { useContext, useEffect, useState } from 'react';
 import { NowPlayingContext, TimeLeftContext } from '../../context/NowPlayingContext';
 import { SettingsContext } from '../../context/SettingsContext';
-import { TempoContext } from '../../context/TempoContext';
 import { formatClock, formatSeconds } from '../../helpers/format';
-import { tempoOf } from '../../helpers/tempo';
 import { ColorName } from '../../theme';
 import { NowPlayingView } from '../player/useNowPlayingView';
 import { IconName } from '../ui';
+import { useTrackSpeed } from './useTrackSpeed';
 
 /** The last seconds before a change, in ms: fewer in a short part or rest. */
 const SOON_MS = 5000;
@@ -49,13 +48,10 @@ export const useTeacherState = ({ status, duration, track }: NowPlayingView): Te
     } = useContext(NowPlayingContext);
     const { timerMode } = useContext(SettingsContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
-    const { allTempos } = useContext(TempoContext);
+    const { speedOfTrack } = useTrackSpeed();
     const position = usePosition();
 
-    const tempoAhead = (track: typeof nextTrack) => {
-        const tempo = track && tempoOf(track, allTempos);
-        return tempo ? `${tempo} BPM` : '';
-    };
+    const tempoAhead = (track: typeof nextTrack) => speedOfTrack(track)?.text ?? '';
 
     if (status === 'resting') {
         const left = restTimeLeft ?? 0;
