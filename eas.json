@@ -36,6 +36,15 @@
       "env": {
         "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       }
+    },
+    "testflight-watch": {
+      "extends": "production",
+      "environment": "production",
+      "channel": "testflight-watch",
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true",
+        "TEMPOFY_WATCH_APP": "1"
+      }
     }
   },
   "submit": {
