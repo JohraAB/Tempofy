@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { RemoteKeysView } from '../../../modules/expo-remote-keys';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
@@ -17,7 +17,7 @@ import { useDanceTempo } from '../../helpers/useDanceTempo';
 import { useTempoStepper } from '../../helpers/useTempoStepper';
 import { useCurrentRoute } from '../../navigation';
 import { useNowPlayingView } from '../player/useNowPlayingView';
-import { HOLD_DELAY_MS, HOLD_REPEAT_MS } from '../ui';
+import { HOLD_DELAY_MS, HOLD_REPEAT_MS, useJustMoved } from '../ui';
 import { TempoAnnouncement } from './TempoAnnouncement';
 
 /** How long the large tempo stays after the last press. */
@@ -134,6 +134,10 @@ export const RemoteControl = () => {
 
     // ---- What is on screen --------------------------------------------------
 
+    // It covers Pause and Next. A tap that comes just after it has gone, or the
+    // second tap of two, was meant for it and not for what is under it.
+    const justGone = useJustMoved(shown ? 'there' : 'gone') && !shown;
+
     useEffect(() => {
         if (!shown) return;
         const timer = setTimeout(() => setShown(null), SHOWN_MS);
@@ -201,6 +205,7 @@ export const RemoteControl = () => {
             {/* Signed out there is nothing to change, and a sign-in page may want the keyboard. */}
             {RemoteKeysView && (isConnected || route === 'Remote') && <RemoteKeysView style={styles.keys} />}
             {announcement()}
+            {justGone && <View testID="remote-gone" collapsable={false} style={StyleSheet.absoluteFill} />}
         </>
     );
 };
