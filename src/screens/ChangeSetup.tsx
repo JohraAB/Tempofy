@@ -78,8 +78,7 @@ const Editor = ({ setup, others, now, keep, remove, navigation }: EditorProps) =
             {setupNamed(others, draft.name) && (
                 <AppText variant="secondary" color="textMuted" style={styles.note}>Another setup has this name too.</AppText>
             )}
-            <SetupSettings settings={draft} />
-            {/* One button in one place: a second press takes the first one back. */}
+            {/* Above the list, which gets longer or shorter: a second press takes the first one back. */}
             <Button
                 title={replaced ? 'Put the saved settings back' : 'Use the current settings instead'}
                 variant="tonal"
@@ -91,6 +90,7 @@ const Editor = ({ setup, others, now, keep, remove, navigation }: EditorProps) =
             {!replaced && sameSettings(now, setup) && (
                 <AppText variant="secondary" color="textMuted" align="center" style={styles.note}>These are the current settings.</AppText>
             )}
+            <SetupSettings settings={draft} />
             <Button title="Delete this setup" variant="secondary" size="medium" onPress={onDelete} style={styles.action} />
         </ScreenContainer>
     );

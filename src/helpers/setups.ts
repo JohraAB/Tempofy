@@ -34,6 +34,8 @@ export interface SavedSetups {
     setups: Setup[];
     /** By playlist: the setup that was last used with it. */
     lastUsed: Record<string, string>;
+    /** What this version cannot use, perhaps from a newer one. It is stored again as it was. */
+    unread?: unknown[];
 }
 
 export const NO_SETUPS: SavedSetups = { setups: [], lastUsed: {} };
@@ -159,22 +161,30 @@ export const parseSetups = (raw: string | null): SavedSetups => {
     }
     if (!isObject(stored) || !Array.isArray(stored.setups)) return NO_SETUPS;
     const setups: Setup[] = [];
-    for (const setup of stored.setups.map(readSetup)) {
-        if (setup && !setups.some(({ id }) => id === setup.id)) setups.push(setup);
+    const unread: unknown[] = [];
+    for (const value of stored.setups) {
+        const setup = readSetup(value);
+        if (!setup) unread.push(value);
+        else if (!setups.some(({ id }) => id === setup.id)) setups.push(setup);
     }
     const lastUsed = Object.entries(isObject(stored.lastUsed) ? stored.lastUsed : {})
         .filter((entry): entry is [string, string] => setups.some(({ id }) => id === entry[1]));
-    return { setups, lastUsed: Object.fromEntries(lastUsed) };
+    return { setups, lastUsed: Object.fromEntries(lastUsed), ...(unread.length > 0 && { unread }) };
 };
+
+export const serialiseSetups = ({ setups, lastUsed, unread = [] }: SavedSetups): string => (
+    JSON.stringify({ setups: [...setups, ...unread], lastUsed })
+);
 
 // ---- Changes ----------------------------------------------------------------
 
 /** Adds a setup, or gives the one with that name these settings. It is the one last used with the playlist then. */
 export const addSetup = (saved: SavedSetups, name: string, { tempo, timer }: SetupSettings, playlistId: string): SavedSetups => {
     const old = setupNamed(saved.setups, name);
-    const id = old?.id ?? String(Math.max(0, ...saved.setups.map(setup => Number(setup.id) || 0)) + 1);
+    const id = old?.id ?? String(Math.max(0, ...[...saved.setups, ...(saved.unread ?? [])].map(setup => Number((setup as Partial<Setup> | null)?.id) || 0)) + 1);
     const setup: Setup = { id, name: name.trim(), tempo, timer };
     return {
+        ...saved,
         setups: old ? saved.setups.map(other => (other === old ? setup : other)) : [...saved.setups, setup],
         lastUsed: { ...saved.lastUsed, [playlistId]: id },
     };
@@ -187,6 +197,7 @@ export const changeSetup = (saved: SavedSetups, id: string, name: string, { temp
 });
 
 export const removeSetup = (saved: SavedSetups, id: string): SavedSetups => ({
+    ...saved,
     setups: saved.setups.filter(setup => setup.id !== id),
     lastUsed: Object.fromEntries(Object.entries(saved.lastUsed).filter(([, used]) => used !== id)),
 });

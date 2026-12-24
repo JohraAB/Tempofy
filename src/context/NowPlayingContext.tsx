@@ -48,6 +48,8 @@ interface NowPlayingContextValue {
     playInOrder: (source: TrackSource, tempo: number | null) => void;
     /** A tempo was chosen on a playlist: its matching tracks become the queue. */
     chooseTempo: (tempo: number | null, source: TrackSource) => void;
+    /** Takes several settings and a playlist's tempo at once, so that the queue is built from all of them together. */
+    applySettings: (settings: EngineConfig, tempo: number | null, source: TrackSource) => void;
     /** Changes the one tempo from anywhere; the queue is rebuilt from the playlist it came from. */
     setSelectedTempo: (tempo: number | null) => void;
     /** The playlist the queue comes from and its matching tracks. */
@@ -106,6 +108,7 @@ const defaultValue: NowPlayingContextValue = {
     playShuffled: noop,
     playInOrder: noop,
     chooseTempo: noop,
+    applySettings: noop,
     setSelectedTempo: noop,
     selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], order: [], shuffled: false, revision: 0 },
     tempoChosenDuring: null,
@@ -293,6 +296,12 @@ export const NowPlayingContextProvider = (props: Props) => {
             chooseTempo: (tempo: number | null, source: TrackSource) => {
                 tempoChosen();
                 engine.chooseTempo(tempo, source);
+            },
+            applySettings: ({
+                introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern,
+            }: EngineConfig, tempo: number | null, source: TrackSource) => {
+                tempoChosen();
+                engine.configure({ introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern }, { tempo, source });
             },
             setSelectedTempo: (tempo: number | null) => {
                 tempoChosen();

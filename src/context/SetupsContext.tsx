@@ -10,6 +10,7 @@ import {
     markUsed,
     parseSetups,
     removeSetup,
+    serialiseSetups,
 } from '../helpers/setups';
 
 /** Where they are kept on the phone. Older versions of the app do not know it, and leave it alone. */
@@ -64,20 +65,22 @@ export const SetupsContextProvider = ({ children }: { children: React.ReactNode 
     }, [read]);
 
     const commands = useMemo(() => {
-        const change = (make: (old: SavedSetups) => SavedSetups) => {
+        const change = (make: (old: SavedSetups) => SavedSetups, matters = true) => {
             if (!readyRef.current) return;
             const next = make(savedRef.current);
             savedRef.current = next;
             setSaved(next);
             writingRef.current = writingRef.current
-                .then(() => AsyncStorage.setItem(SETUPS_KEY, JSON.stringify(next)))
-                .catch(() => Alert.alert('Not saved on the phone', 'The change to your setups is lost when Tempofy closes. The phone may be full.'));
+                .then(() => AsyncStorage.setItem(SETUPS_KEY, serialiseSetups(next)))
+                .catch(() => {
+                    if (matters) Alert.alert('Not saved on the phone', 'The change to your setups is lost when Tempofy closes. The phone may be full.');
+                });
         };
         return {
             saveSetup: (name: string, settings: SetupSettings, playlistId: string) => change(old => addSetup(old, name, settings, playlistId)),
             updateSetup: (id: string, name: string, settings: SetupSettings) => change(old => changeSetup(old, id, name, settings)),
             deleteSetup: (id: string) => change(old => removeSetup(old, id)),
-            setupUsed: (id: string, playlistId: string) => change(old => markUsed(old, id, playlistId)),
+            setupUsed: (id: string, playlistId: string) => change(old => markUsed(old, id, playlistId), false),
         };
     }, []);
 

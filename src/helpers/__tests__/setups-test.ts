@@ -1,6 +1,6 @@
 import { defaultSettings } from '../settings';
 import {
-    NO_SETUPS, SavedSetups, Setup, addSetup, captureSetup, changeSetup, markUsed, parseSetups, removeSetup, sameSettings, settingsOf, setupInUse, setupRows, tempoText, timerText,
+    serialiseSetups, NO_SETUPS, SavedSetups, Setup, addSetup, captureSetup, changeSetup, markUsed, parseSetups, removeSetup, sameSettings, settingsOf, setupInUse, setupRows, tempoText, timerText,
 } from '../setups';
 
 const settings = { ...defaultSettings, bpmRange: 5, autoSkipTime: 60000, restPattern: [20000, 60000], tempoPattern: [150, 110] };
@@ -100,6 +100,13 @@ describe('in storage', () => {
         expect(parseSetups(raw)).toEqual(NO_SETUPS);
     });
 
+    it('stores what it cannot use again, and does not give its id to another', () => {
+        const newer = { id: '9', name: 'Newer', tempo: { mode: 'something' }, timer: { mode: 'off' } };
+        const read = parseSetups(JSON.stringify({ setups: [newer, setup('1', 'A')] }));
+        const after = removeSetup(addSetup(markUsed(read, '1', 'p1'), 'B', off, 'p1'), '1');
+        expect(JSON.parse(serialiseSetups(after))).toEqual({ setups: [setup('10', 'B', off), newer], lastUsed: { p1: '10' } });
+    });
+
     it('leaves out what cannot be used, and keeps the others', () => {
         const good = setup('1', 'Good');
         const bad = [
@@ -112,6 +119,6 @@ describe('in storage', () => {
             { ...good, id: '8', timer: undefined },
         ];
         expect(parseSetups(JSON.stringify({ setups: [...bad.slice(0, 4), good, ...bad.slice(4)], lastUsed: { a: '1', b: '3', c: 4 } })))
-            .toEqual({ setups: [good], lastUsed: { a: '1' } });
+            .toMatchObject({ setups: [good], lastUsed: { a: '1' } });
     });
 });

@@ -316,7 +316,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
     // Under the list, so that they are in reach wherever it is. Once something
     // is on, both of them take its place, and say so.
     const footer = !hasButtons ? undefined : (
-        <View pointerEvents={buttonsMoved ? 'none' : 'auto'} style={[styles.buttons, !oneLine && styles.stacked]}>
+        <View pointerEvents={buttonsMoved || justBack ? 'none' : 'auto'} style={[styles.buttons, !oneLine && styles.stacked]}>
             <Button title={playName} icon="play" size="compact" onPress={onPlay} disabled={none} accessibilityLabel={shuffled ? playName : 'Play from top'} style={styles.button} />
             <Button title={active ? 'Shuffle and restart' : 'Shuffle'} icon="shuffle-variant" variant="tonal" size="compact" onPress={onShuffle} disabled={none} style={styles.button} />
         </View>

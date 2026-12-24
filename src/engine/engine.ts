@@ -508,8 +508,13 @@ export class PlaybackEngine {
 
     // ---- Settings -----------------------------------------------------------
 
-    /** Takes new settings. A change to the tempo filter rebuilds the queue, wherever it was made. */
-    configure(config: EngineConfig): void {
+    /**
+     * Takes new settings. A change to the tempo filter rebuilds the queue,
+     * wherever it was made. `chosen` is a tempo chosen for a playlist together
+     * with them, as in chooseTempo: the queue is then built once, from all of
+     * it, and kept when nothing matches that.
+     */
+    configure(config: EngineConfig, chosen?: { tempo: number | null; source: TrackSource }): void {
         const previous = this.config;
         this.config = config;
         if (!sameList(previous.restPattern, config.restPattern)) {
@@ -521,7 +526,12 @@ export class PlaybackEngine {
         const filterChanged = config.tempoMode === 'pattern'
             ? modeChanged || rangeChanged || patternChanged
             : modeChanged || (rangeChanged && this.selectionTempo !== null);
-        if (this.source && filterChanged) {
+        if (chosen) {
+            this.takeSource(chosen.source);
+            this.selectedTempo = chosen.tempo;
+            this.selectionTempo = chosen.tempo;
+        }
+        if (this.source && (filterChanged || chosen)) {
             this.rebuildQueue();
         }
         this.publish();

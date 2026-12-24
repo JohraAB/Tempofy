@@ -2156,6 +2156,25 @@ describe('the queue follows the tempo filter from anywhere', () => {
         expect(snapshot().queue).toEqual([slow2, mid, fast1, fast2]);
     });
 
+    it('settings that come with a tempo rebuild the queue once, from both', async () => {
+        const other = sourceOf([track('x', 150), track('y', 158)], 'playlist-2');
+        const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', tempoPattern: [150, 100] } });
+
+        engine.configure({ ...baseConfig, tempoMode: 'single', bpmRange: 1 }, { tempo: 150, source: other });
+
+        expect(snapshot().selection).toMatchObject({ sourceId: 'playlist-2', tempo: 150, listed: [other.tracks[0]] });
+        expect(snapshot().queue[0]).toBe(other.tracks[0]);
+    });
+
+    it('settings that come with a tempo no track has leave the queue as it was, not half changed', async () => {
+        const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', tempoPattern: [150, 100] } });
+        const before = snapshot().queue;
+
+        engine.configure({ ...baseConfig, tempoMode: 'single' }, { tempo: 300, source: playlist });
+
+        expect(snapshot().queue).toEqual(before);
+    });
+
     it('choosing a tempo on a playlist makes that playlist the source', async () => {
         const other = sourceOf([track('x', 150), track('y', 151)], 'playlist-2');
         const { engine, snapshot } = await started();

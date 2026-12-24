@@ -4,6 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
+import { useCurrentRoute } from '../../navigation';
+import { QueueContext } from '../../context/QueueContext';
 import { captureSetup, parseSetups } from '../../helpers/setups';
 import { defaultSettings } from '../../helpers/settings';
 import { navigation as screenNavigation, renderScreen, ScreenOptions } from '../testing/harness';
@@ -18,6 +20,7 @@ jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActua
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), logEvent: jest.fn() }));
 jest.mock('@react-native-firebase/database', () => ({}));
+jest.mock('../../navigation', () => ({ useCurrentRoute: jest.fn() }));
 jest.mock('../../helpers/data', () => ({ getPlaylistTracks: jest.fn() }));
 
 const all = [track('slow', 110), track('mid', 128), track('mid2', 130), track('fast', 150)];
@@ -34,22 +37,22 @@ const Stack = () => {
         navigate: (name: string, params: object) => setStack(old => [...old, { name, params }]),
         goBack: () => setStack(old => old.slice(0, -1)),
     }));
+    jest.mocked(useCurrentRoute).mockReturnValue(stack[stack.length - 1].name);
     return stack.map(({ name, params }, index) => {
         const Screen = SCREENS[name];
-        const behind = index < stack.length - 1;
-        return (
-            <React.Fragment key={index}>
-                {behind ? <Hidden><Screen route={{ params }} navigation={navigation} /></Hidden> : <Screen route={{ params }} navigation={navigation} />}
-            </React.Fragment>
-        );
+        return <Screen key={index} route={{ params }} navigation={navigation} />;
     });
 };
-const Hidden = ({ children }: { children: React.ReactNode }) => <>{children}</>;
 
 const user = () => userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync });
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 // A screen that is opened comes after the one it covers.
-const press = async (name: string | RegExp) => user().press(screen.getAllByRole('button', { name }).at(-1)!);
+const press = async (name: string | RegExp) => {
+    // Past the moment in which a double tap is not taken.
+    await act(async () => { await jest.advanceTimersByTimeAsync(600); });
+    return tap(name);
+};
+const tap = async (name: string | RegExp) => user().press(screen.getAllByRole('button', { name }).at(-1)!);
 const stored = async () => parseSetups(await AsyncStorage.getItem('setups'));
 const rows = () => screen.queryAllByRole('button', { name: /(\d+|no) BPM$/ }).map(row => /Track (\w+)/.exec(row.props.accessibilityLabel)?.[1]);
 
@@ -244,6 +247,56 @@ it('has a row of its own with large text, where the name of the setup fits', asy
     await press('2 BPM faster');
     expect(button('Setups')).toBeTruthy();
     expect(screen.queryByTestId('title-room', { includeHiddenElements: true })).toBeNull();
+});
+
+it('does not take the second tap of a double tap on the screen it comes back to', async () => {
+    const { player, settings } = await open();
+    await press('Setups');
+    await press('Save the current settings');
+    await act(async () => fireEvent.changeText(screen.getByLabelText('Name'), 'Seniors'));
+    await press('Save');
+    await tap(/^Children 17:00/);
+    expect(settings().timerMode).toBe('rest');
+    await press(/^Children 17:00/);
+    expect(settings().timerMode).toBe('skip');
+    await tap(/^Track mid,/);
+    await tap('Play from top');
+    expect(player.calls).toEqual([]);
+    await press('Play from top');
+    expect(player.callsOf('play')).toEqual(['play mid']);
+});
+
+it('keeps what was queued when no track fits the setup', async () => {
+    // At 150, with the range of the setup before it, there is one.
+    const strict = { ...finals, tempo: { mode: 'single', tempo: 148, range: 1 } };
+    const next: { queue: string[] } = { queue: [] };
+    const Queue = () => {
+        const { queue } = React.useContext(QueueContext);
+        React.useEffect(() => { next.queue = queue.map(({ id }) => id); });
+        return null;
+    };
+    await AsyncStorage.setItem('setups', JSON.stringify({ setups: [children, strict] }));
+    const { advance } = await renderScreen(<><Stack /><Queue /></>);
+    await press('Setups');
+    await press(/^Children 17:00/);
+    await press(/^Track mid,/);
+    await advance(0);
+    const before = next.queue;
+    expect(before[0]).toBe('mid2');
+    await press('Setups');
+    await press(/^Final rounds/);
+    expect(screen.getByText('No tracks between 148 and 149 BPM')).toBeTruthy();
+    expect(next.queue).toEqual(before);
+});
+
+it('is quiet about it when only the mark of the last one used could not be saved', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await open();
+    await press('Setups');
+    (AsyncStorage.setItem as jest.Mock).mockRejectedValue(new Error('full'));
+    await press(/^Children 17:00/);
+    (AsyncStorage.setItem as jest.Mock).mockReset();
+    expect(alert).not.toHaveBeenCalled();
 });
 
 it('waits for the tracks', async () => {
