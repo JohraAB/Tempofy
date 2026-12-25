@@ -24,6 +24,7 @@ export interface WatchState {
      */
     inFront: boolean;
     status: NowPlayingStatus;
+    /** Not shown since 5.1: Spotify asks for its logo beside a title. A watch app from 5.0 cannot do without it. */
     title: string;
     /** Tells one track from another. Commands name the track they were meant for. */
     track: string;

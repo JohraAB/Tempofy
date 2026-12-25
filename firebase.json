@@ -1,18 +1,39 @@
 {
-  "hosting": {
-    "site": "tempofy",
-    "public": "public",
-    "cleanUrls": true,
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**"
-    ],
-    "rewrites": [
-      {
-        "source": "/privacy",
-        "destination": "/privacy-policy.html"
-      }
-    ]
-  }
+  "react-native": {
+    "google_analytics_adid_collection_enabled": false
+  },
+  "hosting": [
+    {
+      "site": "organic-poetry-135723",
+      "public": "public",
+      "cleanUrls": true,
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "/privacy",
+          "destination": "/privacy-policy.html"
+        }
+      ]
+    },
+    {
+      "site": "tempofy",
+      "public": "public",
+      "cleanUrls": true,
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "rewrites": [
+        {
+          "source": "/privacy",
+          "destination": "/privacy-policy.html"
+        }
+      ]
+    }
+  ]
 }

@@ -16,6 +16,7 @@
       color: #e8e8e8;
     }
     h1 { font-size: 1.8rem; margin-bottom: 0.25rem; }
+    h3 { font-size: 1.05rem; margin-top: 1.5rem; }
     h2 { font-size: 1.25rem; margin-top: 2rem; border-bottom: 1px solid #2a2a2a; padding-bottom: 0.3rem; }
     a { color: #1db954; }
     .meta { color: #9a9a9a; font-size: 0.9rem; margin-bottom: 2rem; }
@@ -29,120 +30,158 @@
   <p class="meta">Last updated: <strong>25 December 2026</strong></p>
 
   <p>
-    This Privacy Policy describes how the Tempofy mobile application ("Tempofy", "the App", "we",
-    "us", or "our") collects, uses, and shares information when you use it. By using Tempofy you
-    agree to the practices described here.
+    This policy says what the Tempofy app ("Tempofy", "the App", "we", "us") does with information
+    about you when you use it on iPhone, iPad, Apple Watch or Android.
   </p>
 
   <h2>1. Who we are</h2>
   <p>
-    Tempofy is a mobile application that lets you control Spotify playback based on tempo (BPM).
-    The App is published by the developer identified in the contact section below.
+    Tempofy is published by <strong>V4D Company AB</strong>, Sweden. V4D Company AB is responsible for
+    the information described here. You can reach us at
+    <a href="mailto:info@vote4dance.com">info@vote4dance.com</a>.
   </p>
-
-  <h2>2. Information we collect</h2>
-
-  <h3>2.1 Spotify account data</h3>
   <p>
-    Tempofy connects to your Spotify account using Spotify's official authentication
-    (OAuth). When you log in, Spotify provides Tempofy with an access token and access to the
-    parts of your account needed to operate the App, which may include:
+    Tempofy plays your Spotify playlists by tempo (BPM). It has no accounts of its own: you sign in
+    with Spotify.
   </p>
+
+  <h2>2. Information we use</h2>
+
+  <h3>2.1 From Spotify</h3>
+  <p>When you sign in, Spotify lets Tempofy read:</p>
   <ul>
-    <li>Your Spotify profile information (such as user ID and display name).</li>
-    <li>Your playlists, saved tracks, and track metadata (including audio tempo/BPM).</li>
-    <li>Playback state and the ability to control playback on your devices.</li>
+    <li>Your Spotify user ID, your display name, and whether you have Spotify Premium.</li>
+    <li>Your playlists, also private ones and ones you share with others, and the tracks in them:
+      title, artist, cover, length and BPM.</li>
+    <li>What the Spotify app on your device is playing, so that Tempofy can play, pause and change track.</li>
   </ul>
   <p>
-    Tempofy uses this data solely to provide tempo-based playback features. We do not receive or
-    store your Spotify password. Your use of Spotify is also governed by
+    The App uses this on your device. We do not store your display name, your playlists, or the titles,
+    artists and covers of your tracks in our database. Tempofy does not read your saved tracks ("Liked
+    Songs") as a list of its own, and it does not change your playlists. We never see your Spotify password. The sign-in goes
+    through a server of ours at Google, which exchanges it with Spotify for the keys the App needs. Your
+    use of Spotify is also covered by
     <a href="https://www.spotify.com/legal/privacy-policy/" target="_blank" rel="noopener">Spotify's Privacy Policy</a>.
   </p>
 
-  <h3>2.2 Usage and analytics data</h3>
-  <p>
-    Tempofy uses Google Firebase Analytics to understand how the App is used and to improve it.
-    This may include device information (device model, operating system version, language),
-    app interaction events, approximate region, and identifiers such as an app instance ID. This
-    information is collected in aggregate and is not used to personally identify you.
-  </p>
-
-  <h3>2.3 Data you store in the App</h3>
-  <p>
-    Tempofy uses Google Firebase Realtime Database to store app data associated with your account
-    or device, such as your preferences and saved in-app settings, so that your experience is
-    preserved across sessions.
-  </p>
+  <h3>2.2 What you save, stored online</h3>
+  <p>This is stored in our database, Google Firebase Realtime Database:</p>
   <ul>
     <li><strong>Your tags.</strong> The tags you make, the names of tags you deleted, and the Spotify
       IDs of the tracks you put them on are stored under your Spotify user ID, so that you have them on
       all your devices. The App shows them only to you, but they are not protected as a secret: please
       do not write private information, such as a person's name, in a tag.</li>
     <li><strong>BPM you save.</strong> A new BPM for a track is shared with everyone who uses Tempofy.
-      It is stored with your Spotify user ID and the time.</li>
+      It is stored with the Spotify ID of the track, your Spotify user ID and the time, and these are
+      sent along with it. The App does not show who saved a BPM.</li>
   </ul>
 
-  <h2>3. How we use information</h2>
+  <h3>2.3 What stays on your device</h3>
+  <p>
+    Your settings, tempo pattern, setups and pinned playlists, a copy of your tags, and the key that
+    keeps you signed in to Spotify are stored on your device. We do not receive them, apart from the
+    tags (2.2) and the key, which passes through our server when it is renewed (2.1). They can be part
+    of the backup that your device makes with Apple or Google.
+  </p>
+
+  <h3>2.4 How the App is used</h3>
+  <p>
+    Tempofy uses Google Analytics for Firebase to understand how the App is used. It collects:
+  </p>
   <ul>
-    <li>To authenticate you with Spotify and provide the App's core playback features.</li>
-    <li>To save and restore your in-app settings and preferences.</li>
-    <li>To analyze usage and diagnose problems so we can maintain and improve the App.</li>
+    <li>What is done in the App, such as opening it, starting a track, or choosing a BPM. Tag names and
+      track titles are not sent.</li>
+    <li>Device model, operating system, language and app version.</li>
+    <li>An approximate location, such as country and city, which Google works out from your IP address.
+      The App never asks for your exact location.</li>
+    <li>Identifiers: a random number for this installation of the App, on iPhone and iPad an identifier
+      that Apple gives to our apps on your device, and on Android, in version 5.0 and older, the
+      advertising ID.</li>
   </ul>
+  <p>
+    We do not send your name or your Spotify user ID to Google Analytics. Tempofy shows no ads, and we
+    do not use this information for advertising.
+  </p>
 
-  <h2>4. How information is shared</h2>
-  <p>We do not sell your personal information. Information is shared only with:</p>
+  <h3>2.5 Crash reports</h3>
+  <p>
+    Tempofy has a tool for crash reports built in, from Sentry (Functional Software, Inc.). When it is
+    turned on in a version of the App, a report is sent if something goes wrong. It says what failed, what kind of
+    device and version it was, and what the App did just before, which can include web addresses with the
+    Spotify IDs of playlists and tracks. Sentry also receives your IP address. We do not add your name or
+    your Spotify user ID, and the text of what you touched is removed.
+  </p>
+
+  <h2>3. Why we use it</h2>
   <ul>
-    <li><strong>Spotify</strong> — to authenticate and control playback on your behalf.</li>
-    <li><strong>Google Firebase</strong> — our analytics and data storage provider, acting on our
-      behalf (see <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">Firebase Privacy and Security</a>).</li>
-    <li><strong>Legal requirements</strong> — where disclosure is required by applicable law.</li>
+    <li><strong>To make the App work</strong>: to sign you in, play your playlists by tempo, and keep your
+      tags and BPM. We need this to give you the service you ask for.</li>
+    <li><strong>To improve the App and find faults</strong>: usage information and crash reports. This is
+      our legitimate interest in an app that works well.</li>
   </ul>
 
-  <h2>5. Data retention</h2>
-  <p>
-    We retain data only for as long as needed to provide the App. Spotify authentication tokens are
-    held for the duration of your session. Analytics data is retained according to Firebase's
-    default retention settings. Your tags stay stored when you disconnect Spotify or delete the App,
-    so that they are there when you come back. You can request deletion of stored data as described
-    below.
-  </p>
-
-  <h2>6. Your choices and rights</h2>
+  <h2>4. Who else receives it</h2>
+  <p>We do not sell your personal information. It is shared only with:</p>
   <ul>
-    <li>You can disconnect Tempofy from your Spotify account at any time via your
-      <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener">Spotify account settings</a>.</li>
-    <li>You can stop all data collection by uninstalling the App.</li>
-    <li>Depending on your location (e.g. EU/EEA, UK, California), you may have rights to access,
-      correct, or delete your personal data. To exercise these rights, contact us below.</li>
+    <li><strong>Spotify</strong>, to sign you in and play music.</li>
+    <li><strong>Google</strong> (Firebase and Google Analytics), which stores and handles data for us. See
+      <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">Privacy and Security in Firebase</a>.</li>
+    <li><strong>Sentry</strong>, which handles crash reports for us. See
+      <a href="https://sentry.io/privacy/" target="_blank" rel="noopener">Sentry's Privacy Policy</a>.</li>
+    <li><strong>Other people who use Tempofy</strong>, for the BPM you save (2.2).</li>
+    <li><strong>Authorities</strong>, where the law requires it.</li>
+  </ul>
+  <p>
+    These companies may handle information in other countries than yours, also outside the EU/EEA, such as
+    the United States. They use safeguards such as the EU's standard contractual clauses for that.
+  </p>
+
+  <h2>5. Disconnecting, and how long we keep it</h2>
+  <ul>
+    <li><strong>Disconnect</strong>, under Settings in the App, signs you out and removes the Spotify key
+      from your device. Your settings, setups, pinned playlists and tags stay on the device. Your tags and
+      the BPM you saved stay in our database, so that they are there when you come back.</li>
+    <li>To also take away Tempofy's access at Spotify, remove it on
+      <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener">your Spotify account page</a>.</li>
+    <li><strong>Deleting the App</strong> removes what is on the device and stops all collection from it.
+      What is in our database stays.</li>
+    <li><strong>Tags and BPM</strong> are kept until you ask us to delete them (section 6).</li>
+    <li><strong>Usage information</strong> about a single device is kept by Google Analytics for at most
+      14 months. <strong>Crash reports</strong> are kept by Sentry for at most 90 days.</li>
   </ul>
 
-  <h2>7. Children's privacy</h2>
+  <h2>6. Your rights, and deleting your data</h2>
   <p>
-    Tempofy is not directed to children under 13 (or the minimum age required in your country), and
-    we do not knowingly collect personal information from children.
+    Write to <a href="mailto:info@vote4dance.com">info@vote4dance.com</a> to have your tags, and your
+    Spotify user ID on the BPM you saved, deleted. Please include your Spotify user ID, as that is all we know you by. You
+    find it on your Spotify account page, as the username.
+  </p>
+  <p>
+    Depending on where you live, such as in the EU/EEA, the UK or California, you can also have the right
+    to see, correct or move your information, to limit how it is used, and to object to it. If you
+    are not happy with our answer you can complain to your data protection authority. In Sweden that is
+    <a href="https://www.imy.se/en/" target="_blank" rel="noopener">Integritetsskyddsmyndigheten (IMY)</a>.
   </p>
 
-  <h2>8. International users</h2>
+  <h2>7. Children</h2>
   <p>
-    Your information may be processed on servers located outside your country, including by our
-    service providers Spotify and Google. We rely on these providers' safeguards for international
-    data transfers.
+    Tempofy is not made for children under 13 (or the lowest age that applies in your country), and we do
+    not knowingly collect information from them.
   </p>
 
-  <h2>9. Changes to this policy</h2>
+  <h2>8. Changes to this policy</h2>
   <p>
-    We may update this Privacy Policy from time to time. Changes will be posted on this page with an
-    updated "Last updated" date.
+    When we change this policy, we put the new one on this page with a new date.
   </p>
 
-  <h2>10. Contact us</h2>
+  <h2>9. Contact</h2>
   <p>
-    If you have questions about this Privacy Policy or your data, contact us at:<br />
-    <strong><a href="mailto:contact@tempofy.com">contact@tempofy.com</a></strong>
+    V4D Company AB<br />
+    <strong><a href="mailto:info@vote4dance.com">info@vote4dance.com</a></strong>
   </p>
 
   <footer>
-    &copy; 2026 Tempofy. This policy applies to the Tempofy app for iOS and Android.
+    &copy; 2026 V4D Company AB. This policy applies to the Tempofy app for iOS and Android.
   </footer>
 </body>
 </html>

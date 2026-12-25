@@ -19,8 +19,8 @@ func check(_ ok: Bool, _ what: String, line: Int = #line) { if !ok { bad += 1; p
 let now = Date()
 func ms(_ s: Double) -> Double { (now.timeIntervalSince1970 + s) * 1000 }
 let tempo = TempoState(chosen: 128, range: 5, choices: [.init(bpm: 126, tracks: 9), .init(bpm: 128, tracks: 14), .init(bpm: 150, tracks: 1)])
-func st(_ status: PlayerStatus, _ label: String, ends: Double? = nil, left: Double? = nil, total: Double? = 60000, bpm: Double? = 130, at: Double = 0, front: Bool = true, title: String = "Night Signal", next: Bool = true) -> PlayerState {
-  PlayerState(at: ms(at), inFront: front, status: status, title: title, track: "t", bpm: bpm, label: label, endsAt: ends.map(ms), left: left, total: total, canNext: next, canExtend: status == .resting, tempo: tempo)
+func st(_ status: PlayerStatus, _ label: String, ends: Double? = nil, left: Double? = nil, total: Double? = 60000, bpm: Double? = 130, at: Double = 0, front: Bool = true, next: Bool = true) -> PlayerState {
+  PlayerState(at: ms(at), inFront: front, status: status, track: "t", bpm: bpm, label: label, endsAt: ends.map(ms), left: left, total: total, canNext: next, canExtend: status == .resting, tempo: tempo)
 }
 let app = NSApplication.shared; app.setActivationPolicy(.prohibited)
 for f in try! FileManager.default.contentsOfDirectory(atPath: CommandLine.arguments[1]) { CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: CommandLine.arguments[1] + "/" + f) as CFURL, .process, nil) }
@@ -55,11 +55,11 @@ let cmd = Command(.tempo, on: p, bpm: 128, now: now).json; print(cmd)
 check(TempoView.nearest(to: 127, in: tempo.choices) <= 1 && TempoView.nearest(to: nil, in: tempo.choices) == 1 && TempoView.nearest(to: 300, in: tempo.choices) == 2, "nearest")
 print(bad == 0 ? "logic ok" : "\(bad) failed")
 
-let rest = st(.resting, "Next track in", ends: 14, total: 20000, bpm: 131, title: "Paper Lanterns", next: false)
-let long = st(.playing, "No contact with Spotify", ends: 300, total: 300000, bpm: 208, title: "A very long title that does not fit on a watch at all")
+let rest = st(.resting, "Next track in", ends: 14, total: 20000, bpm: 131, next: false)
+let long = st(.playing, "No contact with Spotify", ends: 300, total: 300000, bpm: 208)
 func inPattern(_ state: PlayerState, _ step: String, _ turn: String? = nil) -> PlayerState { var s = state; s.step = step; s.turn = turn; s.tempo = nil; return s }
-let step1 = inPattern(st(.playing, "Rest in", ends: 42, bpm: 94, title: "Quiet Engines"), "Step 1 of 3 · Easy", "2 of 2")
-let step2 = inPattern(st(.resting, "Next track in", ends: 14, total: 20000, bpm: 116, title: "Glass Hours", next: false), "Step 2 of 3 · Hard", "1 of 2")
+let step1 = inPattern(st(.playing, "Rest in", ends: 42, bpm: 94), "Step 1 of 3 · Easy", "2 of 2")
+let step2 = inPattern(st(.resting, "Next track in", ends: 14, total: 20000, bpm: 116, next: false), "Step 2 of 3 · Hard", "1 of 2")
 let longStep = inPattern(long, "Step 5 of 6 · Slo…/Jazzy things", "8 of 9")
 MainActor.assumeIsolated {
   for (name, state) in [("p-playing", step1), ("p-rest", step2), ("p-tempo", inPattern(p, "Step 1 of 2 · 150 BPM")), ("p-long", longStep)] {

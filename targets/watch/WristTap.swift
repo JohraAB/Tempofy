@@ -66,11 +66,11 @@ final class WristTap: NSObject, ObservableObject {
     drop()
     guard isOn == true, let date = tapDate(for: state, now: now) else { return }
     planned = date
-    let title = state?.title ?? ""
+    let tempo = state?.bpm.map { "\(Int($0.rounded())) BPM" } ?? ""
     if canNotify {
       let content = UNMutableNotificationContent()
       content.title = "Music in 5 s"
-      content.body = title
+      content.body = tempo
       content.sound = .default
       let trigger = UNTimeIntervalNotificationTrigger(timeInterval: date.timeIntervalSince(now), repeats: false)
       UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.id, content: content, trigger: trigger))
