@@ -155,6 +155,20 @@ export const deleteTag = (saved: SavedTags, id: string): SavedTags => {
     };
 };
 
+/**
+ * Deletes those of the tags that are on no track any more, and the tag above when
+ * that has nothing else either. Not one that is in use, or that has sub tags.
+ */
+export const deleteUnusedTags = (saved: SavedTags, ids: readonly string[], inUse: ReadonlySet<string>): SavedTags => {
+    const parents = saved.tags.flatMap(({ id, parent }) => (parent !== undefined && ids.includes(id) ? [parent] : []));
+    // Sub tags first, so that the one above can follow.
+    const inOrder = [...ids.filter(id => !parents.includes(id)), ...parents];
+    return inOrder.reduce((left, id) => {
+        const isNeeded = inUse.has(id) || left.tags.some(({ parent }) => parent === id) || Object.values(left.tracks).some(on => on.includes(id));
+        return isNeeded ? left : deleteTag(left, id);
+    }, saved);
+};
+
 /** Puts a tag on a track, or takes it off. A track without tags has no entry. */
 export const setTrackTag = (saved: SavedTags, trackId: string, tagId: string, on: boolean): SavedTags => {
     const before = saved.tracks[trackId] ?? [];
