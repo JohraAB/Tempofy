@@ -7,6 +7,7 @@ import { NowPlayingContext } from '../../../context/NowPlayingContext';
 import { QueueContext } from '../../../context/QueueContext';
 import { RemoteContextProvider } from '../../../context/RemoteContext';
 import { track } from '../../../engine/testing/harness';
+import { NO_TAGS } from '../../../helpers/tags';
 import { TEMPO_SETTLE_MS } from '../../../helpers/useTempoStepper';
 import { ScreenOptions, navigation, renderScreen, setWindow } from '../../../screens/testing/harness';
 import { RemoteScreen, SILENCE_MS } from '../../../screens/Remote';
@@ -212,6 +213,34 @@ describe('faster and slower', () => {
         expect(screen.getByText('130')).toBeTruthy();
         await advance(TEMPO_SETTLE_MS);
         expect(settings().patternSteps).toEqual([{ ...steps[0], tempo: 130 }, steps[1]]);
+    });
+
+    it('says the tags, what stays as it is, and the tag of the next track', async () => {
+        const tags = { ...NO_TAGS, tags: [{ id: 'e', name: 'Easy' }, { id: 'b', name: 'Blues' }], tracks: { a: ['e'], b: ['e'], c: ['e'], slow: ['b'] } };
+        const steps = [{ count: 2, tempo: 125, tag: 'e' }, { count: 1, tempo: null, tag: 'b' }];
+        const { advance } = await open({ tags, settings: { tempoMode: 'pattern', patternSteps: steps } });
+        await play();
+        await press('up');
+        expect(screen.getByText('130')).toBeTruthy();
+        expect(screen.getByText('Easy')).toBeTruthy();
+        expect(screen.getByText('Blues as before')).toBeTruthy();
+        expect(screen.getByLabelText(/^Faster\. 130 BPM Easy\. Blues as before\. From the next track/)).toBeTruthy();
+        await advance(TEMPO_SETTLE_MS);
+        expect(screen.getByText(/^Next: 13\d BPM, Easy$/)).toBeTruthy();
+    });
+
+    it('goes up to 240 with a pattern for Lindy Hop', async () => {
+        const quick = [130, 170, 200, 245].map(tempo => track(`q${tempo}`, tempo));
+        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([130, 170, 235]) } });
+        await act(async () => {
+            now.playInOrder({ id: 'p3', name: 'Lindy', tracks: quick }, null);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await press('up');
+        await advance(TEMPO_SETTLE_MS);
+        expect(temposOf(settings().patternSteps)).toEqual([135, 175, 240]);
+        await press('up');
+        expect(screen.getByText('No faster tracks')).toBeTruthy();
     });
 
     it('says so when no step has a tempo', async () => {

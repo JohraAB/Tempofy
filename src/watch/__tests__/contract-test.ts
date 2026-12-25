@@ -36,6 +36,11 @@ it('sends everything the watch reads, and null only where it can take that', () 
     fieldsOf('TempoChoice').forEach(({ name }) => expect(tempo.choices[0]).toHaveProperty(name));
 });
 
+it('can do without what came later: an older phone or watch leaves it out', () => {
+    ['step', 'turn'].forEach(name => expect(fieldsOf('PlayerState')).toContainEqual({ name, optional: true }));
+    expect(watchState(base)).toMatchObject({ step: null, turn: null });
+});
+
 it('knows every status and command of the watch', () => {
     const statuses = casesOf('PlayerStatus');
     const names = casesOf('CommandName');

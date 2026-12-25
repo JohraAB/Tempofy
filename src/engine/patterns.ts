@@ -29,9 +29,9 @@ export const TEMPO_PATTERN_LIMITS = {
     /** What the store accepts for a step, in BPM. */
     minTempo: 1,
     maxTempo: 300,
-    /** What the pattern editor on the canvas offers: 60 to 195 in steps of 5. */
+    /** What the pattern editor on the canvas offers: 60 to 240 in steps of 5, for the fastest Lindy Hop. */
     editorMinTempo: 60,
-    editorMaxTempo: 195,
+    editorMaxTempo: 240,
     editorStep: 5,
 } as const;
 

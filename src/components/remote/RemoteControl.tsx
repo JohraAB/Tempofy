@@ -15,6 +15,7 @@ import { middleTempo, tempoLimits, tempoOf } from '../../helpers/tempo';
 import { filterByTempo, matchesStep } from '../../helpers/trackSelection';
 import { useTempoStepper } from '../../helpers/useTempoStepper';
 import { useCurrentRoute } from '../../navigation';
+import { useStepTagNames } from '../pattern/usePattern';
 import { useNowPlayingView } from '../player/useNowPlayingView';
 import { HOLD_DELAY_MS, HOLD_REPEAT_MS, useJustMoved } from '../ui';
 import { TempoAnnouncement } from './TempoAnnouncement';
@@ -38,6 +39,7 @@ export const RemoteControl = () => {
     const { trackTags } = useContext(TagsContext);
     const { allTempos } = useContext(TempoContext);
     const { isConnected } = useContext(AppContext);
+    const names = useStepTagNames();
     const view = useNowPlayingView();
     const [shown, setShown] = useState<Shown | null>(null);
 
@@ -173,28 +175,35 @@ export const RemoteControl = () => {
         }
         const steps = pattern ? moved(at) : [];
         const tempos = pattern ? temposOf(steps) : [at];
+        const tags = steps.flatMap(({ tempo: its, tag }) => (its === null ? [] : [tag === null ? null : names(tag)]));
+        // The steps that the remote does not change, each of them once.
+        const still = [...new Set(steps.flatMap(({ tempo: its, tag }) => (its !== null ? [] : [tag === null ? 'Any track' : names(tag)])))];
         // Said when the presses have stopped: on the way there it would only flicker.
         const none = !stepper.pending && (pattern
             ? !selection.tracks.some(track => steps.some(step => matchesStep(track, step, bpmRange, trackTags)))
             : filterByTempo(selection.tracks, at, bpmRange).length === 0);
         const range = pattern ? undefined : `to ${at + bpmRange} BPM`;
         if (none) {
-            return <TempoAnnouncement icon="alert-outline" headline="No tracks" tempos={tempos} unit={range} when="The tracks from before play on" warning onDismiss={close} />;
+            return <TempoAnnouncement icon="alert-outline" headline="No tracks" tempos={tempos} tags={tags} unit={range} when="The tracks from before play on" warning onDismiss={close} />;
         }
         const { faster, atLimit } = shown;
         // The track that waits for the rest to end keeps its place.
         const waiting = view.status === 'resting' && restStartsTrack;
         const from = view.uri === null ? 'When the music starts' : waiting ? 'After the next track' : 'From the next track';
+        const nextStep = tempo.nextPlace?.step;
+        const nextTag = nextStep && nextStep.tag !== null ? names(nextStep.tag) : null;
         // After a tempo was taken. Before that the next track is one at the old tempo.
         const next = !stepper.pending && nextTrack
-            ? { tempo: tempoOf(nextTrack, allTempos), title: nextTrack.name }
+            ? { tempo: tempoOf(nextTrack, allTempos), tag: nextTag, title: nextTrack.name }
             : undefined;
         return (
             <TempoAnnouncement
                 icon={atLimit ? (faster ? 'arrow-collapse-up' : 'arrow-collapse-down') : (faster ? 'arrow-up' : 'arrow-down')}
                 headline={atLimit ? (faster ? 'No faster tracks' : 'No slower tracks') : (faster ? 'Faster' : 'Slower')}
                 tempos={tempos}
+                tags={tags}
                 unit={range}
+                still={still}
                 when={from}
                 next={next}
                 onDismiss={close}

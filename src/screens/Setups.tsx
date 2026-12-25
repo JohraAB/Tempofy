@@ -1,11 +1,11 @@
 import React, { useContext } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
+import { useStepTagNames } from '../components/pattern/usePattern';
 import { AppText, Button, Card, Icon, IconButton, Message, ScreenContainer, ScreenHeader, useJustMoved } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
 import { SetupsContext } from '../context/SetupsContext';
-import { TagsContext } from '../context/TagsContext';
 import { TempoContext } from '../context/TempoContext';
 import { Setup, settingsOf, setupInUse, tempoText, timerText, unbroken } from '../helpers/setups';
 import { withSavedTempos } from '../helpers/tempo';
@@ -23,7 +23,7 @@ export const SetupsScreen = ({ route, navigation }: any) => {
     const settings = useContext(SettingsContext);
     const { applySettings } = useContext(NowPlayingContext);
     const { allTempos } = useContext(TempoContext);
-    const { nameOf } = useContext(TagsContext);
+    const names = useStepTagNames();
     const tempo = useTempoOf(parent.id);
     const now = useSettingsNow(tempo);
     // "Save" and "Done" lie over a setup, or over the button here: their second tap is not for those.
@@ -97,7 +97,7 @@ export const SetupsScreen = ({ route, navigation }: any) => {
                 {setups.map((setup) => {
                     const used = setup === inUse;
                     const last = !used && setup.id === lastId;
-                    const texts = [tempoText(setup.tempo, nameOf), timerText(setup.timer)];
+                    const texts = [tempoText(setup.tempo, names), timerText(setup.timer)];
                     return (
                         <Card key={setup.id} style={[styles.setup, used && styles.used]}>
                             <Pressable

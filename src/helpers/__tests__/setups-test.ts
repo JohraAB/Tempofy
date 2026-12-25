@@ -30,12 +30,12 @@ describe('what a setup holds', () => {
     });
 
     it('is said in words', () => {
-        expect([off, skip, rest].map(({ tempo }) => tempoText(tempo))).toEqual(['Any tempo', '128 to 133 BPM', 'Tempo pattern 150, then 110 BPM']);
+        expect([off, skip, rest].map(({ tempo }) => tempoText(tempo))).toEqual(['Any tempo', '128 to 133 BPM', 'Pattern 150, then 110 BPM']);
         expect([off, skip, rest].map(({ timer }) => timerText(timer))).toEqual([
             'Timer off', 'Auto-skip: plays 60 s', 'Auto-rest: plays 60 s, rests 20, 60 s, then the same track',
         ]);
         expect(setupRows(off)).toEqual([{ label: 'Tempo', value: 'Any tempo' }, { label: 'Timer', value: 'Off' }]);
-        expect(setupRows(rest).map(({ label }) => label)).toEqual(['Tempo pattern', 'Tempo range', 'Timer', 'Play', 'Rest', 'After the rest']);
+        expect(setupRows(rest).map(({ label }) => label)).toEqual(['Pattern', 'Tempo range', 'Timer', 'Play', 'Rest', 'After the rest']);
     });
 });
 
@@ -163,7 +163,7 @@ describe('a pattern', () => {
         expect(setups).toEqual([setup('1', 'Final', rest)]);
         expect(settingsOf(setups[0]).patternSteps).toEqual(stepsFromTempos([150, 110]));
         expect(setupInUse(setups, rest, undefined)?.name).toBe('Final');
-        expect(tempoText(setups[0].tempo)).toBe('Tempo pattern 150, then 110 BPM');
+        expect(tempoText(setups[0].tempo)).toBe('Pattern 150, then 110 BPM');
     });
 
     it('comes back with its counts and tags, and is told from another', () => {

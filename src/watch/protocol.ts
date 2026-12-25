@@ -1,5 +1,6 @@
-import { EngineSnapshot } from '../engine/engine';
+import { EngineSnapshot, PatternPlace } from '../engine/engine';
 import { REST_PATTERN_LIMITS } from '../engine/patterns';
+import { cutTag } from '../helpers/patternTexts';
 import { TimerMode, TrackObject } from '../helpers/types';
 import { filterByTempo } from '../helpers/trackSelection';
 import type { NowPlayingStatus } from '../components/player/useNowPlayingView';
@@ -39,6 +40,10 @@ export interface WatchState {
     canExtend: boolean;
     /** Null when no tempo can be chosen from the watch. */
     tempo: WatchTempo | null;
+    /** Where the pattern is and what the step asks for: "Step 1 of 3 · Easy". Null with one tempo. Since 5.1, as the next. */
+    step: string | null;
+    /** Which track of the step it is: "2 of 2". Null in a step of one track. */
+    turn: string | null;
 }
 
 /** The one tempo of "Only play tracks at". */
@@ -87,7 +92,21 @@ export interface WatchStateInput {
     rest: { endsAt: number | null; left: number | null; total: number | null; startsTrack: boolean };
     canSkipNext: boolean;
     tempo: WatchTempo | null;
+    /** The place of the track in the pattern, and the full name of the step's tag. */
+    pattern?: { place: PatternPlace; stepCount: number; tag: string | null } | null;
 }
+
+/** Of the name of a tag, in characters. The line on the watch holds little more. */
+const LONGEST_TAG = 16;
+
+/** The place in the pattern, as short as it can be: what the step asks for is the tag, or else the tempo. */
+const watchStep = ({ place: { index, turn, turns, step }, stepCount, tag }: NonNullable<WatchStateInput['pattern']>): Pick<WatchState, 'step' | 'turn'> => {
+    const asks = tag !== null ? cutTag(tag, LONGEST_TAG) : step.tempo !== null ? `${step.tempo} BPM` : null;
+    return {
+        step: [`Step ${index + 1} of ${stepCount}`, ...(asks === null ? [] : [asks])].join(' · '),
+        turn: turns > 1 ? `${turn} of ${turns}` : null,
+    };
+};
 
 export const watchState = (input: WatchStateInput): WatchState => {
     const { status, countdown, rest, timerMode } = input;
@@ -106,6 +125,8 @@ export const watchState = (input: WatchStateInput): WatchState => {
         canNext: input.canSkipNext && status !== 'disconnected' && !(status === 'resting' && rest.startsTrack),
         canExtend: status === 'resting' && (rest.left ?? 0) < REST_PATTERN_LIMITS.maxLength,
         tempo: status === 'disconnected' || status === 'none' ? null : input.tempo,
+        // In a rest it is that of the track that waits: what comes next.
+        ...(input.pattern && status !== 'disconnected' && status !== 'none' ? watchStep(input.pattern) : { step: null, turn: null }),
     };
     if (status === 'resting') {
         return {

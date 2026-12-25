@@ -2,6 +2,7 @@ import React, { useContext } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { BpmPill } from '../components/BpmPill';
 import { TIMER_OFF, TimerControls } from '../components/TimerControls';
+import { usePatternNow } from '../components/pattern/usePattern';
 import { PlayPauseButton } from '../components/player/PlayPauseButton';
 import { TempoPanel } from '../components/player/TempoPanel';
 import { TimeLeft } from '../components/player/TimeLeft';
@@ -17,13 +18,14 @@ import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { TempoContext } from '../context/TempoContext';
 import { formatSeconds } from '../helpers/format';
+import { stepWindow } from '../helpers/patternTexts';
 import { tempoOf } from '../helpers/tempo';
 import { ColorName, MAX_CONTENT_WIDTH, colors, radii, spacing } from '../theme';
 
 /** What is playing, how long it goes on, and everything a teacher changes in the middle of a class. */
 export const PlayerScreen = ({ navigation }: any) => {
     const {
-        skipToNext, skipToPrevious, skipRest, restStartsTrack, selection, nextTrack, restPattern, tempo,
+        skipToNext, skipToPrevious, skipRest, restStartsTrack, selection, nextTrack, restPattern,
     } = useContext(NowPlayingContext);
     const { canSkipNext, canSkipPrevious } = useContext(QueueContext);
     const { timerMode, autoSkipTime, bpmRange } = useContext(SettingsContext);
@@ -31,6 +33,7 @@ export const PlayerScreen = ({ navigation }: any) => {
     const { retry, retrying } = useRetry();
     const { remoteConnected } = useContext(AppContext);
     const view = useNowPlayingView();
+    const pattern = usePatternNow();
     const largeText = useLargeText();
     const teacherRoom = useTeacherRoom();
     const controls = useWindowControls();
@@ -123,9 +126,9 @@ export const PlayerScreen = ({ navigation }: any) => {
     // While the next track waits for the rest to end, that one is the next up.
     // Nothing follows a track that Spotify plays by itself.
     const showNext = nextTrack !== undefined && track !== undefined && !waiting;
-    const nextCaption = tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
-        ? `Next up, tempo ${tempo.nextStep + 1}: ${tempo.next} to ${tempo.next + bpmRange}`
-        : 'Next up';
+    const nextPlace = pattern?.nextPlace;
+    const nextWindow = nextPlace && stepWindow(nextPlace.step, bpmRange, pattern.names);
+    const nextCaption = nextPlace ? `Next up · step ${nextPlace.index + 1}${nextWindow ? `: ${nextWindow}` : ''}` : 'Next up';
 
     return (
         <ScreenContainer header={header} footer={footer} contentStyle={styles.content}>
@@ -178,7 +181,7 @@ export const PlayerScreen = ({ navigation }: any) => {
                 <TempoPanel
                     view={view}
                     onEditPattern={() => navigation.push('TempoPattern', { tracks: selection.tracks })}
-                    onCorrectBpm={() => navigation.push('Tempo', { parent: track })}
+                    onEditTrack={() => navigation.push('Tempo', { parent: track })}
                 />
             </View>
 

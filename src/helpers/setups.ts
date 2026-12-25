@@ -102,9 +102,10 @@ export const setupsUsing = (setups: readonly Setup[], tagIds: readonly string[])
 // Who shows a setup with tags gives their names: see TagNames.
 const NO_NAMES: TagNames = () => null;
 
-const patternRow = (steps: readonly PatternStep[], nameOf: TagNames) => (isPlainPattern(steps)
-    ? { label: 'Tempo pattern', value: `${formatTempos(temposOf(steps))} BPM` }
-    : { label: 'Pattern', value: formatSteps(steps, nameOf) });
+const patternRow = (steps: readonly PatternStep[], nameOf: TagNames) => ({
+    label: 'Pattern',
+    value: isPlainPattern(steps) ? `${formatTempos(temposOf(steps))} BPM` : formatSteps(steps, nameOf),
+});
 
 const tempoRows = (tempo: SetupTempo, nameOf: TagNames) => (tempo.mode === 'pattern'
     ? [

@@ -116,6 +116,16 @@ it('loads a tempo pattern with its rests', async () => {
     expect(rows()).toEqual(['fast', 'slow']);
 });
 
+it('says the steps of a pattern with their tags, and that one is deleted', async () => {
+    const steps = [{ count: 2, tempo: 128, tag: 'e' }, { count: 1, tempo: null, tag: 'x' }];
+    const tagged = { id: '4', name: 'Tagged', ...captureSetup({ ...base, timerMode: 'off', tempoMode: 'pattern', patternSteps: steps }, null) };
+    await open([tagged], { tags: { tags: [{ id: 'e', name: 'Easy' }], tracks: {}, gone: { x: 'Swing' } } });
+    await press('Setups');
+    expect(button(/^Tagged, Pattern 2 × 128 BPM Easy, then 1 × Swing \(deleted\), Timer off/)).toBeTruthy();
+    await press('Change Tagged');
+    expect(screen.getByText('2 × 128 BPM Easy, then 1 × Swing (deleted)')).toBeTruthy();
+});
+
 it('goes back to any tempo with a setup that has none', async () => {
     const { advance } = await open();
     await press('2 BPM faster');
