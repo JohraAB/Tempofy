@@ -15,6 +15,7 @@ import { artistsOf, countOf } from '../helpers/format';
 import { TagInfo } from '../helpers/tags';
 import { withSavedTempos } from '../helpers/tempo';
 import { TrackObject } from '../helpers/types';
+import { useUnusedTags } from '../helpers/useUnusedTags';
 import { MAX_CONTENT_WIDTH, MIN_TOUCH_SIZE, colors, radii, spacing } from '../theme';
 
 /** Three lines of tags and half of the next, which shows that there are more. */
@@ -43,11 +44,13 @@ export const TagTracksScreen = ({ route, navigation }: any) => {
         return found;
     }, [tracks, tagsOf]);
 
+    const takenOff = useUnusedTags(navigation);
     const flip = useCallback((track: TrackObject, on: boolean) => {
         if (tagId === undefined) return;
         setTag(track.id, tagId, on);
+        if (!on) takenOff(tagId);
         logEvent(getAnalytics(), 'tag_track');
-    }, [tagId, setTag]);
+    }, [tagId, setTag, takenOff]);
 
     const renderItem = useCallback(({ item }: { item: TrackObject }) => {
         const on = tagsOf(item.id);

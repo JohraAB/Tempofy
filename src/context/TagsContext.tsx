@@ -9,6 +9,7 @@ import {
     TagView,
     addTag as withTag,
     deleteTag as withoutTag,
+    deleteUnusedTags,
     newTagProblem,
     parseTags,
     renameProblem,
@@ -61,6 +62,8 @@ interface TagsContextValue {
     renameTag: (tagId: string, name: string) => string | null;
     /** With its sub tags. Steps and setups are left as they are: they pass over a tag that is gone. */
     deleteTag: (tagId: string) => void;
+    /** Deletes those of the tags that are on no track, except the ones in use. See `useUnusedTags`. */
+    deleteUnused: (tagIds: readonly string[], inUse: ReadonlySet<string>) => void;
     setTag: (trackId: string, tagId: string, on: boolean) => void;
     reload: () => void;
 }
@@ -82,6 +85,7 @@ export const TagsContext = createContext<TagsContextValue>({
     addTag: () => null,
     renameTag: () => null,
     deleteTag: noop,
+    deleteUnused: noop,
     setTag: noop,
     reload: noop,
 });
@@ -274,6 +278,9 @@ export const TagsContextProvider = ({ children }: { children: React.ReactNode })
             },
             deleteTag: (tagId: string) => {
                 change(old => withoutTag(old, tagId));
+            },
+            deleteUnused: (tagIds: readonly string[], inUse: ReadonlySet<string>) => {
+                change(old => deleteUnusedTags(old, tagIds, inUse));
             },
             setTag: (trackId: string, tagId: string, on: boolean) => {
                 change(old => setTrackTag(old, trackId, tagId, on));

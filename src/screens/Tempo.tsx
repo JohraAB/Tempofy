@@ -21,6 +21,7 @@ import { coverUrlOf } from '../helpers/playlists';
 import { trackPlace } from '../helpers/spotifyLinks';
 import { TagInfo } from '../helpers/tags';
 import { TrackObject } from '../helpers/types';
+import { useUnusedTags } from '../helpers/useUnusedTags';
 import { spacing } from '../theme';
 
 /** Offline, Firebase keeps a save waiting without an answer. After this the user is told so. */
@@ -168,18 +169,20 @@ const TagsAndBpm = ({ track, navigation }: { track: TrackObject; navigation: any
                 </View>
             </Card>
 
-            <TrackTags trackId={track.id} onEdit={() => navigation.push('YourTags')} />
+            <TrackTags trackId={track.id} navigation={navigation} onEdit={() => navigation.push('YourTags')} />
         </ScreenContainer>
     );
 };
 
 /** The user's tags, to put on the track and take off. Each is saved at once. */
-const TrackTags = ({ trackId, onEdit }: { trackId: string; onEdit: () => void }) => {
+const TrackTags = ({ trackId, navigation, onEdit }: { trackId: string; navigation: any; onEdit: () => void }) => {
     const { status, tags, tagsOf, setTag } = useContext(TagsContext);
     const on = tagsOf(trackId);
+    const takenOff = useUnusedTags(navigation);
 
     const flip = (tag: TagInfo) => {
         setTag(trackId, tag.id, !on.includes(tag));
+        if (on.includes(tag)) takenOff(tag.id);
         logEvent(getAnalytics(), 'tag_track');
     };
     const onAdded = (tag: TagInfo) => {

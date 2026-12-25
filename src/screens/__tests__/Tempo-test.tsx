@@ -19,7 +19,7 @@ jest.mock('@react-native-firebase/database', () => ({
 }));
 
 const mockedSet = set as unknown as jest.Mock;
-const navigation = { goBack: jest.fn(), dispatch: jest.fn(), setOptions: jest.fn(), navigate: jest.fn() };
+const navigation = { goBack: jest.fn(), dispatch: jest.fn(), setOptions: jest.fn(), navigate: jest.fn(), addListener: () => () => {} };
 const START = new Date('2026-01-01T12:00:00.000Z').getTime();
 
 const open = async (track?: object, allTempos: object = {}) => render(

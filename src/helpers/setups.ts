@@ -97,6 +97,11 @@ export const setupsUsing = (setups: readonly Setup[], tagIds: readonly string[])
     setups.filter(({ tempo }) => tempo.mode === 'pattern' && stepsUsing(tempo.steps, tagIds).length > 0)
 );
 
+/** The tags that the pattern or a setup asks for. */
+export const tagsInUse = (pattern: readonly PatternStep[], setups: readonly Setup[]): ReadonlySet<string> => (
+    new Set([pattern, ...setups.map(({ tempo }) => (tempo.mode === 'pattern' ? tempo.steps : []))].flat().flatMap(({ tag }) => tag ?? []))
+);
+
 // ---- In words ---------------------------------------------------------------
 
 // Who shows a setup with tags gives their names: see TagNames.

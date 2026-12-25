@@ -1,5 +1,5 @@
 import {
-    NO_TAGS, SavedTags, addTag, countTags, deleteTag, newTagProblem, parseTags, renameProblem, renameTag, serialiseTags, setTrackTag, tagIdsOf, tagNamed, viewTags,
+    NO_TAGS, SavedTags, addTag, countTags, deleteTag, deleteUnusedTags, newTagProblem, parseTags, renameProblem, renameTag, serialiseTags, setTrackTag, tagIdsOf, tagNamed, viewTags,
 } from '../tags';
 
 const LONG = 'x'.repeat(21);
@@ -122,6 +122,28 @@ describe('on tracks', () => {
         // Of that very tag, and among the tracks of a playlist.
         expect(countTags(saved.tracks)).toEqual({ t1: 2, t2: 2, t3: 1, t4: 1 });
         expect(countTags(viewTags(saved).trackTags, [{ id: 'a' }, { id: 'd' }, { id: 'z' }])).toEqual({ t1: 1, t2: 1, t4: 1 });
+    });
+});
+
+describe('tags that are on no track any more', () => {
+    const none = new Set<string>();
+    // t1 Blues, t2 Blues/Jazz, t3 Blues/Slow, t4 Easy.
+    const saved = on(made('Blues/Jazz', 'Blues/Slow', 'Easy'), 'a', 'Blues/Slow');
+
+    it('are deleted, but not one that is on a track, in use, or not asked for', () => {
+        expect(names(deleteUnusedTags(saved, ['t4'], none))).toEqual(['Blues', 'Blues/Jazz', 'Blues/Slow']);
+        expect(names(deleteUnusedTags(saved, ['t2', 't3'], none))).toEqual(['Blues', 'Blues/Slow', 'Easy']);
+        expect(deleteUnusedTags(saved, ['t4'], new Set(['t4']))).toBe(saved);
+        expect(deleteUnusedTags(saved, ['t3', 'x'], none)).toBe(saved);
+    });
+
+    it('take the tag above along when it has nothing else', () => {
+        const blues = made('Blues/Jazz', 'Easy');
+        expect(names(deleteUnusedTags(blues, ['t2'], none))).toEqual(['Easy']);
+        expect(names(deleteUnusedTags(blues, ['t1', 't2'], none))).toEqual(['Easy']);
+        expect(names(deleteUnusedTags(blues, ['t1'], none))).toEqual(['Blues', 'Blues/Jazz', 'Easy']);
+        expect(names(deleteUnusedTags(blues, ['t2'], new Set(['t1'])))).toEqual(['Blues', 'Easy']);
+        expect(names(deleteUnusedTags(on(blues, 'a', 'Blues'), ['t2'], none))).toEqual(['Blues', 'Easy']);
     });
 });
 
