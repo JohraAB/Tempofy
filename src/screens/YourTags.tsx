@@ -26,7 +26,7 @@ export const YourTagsScreen = ({ navigation }: any) => {
             <View style={styles.about}>
                 <Icon name="information-outline" size={20} color="textMuted" />
                 <AppText variant="secondary" color="textMuted" style={styles.aboutText}>
-                    Your tags are saved online for your Spotify account. They work in all your playlists, and on every phone and tablet where you connect that account.
+                    Your tags are saved online for your Spotify account. They work in all your playlists, and on every phone and tablet where you connect that account. A tag goes away when you take it off its last track, unless your pattern or a setup uses it.
                 </AppText>
             </View>
         </ScreenContainer>

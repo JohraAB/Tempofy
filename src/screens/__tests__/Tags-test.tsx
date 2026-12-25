@@ -79,6 +79,52 @@ describe('Tags and BPM', () => {
         expect(navigation.push).toHaveBeenCalledWith('YourTags');
     });
 
+    const tagNames = async () => (await stored()).tags.map(({ name }) => name);
+
+    it('drops a tag that was taken off its last track, once the page is left', async () => {
+        await open();
+        await user().press(toggle('Easy'));
+        // Still there to put back.
+        expect(toggle('Easy').props.accessibilityState.checked).toBe(false);
+        await user().press(toggle('Easy'));
+        await blur();
+        expect(await tagNames()).toContain('Easy');
+
+        await user().press(toggle('Easy'));
+        await user().press(toggle('Blues'));
+        await blur();
+        expect(screen.queryByRole('checkbox', { name: 'Easy' })).toBeNull();
+        // Blues is on another track, and Last dance was never on one.
+        expect(await tagNames()).toEqual(['Blues', 'Jazz', 'blues', 'Last dance']);
+    });
+
+    it('keeps a tag that the pattern or a setup asks for', async () => {
+        const step = [{ count: 1, tempo: null, tag: 'easy' }];
+        const inPattern = await open({ tags: TAGS, settings: { patternSteps: step } });
+        await user().press(toggle('Easy'));
+        await blur();
+        expect(await tagNames()).toContain('Easy');
+        await inPattern.unmount();
+
+        const settings = captureSetup({ ...defaultSettings, tempoMode: 'pattern', patternSteps: step }, null);
+        await AsyncStorage.setItem('setups', serialiseSetups(addSetup(NO_SETUPS, 'Class', settings, 'p1')));
+        await open();
+        await user().press(toggle('Easy'));
+        await blur();
+        expect(await tagNames()).toContain('Easy');
+    });
+
+    it('drops nothing when the setups could not be read', async () => {
+        const read = jest.mocked(AsyncStorage.getItem);
+        const real = read.getMockImplementation()!;
+        read.mockImplementation((key, ...rest) => (key === 'setups' ? Promise.reject(new Error('broken')) : real(key, ...rest)));
+        await open();
+        await user().press(toggle('Easy'));
+        await blur();
+        expect(await tagNames()).toContain('Easy');
+        read.mockImplementation(real);
+    });
+
     it('saves a tag at once, and the BPM only with its button', async () => {
         jest.mocked(set).mockResolvedValue(undefined);
         await open();
@@ -175,6 +221,14 @@ describe('Tag tracks', () => {
         expect(screen.getByText('Blues is on 1 of 4 tracks')).toBeTruthy();
         expect(row('mid').props.accessibilityLabel).toBe('Track mid, Artist, tagged Easy, Blues, 90 BPM');
         expect(row('unknown').props.accessibilityLabel).toBe('Track unknown, Artist, no BPM');
+    });
+
+    it('drops the chosen tag when it is on no track any more, once the page is left', async () => {
+        await open();
+        await user().press(row('mid'));
+        expect(screen.getByText('Easy is on 0 of 4 tracks')).toBeTruthy();
+        await blur();
+        expect((await stored()).tags.map(({ id }) => id)).toEqual(['blues', 'jazz', 'real', 'last']);
     });
 
     it('puts the tag on with a tap and takes it off with another, and plays nothing', async () => {

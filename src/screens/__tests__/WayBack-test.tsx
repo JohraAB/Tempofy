@@ -9,7 +9,8 @@ import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { stepsFromTempos } from '../../engine/patterns';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
-import { NO_TAGS, SavedTags } from '../../helpers/tags';
+import { tagsKey } from '../../context/TagsContext';
+import { NO_TAGS, SavedTags, parseTags } from '../../helpers/tags';
 import { navigationRef as nav } from '../../navigation';
 import { ScreenOptions, renderScreen } from '../testing/harness';
 import { ChangeTagScreen } from '../ChangeTag';
@@ -179,4 +180,24 @@ describe('the second tap on Done', () => {
         await tap(/^Track b,/);
         expect(player.callsOf('play')).toEqual(['play b']);
     });
+});
+
+it('drops a tag that is on no track any more when its page is closed, or another opens over it', async () => {
+    const easy = () => screen.getByRole('checkbox', { name: 'Easy' });
+    const names = async () => parseTags(await AsyncStorage.getItem(tagsKey('alex')))!.tags.map(({ name }) => name);
+    const tapTag = () => userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(easy());
+    const { unmount } = await open();
+    await go('Tempo', { parent: a });
+    await tapTag();
+    expect(await names()).toEqual(['Easy']);
+    await back();
+    expect(await names()).toEqual([]);
+    await unmount();
+
+    await open();
+    await go('Tempo', { parent: a });
+    await tapTag();
+    await press('Edit tags');
+    expect(await names()).toEqual([]);
+    expect(screen.queryByRole('button', { name: /^Easy,/ })).toBeNull();
 });
