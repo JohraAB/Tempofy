@@ -18,7 +18,7 @@ jest.mock('@react-native-firebase/database', () => ({
 }));
 
 const mockedSet = set as unknown as jest.Mock;
-const navigation = { goBack: jest.fn(), setOptions: jest.fn(), navigate: jest.fn() };
+const navigation = { goBack: jest.fn(), dispatch: jest.fn(), setOptions: jest.fn(), navigate: jest.fn() };
 const START = new Date('2026-01-01T12:00:00.000Z').getTime();
 
 const open = async (track?: object, allTempos: object = {}) => render(
@@ -143,7 +143,7 @@ describe('correcting a track', () => {
         expect(mockedSet).toHaveBeenCalledWith('/tempo/t1', expect.objectContaining({ tempo: 86, updatedBy: 'anna' }));
         expect(logEvent).toHaveBeenCalledWith(undefined, 'update_tempo', { value: 86 });
         expect(item.tempo).toBe(86);
-        expect(navigation.goBack).toHaveBeenCalledTimes(1);
+        expect(navigation.dispatch).toHaveBeenCalledTimes(1);
     });
 
     it('says Done, and saves nothing, until the BPM is another one', async () => {
@@ -180,10 +180,10 @@ describe('correcting a track', () => {
         await userEvent.press(button('Save 130 BPM'));
         expect(screen.getByRole('alert', { name: /Couldn't save the BPM/ })).toBeTruthy();
         expect(shown()).toBe('130 BPM');
-        expect(navigation.goBack).not.toHaveBeenCalled();
+        expect(navigation.dispatch).not.toHaveBeenCalled();
         await userEvent.press(button('Try again'));
         expect(mockedSet).toHaveBeenCalledTimes(2);
-        expect(navigation.goBack).toHaveBeenCalledTimes(1);
+        expect(navigation.dispatch).toHaveBeenCalledTimes(1);
     });
 
     it.each(['One BPM faster', 'Back to 65 BPM'])('has nothing to try again after %s', async (name) => {
@@ -222,7 +222,7 @@ describe('correcting a track', () => {
         await view.unmount();
         await act(async () => finish());
         expect(item.tempo).toBe(130);
-        expect(navigation.goBack).not.toHaveBeenCalled();
+        expect(navigation.dispatch).not.toHaveBeenCalled();
     });
 });
 

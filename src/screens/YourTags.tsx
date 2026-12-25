@@ -20,7 +20,7 @@ export const YourTagsScreen = ({ navigation }: any) => {
     return (
         <ScreenContainer header={header} footer={<BottomButton title="Done" onPress={close} />} clearsKeyboard contentStyle={styles.content}>
             {tags.length > 0
-                ? <TagRows tags={tags} onOpen={({ id }) => navigation.navigate('ChangeTag', { tagId: id })} />
+                ? <TagRows tags={tags} onOpen={({ id }) => navigation.push('ChangeTag', { tagId: id })} />
                 : <AppText variant="line" color="textMuted" style={styles.none}>{NO_TAGS_YET}</AppText>}
             <View style={styles.newTag}><NewTagField /></View>
             <View style={styles.about}>

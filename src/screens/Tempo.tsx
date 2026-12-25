@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { getDatabase, ref, set } from '@react-native-firebase/database';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
+import { StackActions } from '@react-navigation/native';
 import { AppContext } from '../context/SpotifyContext';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { TempoContext } from '../context/TempoContext';
@@ -90,6 +91,9 @@ const TagsAndBpm = ({ track, navigation }: { track: TrackObject; navigation: any
         change();
     };
 
+    // A save can take a while. What was opened over this page by then stays: goBack would close that instead.
+    const closeThis = () => navigation.dispatch((state: { key: string }) => ({ ...StackActions.pop(), target: state.key }));
+
     const save = () => {
         if (!savable || busy) return;
         setSaveState('saving');
@@ -101,7 +105,7 @@ const TagsAndBpm = ({ track, navigation }: { track: TrackObject; navigation: any
         }).then(() => {
             // The track list shows this same object, so it follows along.
             track.tempo = tempo;
-            if (mountedRef.current) goBack();
+            if (mountedRef.current) closeThis();
         }, (err: unknown) => {
             // Stay here, with what was tapped still in place.
             console.log('update_tempo failed', err instanceof Error ? err.message : err);
@@ -159,7 +163,7 @@ const TagsAndBpm = ({ track, navigation }: { track: TrackObject; navigation: any
                 </View>
             </Card>
 
-            <TrackTags trackId={track.id} onEdit={() => navigation.navigate('YourTags')} />
+            <TrackTags trackId={track.id} onEdit={() => navigation.push('YourTags')} />
         </ScreenContainer>
     );
 };

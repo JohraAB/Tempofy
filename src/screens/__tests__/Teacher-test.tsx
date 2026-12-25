@@ -344,6 +344,18 @@ describe('the teacher view', () => {
         expect(screen.queryByRole('button', { name: '2 BPM faster' })).toBeNull();
     });
 
+    it('says the step that comes next, not one that is passed over', async () => {
+        const tags = { ...NO_TAGS, tags: [{ id: 'e', name: 'Easy' }], tracks: { a: ['e'] } };
+        const { advance } = await teacher({ tags, settings: { tempoMode: 'pattern', patternSteps: [{ count: 1, tempo: 128, tag: null }, { count: 1, tempo: null, tag: 'e' }] } });
+        await act(async () => {
+            now.playInOrder(source, null);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await advance(1000);
+        expect(screen.getByLabelText('Next track: Track b, 130 BPM')).toBeTruthy();
+        expect(screen.getByText('then 128–133')).toBeTruthy();
+    });
+
     it('says the tag of the step, of the next track, and what comes after the step', async () => {
         const tags = { ...NO_TAGS, tags: [{ id: 'e', name: 'Easy' }, { id: 'h', name: 'Hard' }], tracks: { a: ['e'], b: ['e'], fast: ['h'] } };
         const { advance } = await teacher({ tags, settings: { tempoMode: 'pattern', patternSteps: [{ count: 2, tempo: 128, tag: 'e' }, { count: 1, tempo: 150, tag: 'h' }] } });

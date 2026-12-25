@@ -35,6 +35,7 @@ import { ChangeSetupScreen } from './src/screens/ChangeSetup';
 import { TagTracksScreen } from './src/screens/TagTracks';
 import { YourTagsScreen } from './src/screens/YourTags';
 import { ChangeTagScreen } from './src/screens/ChangeTag';
+import { withoutTouchedText } from './src/helpers/crashReports';
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
 
@@ -46,6 +47,7 @@ const sentryDsn = typeof configuredDsn === 'string' && configuredDsn !== '' ? co
 Sentry.init({
     dsn: sentryDsn,
     enabled: !__DEV__ && !!sentryDsn,
+    beforeBreadcrumb: withoutTouchedText,
 });
 
 const Stack = createNativeStackNavigator();

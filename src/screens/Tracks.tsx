@@ -41,7 +41,7 @@ import { useTempoStepper } from '../helpers/useTempoStepper';
 import { MIN_TOUCH_SIZE, colors, radii, spacing } from '../theme';
 
 /** The screens over this one that close with a tap where something can be pressed here. */
-const ENDED_BY_A_TAP = ['Setups', 'TagTracks', 'Tempo'];
+const ENDED_BY_A_TAP = ['Setups', 'TagTracks', 'Tempo', 'TempoPattern', 'YourTags'];
 
 const SKELETON_WIDTHS = [160, 120, 180, 140, 170, 130, 150, 110];
 

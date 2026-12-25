@@ -243,6 +243,19 @@ describe('the way back', () => {
         expect(settings().patternSteps[0].count).toBe(4);
     });
 
+    it('forgets a step that is gone, and does not open it again with a longer pattern', async () => {
+        const { setSetting } = await open(three);
+        await press(/^Step 3 of 3/);
+        await act(async () => nav.navigate('YourTags'));
+        await setSetting('patternSteps', three.slice(0, 2));
+        await act(async () => nav.goBack());
+        await settle();
+        expect(screen.getByRole('header', { name: 'Pattern' })).toBeTruthy();
+        await choose('Bugg · 145, 155, 160');
+        await settle();
+        expect(screen.queryByText('Step 3 of 3')).toBeNull();
+    });
+
     it('stores nothing when nothing was changed, or when it was changed back', async () => {
         const { changed } = await open(three);
         await press(/^Step 1 of 3/);

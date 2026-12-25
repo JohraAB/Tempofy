@@ -40,6 +40,7 @@ export const navigation = {
     navigate: jest.fn(),
     push: jest.fn(),
     goBack: jest.fn(),
+    dispatch: jest.fn(),
     addListener: (event: string, listener: () => void) => {
         listeners.set(event, listener);
         return () => { listeners.delete(event); };

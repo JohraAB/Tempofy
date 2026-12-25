@@ -35,6 +35,10 @@ export const TempoPatternScreen = ({ route, navigation }: any) => {
     const [steps, setSteps] = useKeptDraft<readonly PatternStep[]>(patternSteps, keep, navigation);
     // The step that is open is no screen of its own: leaving this one is what stores the pattern.
     const [open, setOpen] = useState<number | null>(null);
+    // The pattern can have become shorter on another screen. Without this the step would open again with the next longer one.
+    if (open !== null && open >= steps.length) {
+        setOpen(null);
+    }
     const isOpen = open !== null && open < steps.length;
     // "Done" of a step lies over that of the list, and a row over what is in the step: a second tap is not for those.
     const justMoved = useJustMoved(isOpen ? 'step' : 'list');
@@ -113,7 +117,8 @@ export const TempoPatternScreen = ({ route, navigation }: any) => {
                         onChange={step => setSteps(steps.map((old, at) => (at === open ? step : old)))}
                         onMove={move}
                         onRemove={remove}
-                        onNewTag={() => navigation.navigate('YourTags')}
+                        // Not navigate: with your tags further down, that would close this screen and what is under it.
+                        onNewTag={() => navigation.push('YourTags')}
                         onClose={() => setOpen(null)}
                     />
                 </View>

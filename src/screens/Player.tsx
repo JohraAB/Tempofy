@@ -11,7 +11,7 @@ import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { useRetry } from '../components/player/useRetry';
 import { useTeacherRoom } from '../components/teacher/useTeacherRoom';
-import { AppText, Artwork, Banner, Button, Card, Icon, IconButton, Message, Reserved, ScreenContainer, useLargeText, useLowWindow, useWindowControls } from '../components/ui';
+import { AppText, Artwork, Banner, Button, Card, Icon, IconButton, Message, Reserved, ScreenContainer, useJustMoved, useLargeText, useLowWindow, useWindowControls } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { SettingsContext } from '../context/SettingsContext';
@@ -20,6 +20,7 @@ import { TempoContext } from '../context/TempoContext';
 import { formatSeconds } from '../helpers/format';
 import { stepWindow } from '../helpers/patternTexts';
 import { tempoOf } from '../helpers/tempo';
+import { useCurrentRoute } from '../navigation';
 import { ColorName, MAX_CONTENT_WIDTH, colors, radii, spacing } from '../theme';
 
 /** What is playing, how long it goes on, and everything a teacher changes in the middle of a class. */
@@ -34,6 +35,8 @@ export const PlayerScreen = ({ navigation }: any) => {
     const { remoteConnected } = useContext(AppContext);
     const view = useNowPlayingView();
     const pattern = usePatternNow();
+    // "Done" of a screen over this one lies over Pause and Next: its second tap is not for those.
+    const justBack = useJustMoved(useCurrentRoute() ?? '');
     const largeText = useLargeText();
     const teacherRoom = useTeacherRoom();
     const controls = useWindowControls();
@@ -99,7 +102,7 @@ export const PlayerScreen = ({ navigation }: any) => {
 
     const editRests = () => navigation.push('RestPattern');
     const footer = disconnected ? undefined : (
-        <View style={styles.transport}>
+        <View pointerEvents={justBack ? 'none' : 'auto'} style={styles.transport}>
             <IconButton icon="skip-previous" label="Previous track" size={56} iconSize={36} onPress={skipToPrevious} disabled={!canSkipPrevious} />
             <View style={styles.main}>
                 {resting ? (

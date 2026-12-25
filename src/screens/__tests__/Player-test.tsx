@@ -473,6 +473,14 @@ describe('the player', () => {
             expect(screen.getByLabelText('This track: 110 BPM')).toBeTruthy();
         });
 
+        it('says the same step after "then" as after "Next up"', async () => {
+            // The one track of the second step is the one that plays, so that step is passed over.
+            await player({ tags: { ...tags, tracks: { a: ['e'] } }, settings: { tempoMode: 'pattern', patternSteps: [{ count: 1, tempo: 128, tag: null }, { count: 1, tempo: null, tag: 'e' }] } });
+            await start();
+            expect(screen.getByLabelText('Next up · step 1: 128 to 133: Track b')).toBeTruthy();
+            expect(screen.getByLabelText('Step 1 of 2: 128 BPM, then 128')).toBeTruthy();
+        });
+
         it('leaves a step without tracks out of what comes next', async () => {
             await player({ tags, settings: { tempoMode: 'pattern', patternSteps: [patternSteps[0], { count: 1, tempo: 200, tag: null }, patternSteps[1]] } });
             await start();

@@ -42,11 +42,14 @@ export const usePatternNow = (): PatternNow | null => {
     ), [mode, index, patternSteps, tracks, bpmRange, trackTags]);
     if (mode !== 'pattern') return null;
     const oneEach = patternSteps.every(({ count }) => count === 1);
+    // After the last track of a step the engine knows it, and shows it as the next track: it also
+    // passes over a step whose only track was just played.
+    const isLast = place !== undefined && place.turn >= place.turns;
     return {
         place,
         nextPlace,
         where: place ? placeText(place, stepCount, oneEach) : null,
-        then: place ? after : nextPlace?.step ?? null,
+        then: place && !(isLast && after) ? after : nextPlace?.step ?? after,
         oneEach,
         names,
     };

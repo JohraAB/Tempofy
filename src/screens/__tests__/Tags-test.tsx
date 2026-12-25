@@ -76,7 +76,7 @@ describe('Tags and BPM', () => {
             ['Easy', true], ['Blues', true], ['Blues/Jazz', false], ['Blues/blues', false], ['Last dance', false],
         ]);
         await press('Edit tags');
-        expect(navigation.navigate).toHaveBeenCalledWith('YourTags');
+        expect(navigation.push).toHaveBeenCalledWith('YourTags');
     });
 
     it('saves a tag at once, and the BPM only with its button', async () => {
@@ -91,7 +91,7 @@ describe('Tags and BPM', () => {
         await press('Save 91 BPM');
         expect(set).toHaveBeenCalledTimes(1);
         expect(jest.mocked(set).mock.calls[0]).toEqual(['/tempo/mid', { tempo: 91, updatedAt: expect.any(String), updatedBy: 'alex' }]);
-        expect(navigation.goBack).toHaveBeenCalledTimes(1);
+        expect(navigation.dispatch).toHaveBeenCalledTimes(1);
         mid.tempo = 90;
     });
 
@@ -278,7 +278,7 @@ describe('Your tags', () => {
         expect(within(button('Blues/Jazz, 1 track')).getByText('/ Jazz')).toBeTruthy();
         expect(screen.getByText(/^Your tags are kept on this phone, for your Spotify account\./)).toBeTruthy();
         await press('Blues/Jazz, 1 track');
-        expect(navigation.navigate).toHaveBeenCalledWith('ChangeTag', { tagId: 'jazz' });
+        expect(navigation.push).toHaveBeenCalledWith('ChangeTag', { tagId: 'jazz' });
     });
 
     it('makes a tag, and says so when it is there already', async () => {
