@@ -36,6 +36,11 @@ export const placeText = ({ index, turn, turns }: PatternPlace, stepCount: numbe
     `Step ${index + 1} of ${stepCount}${oneEach ? '' : ` · track ${turn} of ${turns}`}`
 );
 
+/** "Step 1, 1 of 2", where there is little room. Where every step is one track, only the step. */
+export const shortPlaceText = ({ index, turn, turns }: PatternPlace, oneEach: boolean): string => (
+    `Step ${index + 1}${oneEach ? '' : `, ${turn} of ${turns}`}`
+);
+
 /** What a step plays, after "then": "2 at 115, Hard", "1 Blues", or "115" where every step is one track. */
 export const stepAhead = ({ count, tempo, tag }: PatternStep, nameOf: TagNames, oneEach: boolean): string => {
     const name = tag === null ? null : formatStep({ tempo: null, tag }, nameOf);

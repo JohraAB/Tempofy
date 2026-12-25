@@ -4,8 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
+import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { formatClock } from '../helpers/format';
+import { shortPlaceText } from '../helpers/patternTexts';
 import { navigationRef, useCurrentRoute } from '../navigation';
 import { colors, radii, spacing } from '../theme';
 import { PauseProgressBar } from './PauseProgressBar';
@@ -17,7 +19,7 @@ import { AppText, Artwork, Button, IconButton, Reserved, Toast, useFits, useJust
 /** The mini-player, under every screen but the player itself and the teacher view. */
 export const NowPlayingBar = () => {
     const { isConnected } = useContext(AppContext);
-    const { countdownEndsWith, restStartsTrack, skipToNext, skipRest } = useContext(NowPlayingContext);
+    const { countdownEndsWith, restStartsTrack, skipToNext, skipRest, tempo } = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
     const { retry, retrying } = useRetry();
@@ -25,6 +27,7 @@ export const NowPlayingBar = () => {
     const route = useCurrentRoute();
     // Android, on its side: App only clears the bottom there.
     const { left, right } = useSafeAreaInsets();
+    const { patternSteps } = useContext(SettingsContext);
     // "No connection" and "Reconnect" on one line, also while that turns.
     const beside = useFits(170, 147);
     // It comes up where something else was pressed.
@@ -56,10 +59,12 @@ export const NowPlayingBar = () => {
     const timeLeftText = resting ? `Resting ${formatClock(restTimeLeft ?? 0)}` : status === 'playing' ? timer() : null;
     const firstLine = timeLeftText ?? title;
     const waiting = resting && restStartsTrack;
+    // Last on its line: a long title may cut it off, never the other way round.
+    const place = tempo.place ? ` · ${shortPlaceText(tempo.place, patternSteps.every(({ count }) => count === 1))}` : '';
     const secondLine = {
         none: '',
         starting: `Starting · ${artist}`,
-        playing: timeLeftText === null ? artist : title,
+        playing: `${timeLeftText === null ? artist : title}${place}`,
         paused: `Paused · ${artist}`,
         resting: restStartsTrack ? `Next: ${title}` : `Then on with ${title}`,
         failed: `Couldn't play it · ${artist}`,

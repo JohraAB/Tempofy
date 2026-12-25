@@ -254,6 +254,14 @@ it('shows a tempo that was corrected since the list was loaded', async () => {
 describe('with a tempo pattern', () => {
     const settings = { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } as const;
 
+    it('says the step in the mini-player', async () => {
+        const steps = [{ count: 2, tempo: 128, tag: null }, { count: 1, tempo: 150, tag: null }];
+        const { advance } = await renderScreen(<><TrackScreen route={route} navigation={navigation} /><NowPlayingBar /></>, { settings: { ...settings, patternSteps: steps } });
+        await press(/^Track mid,/);
+        await advance(500);
+        expect(screen.getByText(/ · Step 1, 1 of 2$/)).toBeTruthy();
+    });
+
     it('lists the tracks in the order they are played, with their step', async () => {
         await open({ settings: { ...settings, patternSteps: stepsFromTempos([150, 110]) } });
         expect(rows()).toEqual(['fast', 'slow']);

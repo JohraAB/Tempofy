@@ -1,5 +1,5 @@
 import { PatternStep } from '../../engine/patterns';
-import { cutTag, placeText, spokenStep, stepAfter, stepAhead, stepTagNames, stepWindow } from '../patternTexts';
+import { cutTag, placeText, shortPlaceText, spokenStep, stepAfter, stepAhead, stepTagNames, stepWindow } from '../patternTexts';
 
 const step = (count: number, tempo: number | null, tag: string | null = null): PatternStep => ({ count, tempo, tag });
 const names = stepTagNames(id => ({ h: 'Hard', b: 'Blues', x: 'Swing' })[id] ?? null, id => id === 'x' || id === 'unknown');
@@ -34,6 +34,8 @@ it('says where the pattern is, and leaves out the track where every step is one'
     const place = { index: 0, turn: 2, turns: 2, step: step(2, 90) };
     expect(placeText(place, 3, false)).toBe('Step 1 of 3 · track 2 of 2');
     expect(placeText({ ...place, turn: 1, turns: 1 }, 2, true)).toBe('Step 1 of 2');
+    expect(shortPlaceText(place, false)).toBe('Step 1, 2 of 2');
+    expect(shortPlaceText({ ...place, turn: 1, turns: 1 }, true)).toBe('Step 1');
 });
 
 it('says what a step plays', () => {
