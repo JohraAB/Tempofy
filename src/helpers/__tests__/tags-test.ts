@@ -1,5 +1,5 @@
 import {
-    NO_TAGS, SavedTags, addTag, countTags, deleteTag, newTagProblem, parseTags, renameProblem, renameTag, serialiseTags, setTrackTag, tagNamed, viewTags,
+    NO_TAGS, SavedTags, addTag, countTags, deleteTag, newTagProblem, parseTags, renameProblem, renameTag, serialiseTags, setTrackTag, tagIdsOf, tagNamed, viewTags,
 } from '../tags';
 
 const LONG = 'x'.repeat(21);
@@ -9,13 +9,15 @@ const made = (...names: string[]): SavedTags => {
     let number = 0;
     return names.reduce((saved, name) => addTag(saved, name, () => `t${++number}`)!.saved, NO_TAGS);
 };
+/** Without when they were made. */
+const plain = (saved: SavedTags) => saved.tags.map(({ made: _, ...tag }) => tag);
 const names = (saved: SavedTags) => viewTags(saved).list.map(({ fullName }) => fullName);
 const idOf = (saved: SavedTags, name: string) => tagNamed(saved.tags, name)!.id;
 const on = (saved: SavedTags, track: string, ...tags: string[]) => tags.reduce((all, tag) => setTrackTag(all, track, idOf(all, tag), true), saved);
 
 describe('making a tag', () => {
     it('trims the name, and drops a # in front', () => {
-        expect(made(' Easy ', '#Hard').tags).toEqual([{ id: 't1', name: 'Easy' }, { id: 't2', name: 'Hard' }]);
+        expect(plain(made(' Easy ', '#Hard'))).toEqual([{ id: 't1', name: 'Easy' }, { id: 't2', name: 'Hard' }]);
     });
 
     it('gives the one that is there, whatever its case', () => {
@@ -27,8 +29,8 @@ describe('making a tag', () => {
     });
 
     it('puts a sub tag under the tag that is there, or makes that too', () => {
-        expect(made('Blues', 'BLUES / Jazz').tags).toEqual([{ id: 't1', name: 'Blues' }, { id: 't2', name: 'Jazz', parent: 't1' }]);
-        expect(made('Blues/Jazz').tags).toEqual([{ id: 't1', name: 'Blues' }, { id: 't2', name: 'Jazz', parent: 't1' }]);
+        expect(plain(made('Blues', 'BLUES / Jazz'))).toEqual([{ id: 't1', name: 'Blues' }, { id: 't2', name: 'Jazz', parent: 't1' }]);
+        expect(plain(made('Blues/Jazz'))).toEqual([{ id: 't1', name: 'Blues' }, { id: 't2', name: 'Jazz', parent: 't1' }]);
     });
 
     it('knows Blues/blues and a Jazz of its own as other tags', () => {
@@ -48,7 +50,20 @@ describe('making a tag', () => {
     it('never gives an id that a tag has or had', () => {
         const saved = { ...made('A'), gone: { t1x: 'Old' } };
         expect(addTag(saved, 'B', () => 't1')?.tag.id).toBe('t1xx');
-        expect(addTag(saved, 'B')?.tag.id).not.toBe(addTag(saved, 'B')?.tag.id);
+    });
+
+    it('gives a name the same id on every device of a user, and another one for another user', () => {
+        const [anna, bob] = [tagIdsOf('anna'), tagIdsOf('bob')];
+        expect(addTag(NO_TAGS, 'Blues/Jazz', anna)?.saved.tags.map(({ id }) => id)).toEqual([anna('blues'), anna('BLUES/jazz')]);
+        expect(new Set([anna('Blues'), anna('Jazz'), anna('Blues/Jazz'), anna('Jazz/Blues'), bob('Blues')]).size).toBe(5);
+        const many = Array.from({ length: 20000 }, (_, index) => anna(`Tag ${index}`));
+        expect(new Set(many).size).toBe(many.length);
+    });
+
+    it('makes a deleted tag again as another one', () => {
+        const ids = tagIdsOf('anna');
+        const { saved, tag } = addTag(NO_TAGS, 'Blues', ids)!;
+        expect(addTag(deleteTag(saved, tag.id), 'Blues', ids)?.tag.id).toBe(`${tag.id}x`);
     });
 });
 
@@ -115,7 +130,7 @@ describe('deleting', () => {
 
     it('takes the sub tags along, off all tracks, and keeps the full names', () => {
         const after = deleteTag(saved, 't1');
-        expect(after).toEqual({ tags: [{ id: 't3', name: 'Easy' }], tracks: { b: ['t3'], c: ['t3'] }, gone: { t1: 'Blues', t2: 'Blues/Jazz' } });
+        expect({ ...after, tags: plain(after) }).toEqual({ tags: [{ id: 't3', name: 'Easy' }], tracks: { b: ['t3'], c: ['t3'] }, gone: { t1: 'Blues', t2: 'Blues/Jazz' } });
         expect(after.tracks.c).toBe(saved.tracks.c);
         expect(names(addTag(after, 'Blues/Jazz')!.saved)).toEqual(['Easy', 'Blues', 'Blues/Jazz']);
     });

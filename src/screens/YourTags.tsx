@@ -26,7 +26,7 @@ export const YourTagsScreen = ({ navigation }: any) => {
             <View style={styles.about}>
                 <Icon name="information-outline" size={20} color="textMuted" />
                 <AppText variant="secondary" color="textMuted" style={styles.aboutText}>
-                    Your tags are kept on this phone, for your Spotify account. They work in all your playlists. They do not come along to another phone, and are gone if you delete Tempofy.
+                    Your tags are saved online for your Spotify account. They work in all your playlists, and on every phone and tablet where you connect that account.
                 </AppText>
             </View>
         </ScreenContainer>

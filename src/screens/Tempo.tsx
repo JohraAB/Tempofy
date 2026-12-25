@@ -199,7 +199,7 @@ const TrackTags = ({ trackId, onEdit }: { trackId: string; onEdit: () => void })
                 </>
             )}
             <View style={styles.end}>
-                <AppText variant="secondary" color="textMuted" style={styles.only}>Only you see your tags.</AppText>
+                <AppText variant="secondary" color="textMuted" style={styles.only}>Your tags are only for you.</AppText>
                 {tags.length > 0 && <Button title="Edit tags" variant="quiet" onPress={onEdit} style={styles.edit} />}
             </View>
         </>

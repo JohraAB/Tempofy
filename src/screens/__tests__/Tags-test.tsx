@@ -276,7 +276,7 @@ describe('Your tags', () => {
         ]);
         expect(button('Blues/Jazz, 1 track')).toHaveStyle({ paddingLeft: 40 });
         expect(within(button('Blues/Jazz, 1 track')).getByText('/ Jazz')).toBeTruthy();
-        expect(screen.getByText(/^Your tags are kept on this phone, for your Spotify account\./)).toBeTruthy();
+        expect(screen.getByText(/^Your tags are saved online for your Spotify account\./)).toBeTruthy();
         await press('Blues/Jazz, 1 track');
         expect(navigation.push).toHaveBeenCalledWith('ChangeTag', { tagId: 'jazz' });
     });
