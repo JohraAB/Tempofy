@@ -1,39 +1,51 @@
 import React, { memo } from 'react';
 import { artistsOf } from '../helpers/format';
+import { TagInfo } from '../helpers/tags';
 import { TrackObject } from '../helpers/types';
 import { BpmPill } from './BpmPill';
+import { TrackDetail, spokenTags } from './tags/TrackDetail';
 import { Artwork, ListRow } from './ui';
 
 export interface TrackListItemProps {
     item: TrackObject;
     index: number;
-    /** The step of the tempo pattern it is played for, from 0. */
+    /** The step of the pattern it is played for, from 0. */
     step?: number | null;
+    /** The tags that were put on it. */
+    tags: readonly TagInfo[];
     playing: boolean;
     /** It is the current track, and it stands still. */
     paused: boolean;
     onPress: (item: TrackObject, index: number) => void;
-    /** Corrects the track's tempo. */
-    onCorrectBpm: (item: TrackObject) => void;
+    /** Opens the track's tags and tempo. */
+    onEdit: (item: TrackObject) => void;
 }
 
-/** A track in a playlist: press to play it, hold to correct its tempo. */
-export const TrackListItem = memo(({ item, index, step, playing, paused, onPress, onCorrectBpm }: TrackListItemProps) => {
+/** A track in a playlist: press to play it, hold for its tags and tempo. */
+export const TrackListItem = memo(({ item, index, step, tags, playing, paused, onPress, onEdit }: TrackListItemProps) => {
     const artists = artistsOf(item);
-    const subtitle = typeof step === 'number' ? [`Tempo ${step + 1}`, artists].filter(Boolean).join(' · ') : artists;
+    const stepText = typeof step === 'number' ? `Step ${step + 1}` : '';
+    const spoken = [
+        playing && 'Playing',
+        paused && 'Paused',
+        item.name,
+        [stepText, artists].filter(Boolean).join(' · '),
+        spokenTags(tags),
+        item.tempo ? `${item.tempo} BPM` : 'no BPM',
+    ];
     return (
         <ListRow
             title={item.name}
-            subtitle={subtitle}
+            detail={<TrackDetail step={step} tags={tags} artists={artists} />}
             leading={<Artwork title={item.name} size={44} />}
             end={<BpmPill tempo={item.tempo} />}
             playing={playing}
             paused={paused}
             onPress={() => onPress(item, index)}
-            onLongPress={() => onCorrectBpm(item)}
-            actions={[{ name: 'correctBpm', label: 'Correct BPM', onPress: () => onCorrectBpm(item) }]}
-            accessibilityLabel={[playing && 'Playing', paused && 'Paused', item.name, subtitle, item.tempo ? `${item.tempo} BPM` : 'no BPM'].filter(Boolean).join(', ')}
-            accessibilityHint="Plays this track. Hold to correct its BPM."
+            onLongPress={() => onEdit(item)}
+            actions={[{ name: 'tagsAndBpm', label: 'Tags and BPM', onPress: () => onEdit(item) }]}
+            accessibilityLabel={spoken.filter(Boolean).join(', ')}
+            accessibilityHint="Plays this track. Hold for its tags and BPM."
         />
     );
 });

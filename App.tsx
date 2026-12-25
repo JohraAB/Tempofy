@@ -32,6 +32,9 @@ import { TempoPatternScreen } from './src/screens/TempoPattern';
 import { SetupsScreen } from './src/screens/Setups';
 import { SaveSetupScreen } from './src/screens/SaveSetup';
 import { ChangeSetupScreen } from './src/screens/ChangeSetup';
+import { TagTracksScreen } from './src/screens/TagTracks';
+import { YourTagsScreen } from './src/screens/YourTags';
+import { ChangeTagScreen } from './src/screens/ChangeTag';
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
 
@@ -142,6 +145,9 @@ const NavigationRoutes = () => (
         <Stack.Screen name="Setups" component={SetupsScreen} />
         <Stack.Screen name="SaveSetup" component={SaveSetupScreen} />
         <Stack.Screen name="ChangeSetup" component={ChangeSetupScreen} />
+        <Stack.Screen name="TagTracks" component={TagTracksScreen} />
+        <Stack.Screen name="YourTags" component={YourTagsScreen} />
+        <Stack.Screen name="ChangeTag" component={ChangeTagScreen} />
         <Stack.Screen name="Settings" component={SettingScreen} />
         <Stack.Screen name="Remote" component={RemoteScreen} />
     </Stack.Navigator>

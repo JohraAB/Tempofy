@@ -40,15 +40,18 @@ import { useSettingsNow } from '../helpers/useSettingsNow';
 import { useTempoStepper } from '../helpers/useTempoStepper';
 import { MIN_TOUCH_SIZE, colors, radii, spacing } from '../theme';
 
+/** The screens over this one that close with a tap where something can be pressed here. */
+const ENDED_BY_A_TAP = ['Setups', 'TagTracks', 'Tempo'];
+
 const SKELETON_WIDTHS = [160, 120, 180, 140, 170, 130, 150, 110];
 
 interface Row {
     track: TrackObject;
-    /** The step of the tempo pattern it is played for; null under one tempo. */
+    /** The step of the pattern it is played for; null under one tempo. */
     step: number | null;
 }
 
-/** The list's first item: how many tracks there are, and "Any tempo". It stays in view while the rest scrolls. */
+/** The list's first item: how many tracks there are, "Any tempo" and "Tag tracks". It stays in view while the rest scrolls. */
 const COUNT = 'count';
 
 /** The most rows to draw before the list is shown. Past these the way to the playing track takes a few steps. */
@@ -59,7 +62,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const { status, message, tracks, reload } = usePlaylistTracks(playlistId);
     const { selectTrack, playShuffled, playInOrder, chooseTempo, selection } = useContext(NowPlayingContext);
     const { bpmRange, tempoMode, setTempoMode, patternSteps } = useContext(SettingsContext);
-    const { trackTags } = useContext(TagsContext);
+    const { trackTags, tagsOf } = useContext(TagsContext);
     const nowPlaying = useNowPlayingView();
     const { retry, retrying } = useRetry();
     const connectionLost = nowPlaying.status === 'disconnected';
@@ -92,11 +95,13 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const inUse = setupInUse(setups, useSettingsNow(tempo), lastUsed[playlistId]);
     const setupName = setups.length === 0 ? undefined : inUse ? `Setup: ${inUse.name}` : null;
     useAnnouncement(setupName ?? '');
-    // A double tap on a setup comes back here with its second tap.
-    const justBack = useJustMoved(inFront === 'Setups' ? 'setups' : 'tracks');
+    // A double tap on a setup, or on the button that ends a screen, comes back here with its second tap.
+    const justBack = useJustMoved(inFront !== undefined && ENDED_BY_A_TAP.includes(inFront) ? 'there' : 'tracks');
 
     // Both buttons with their longest names on one line, in points at normal text size.
     const oneLine = useFits(326, 2 * spacing.lg);
+    // The count, "Any tempo" and "Tag tracks" beside each other.
+    const roomForTagTracks = useFits(300, 2 * spacing.lg);
     const largeText = useLargeText();
     const lowWindow = useLowWindow();
 
@@ -188,7 +193,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
         logEvent(getAnalytics(), 'click_track');
     }, [playFrom]);
 
-    const onCorrectBpm = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
+    const onEdit = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
 
     const onPlay = () => {
         // A tempo that was pressed a moment ago counts.
@@ -221,6 +226,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
 
     const editTempos = () => navigation.navigate('TempoPattern', { tracks });
     const editRests = () => navigation.navigate('RestPattern');
+    const openTagTracks = () => navigation.navigate('TagTracks', { parent: { id: playlistId, name }, tracks });
     const openSetups = () => {
         // A tempo that was pressed a moment ago counts.
         flush();
@@ -312,6 +318,9 @@ export const TrackScreen = ({ route, navigation }: any) => {
         >
             <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.fill}>{countText()}</AppText>
             {showsAny && <Button title="Any tempo" variant="quiet" size="compact" onPress={onAnyTempo} style={styles.any} />}
+            {roomForTagTracks
+                ? <Button title="Tag tracks" icon="tag-outline" variant="tonal" size="compact" onPress={openTagTracks} />
+                : <IconButton icon="tag-outline" iconSize={20} label="Tag tracks" variant="filled" onPress={openTagTracks} />}
         </View>
     );
 
@@ -373,10 +382,11 @@ export const TrackScreen = ({ route, navigation }: any) => {
                         item={item.track}
                         index={index - 1}
                         step={item.step}
+                        tags={tagsOf(item.track.id)}
                         playing={nowPlaying.uri === item.track.uri && moving}
                         paused={nowPlaying.uri === item.track.uri && standing}
                         onPress={onPressTrack}
-                        onCorrectBpm={onCorrectBpm}
+                        onEdit={onEdit}
                     />
                 ))}
                 ListFooterComponent={none ? (
@@ -391,7 +401,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
                     />
                 ) : (
                     <AppText variant="secondary" color="textMuted" align="center" style={styles.tip}>
-                        Wrong BPM on a track? Hold its row to correct it.
+                        Hold a track for its tags, or to correct its BPM.
                     </AppText>
                 )}
             />
@@ -420,9 +430,9 @@ const NoTracks = ({ tracks, tempo, range, carriesOn, onGoTo, onAny, onEditTempos
     if (tempo === null) {
         return (
             <View style={styles.none}>
-                <AppText variant="trackTitle" heading align="center">No tracks at these tempos</AppText>
+                <AppText variant="trackTitle" heading align="center">No tracks for this pattern</AppText>
                 <AppText variant="line" color="textMuted" align="center" style={styles.noneText}>
-                    {`No track in this playlist is at any tempo of the pattern.${goesOn}`}
+                    {`No track in this playlist fits a step of the pattern.${goesOn}`}
                 </AppText>
                 <Button title="Edit the pattern" size="medium" onPress={onEditTempos} style={styles.noneAction} />
             </View>
@@ -454,9 +464,11 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         backgroundColor: colors.ground,
         flexDirection: 'row',
+        gap: spacing.xs,
         // As high as with "Any tempo" in it.
         minHeight: MIN_TOUCH_SIZE,
         paddingHorizontal: spacing.lg,
+        paddingVertical: 2,
     },
     fill: { flex: 1 },
     setups: {
