@@ -88,6 +88,67 @@ describe('player facade', () => {
         });
     });
 
+    describe('when a command is not wanted any more', () => {
+        /** A command that Spotify only answers when `fail` is called, with a lost connection. */
+        const unanswered = (name: 'play' | 'resume' | 'seekTo' | 'skipNext') => {
+            const context = setup();
+            let fail = () => {};
+            context.player[name].mockReturnValue(new Promise<void>((_, reject) => {
+                fail = () => reject(Object.assign(new Error('terminated'), { code: 'CONNECTION_LOST' }));
+            }));
+            return { ...context, fail: () => fail() };
+        };
+        const COMMANDS = [
+            ['play', (facade: ReturnType<typeof setup>['facade'], isWanted?: () => boolean) => facade.playUri('spotify:track:a', isWanted)],
+            ['resume', (facade: ReturnType<typeof setup>['facade'], isWanted?: () => boolean) => facade.resume(isWanted)],
+            ['seekTo', (facade: ReturnType<typeof setup>['facade'], isWanted?: () => boolean) => facade.seek(1000, isWanted)],
+            ['skipNext', (facade: ReturnType<typeof setup>['facade'], isWanted?: () => boolean) => facade.skipToNext(isWanted)],
+        ] as const;
+
+        it.each(COMMANDS)('%s: a lost connection that is told late does not wake Spotify, which would start the music', async (name, give) => {
+            for (const isWanted of [true, false]) {
+                const { facade, player, remote, fail } = unanswered(name);
+                let wanted = true;
+                const answer = give(facade, () => wanted).then(() => 'done', () => 'failed');
+                await Promise.resolve();
+                await Promise.resolve();
+                expect(player[name]).toHaveBeenCalledTimes(1);
+                player[name].mockResolvedValue(undefined);
+
+                wanted = isWanted;
+                fail();
+
+                expect(await answer).toBe(isWanted ? 'done' : 'failed');
+                expect(remote.authorizeAndPlay).toHaveBeenCalledTimes(isWanted ? 1 : 0);
+            }
+        });
+
+        it.each(COMMANDS)('%s: is not sent when that happened while it was connecting', async (name, give) => {
+            const { facade, player, remote } = setup({ connected: false });
+            let wanted = true;
+            remote.connect.mockImplementation(async () => { wanted = false; });
+
+            await expect(give(facade, () => wanted)).rejects.toThrow('Not wanted any more');
+
+            expect(player[name]).not.toHaveBeenCalled();
+            expect(remote.authorizeAndPlay).not.toHaveBeenCalled();
+        });
+
+        it('does not wake Spotify when that happened while it got a token', async () => {
+            const { facade, player, remote, getAccessToken } = setup();
+            player.play.mockRejectedValue(notConnected());
+            let wanted = true;
+            getAccessToken.mockImplementation(async () => {
+                wanted = false;
+                return 'token';
+            });
+
+            await expect(facade.playUri('spotify:track:a', () => wanted)).rejects.toThrow();
+
+            expect(remote.authorizeAndPlay).not.toHaveBeenCalled();
+        });
+    });
+
     describe('when Spotify is suspended', () => {
         // Plain connect() cannot revive a suspended Spotify.
         const suspended = () => {
