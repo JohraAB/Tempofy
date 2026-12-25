@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
+import { NowPlayingContext } from '../context/NowPlayingContext';
 import { AppContext } from '../context/SpotifyContext';
 import { BpmCounter } from '../components/BpmCounter';
 import { ConnectView } from '../components/connect/ConnectView';
@@ -11,7 +12,8 @@ import { FullScreenModal } from '../components/ui';
 // Welcome screen: after signing out, wherever they were. It also shows what
 // went wrong with Spotify, over any screen.
 export const AuthenticateScreen = () => {
-    const { isConnected, userPressedConnected, setUserPressedConnected, error, errorKind, clearError, reconnect } = useContext(AppContext);
+    const { isConnected, userPressedConnected, setUserPressedConnected, error, errorKind, clearError } = useContext(AppContext);
+    const { reconnect } = useContext(NowPlayingContext);
     const { connecting, connect, openAgain, cancel } = useSpotifySignIn();
     const [visible, setVisible] = useState(false);
     const [counting, setCounting] = useState(false);

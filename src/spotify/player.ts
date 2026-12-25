@@ -22,7 +22,8 @@ export interface PlayerSdk<Uri> {
 export interface RemoteSdk {
     isConnected: () => boolean;
     connect: (accessToken: string) => Promise<void>;
-    authorizeAndPlay: (accessToken: string, uri?: string) => Promise<void>;
+    /** `isWanted` is asked again when it had to wait. */
+    authorizeAndPlay: (accessToken: string, uri?: string, isWanted?: () => boolean) => Promise<void>;
 }
 
 /** What the app reads of the SDK's player state. */
@@ -84,7 +85,7 @@ export function createPlayerFacade<Uri>(deps: PlayerFacadeDeps<Uri>): PlaybackCo
     const wake = async (isWanted: IsWanted, uri?: string) => {
         const token = await getAccessToken();
         stopUnless(isWanted);
-        await remote.authorizeAndPlay(token, uri);
+        await remote.authorizeAndPlay(token, uri, isWanted);
     };
 
     // Runs a command. When Spotify cannot be reached, runs `recover` in its

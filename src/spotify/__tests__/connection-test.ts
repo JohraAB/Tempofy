@@ -46,6 +46,31 @@ const setup = async ({ accessToken = null as string | null } = {}) => {
 describe('useSpotifyConnection: reconnect', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+        // Asleep: a plain connect cannot reach it.
+        remote.connect.mockRejectedValue(connectionFailed());
+    });
+
+    it('starts no music when Spotify is awake', async () => {
+        const { options, result } = await setup({ accessToken: 'token' });
+        remote.connect.mockResolvedValue(undefined);
+
+        await act(async () => {
+            await expect(result.current.reconnect()).resolves.toBe('connected');
+        });
+
+        expect(remote.authorizeAndPlay).not.toHaveBeenCalled();
+        expect(options.reportConnectionError).not.toHaveBeenCalled();
+    });
+
+    it('opens Spotify once when it is pressed twice', async () => {
+        const { result } = await setup({ accessToken: 'token' });
+
+        await act(async () => {
+            await Promise.all([result.current.reconnect(), result.current.reconnect()]);
+        });
+
+        expect(remote.authorizeAndPlay).toHaveBeenCalledTimes(1);
     });
 
     it('wakes Spotify with a current token', async () => {
@@ -55,7 +80,7 @@ describe('useSpotifyConnection: reconnect', () => {
             await result.current.reconnect();
         });
 
-        expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token');
+        expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', '');
         expect(options.clearError).toHaveBeenCalledTimes(1);
         expect(options.reportTokenError).not.toHaveBeenCalled();
         expect(options.reportConnectionError).not.toHaveBeenCalled();
@@ -69,7 +94,7 @@ describe('useSpotifyConnection: reconnect', () => {
         });
 
         expect(options.getAccessToken).toHaveBeenCalledTimes(1);
-        expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token');
+        expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', '');
         expect(options.reportTokenError).not.toHaveBeenCalled();
     });
 

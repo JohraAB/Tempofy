@@ -1,5 +1,5 @@
-import React, { useContext } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
+import React, { useContext, useState } from 'react';
+import { Alert, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
@@ -7,8 +7,10 @@ import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import {
     AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, SectionHeading, SegmentOption, SegmentedControl, Stepper, useFits, useLargeText,
 } from '../components/ui';
+import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
+import { SHORTEST_MS } from '../context/useReconnecting';
 import { formatRests, formatSeconds } from '../helpers/format';
 import { SIGNAL_MODES, giveSignal, usableSignal } from '../helpers/signal';
 import { SignalMode } from '../helpers/types';
@@ -186,10 +188,19 @@ const SignalCard = () => {
 };
 
 const SpotifyAccount = () => {
-    const { isConnected, remoteConnected, isPremium, user, authenticate, authenticating, disconnect, reconnect } = useContext(AppContext);
+    const { isConnected, remoteConnected, isPremium, user, authenticate, authenticating, disconnect } = useContext(AppContext);
+    const { reconnect } = useContext(NowPlayingContext);
+    const [reconnecting, setReconnecting] = useState(false);
 
     // The mini-player offers it then, and plays the track again too.
     const connectionLost = useNowPlayingView().status === 'disconnected';
+
+    const onReconnect = async () => {
+        setReconnecting(true);
+        // Long enough to be seen, also when it fails at once.
+        await Promise.all([reconnect(), new Promise(resolve => setTimeout(resolve, SHORTEST_MS))]);
+        setReconnecting(false);
+    };
 
     const onDisconnect = () => {
         Alert.alert(
@@ -229,8 +240,11 @@ const SpotifyAccount = () => {
                         title="Reconnect"
                         variant="tonal"
                         size="compact"
-                        accessibilityHint="Wakes the Spotify app. The music starts."
-                        onPress={() => { reconnect(); }}
+                        accessibilityHint={Platform.OS === 'ios'
+                            ? 'Wakes the Spotify app. It may open for a moment.'
+                            : 'Wakes the Spotify app. The music starts.'}
+                        loading={reconnecting}
+                        onPress={onReconnect}
                     />
                 )}
             </View>

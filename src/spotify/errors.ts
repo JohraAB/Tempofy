@@ -66,6 +66,11 @@ export function isConnectionError(err: unknown): boolean {
     return UNCODED_CONNECTION_SIGNATURES.some(signature => message.includes(signature));
 }
 
+/** The SDK takes one attempt to connect at a time, and there was one already. It has no code of its own. */
+export function isAttemptInProgress(err: unknown): boolean {
+    return messageOf(err).toLowerCase().includes('already in progress');
+}
+
 /**
  * Spotify refused a pause because nothing is playing. The SDK has no code for
  * this: the App Remote's "request failed" reaches JS as a PlayerError with

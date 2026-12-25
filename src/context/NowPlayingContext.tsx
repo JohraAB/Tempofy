@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { systemClock } from '../engine/clock';
 import { DeadlineTicker } from '../engine/deadlineTicker';
 import { TapGuard } from '../engine/tapGuard';
@@ -16,6 +16,7 @@ import { QueueContext } from './QueueContext';
 import { SettingsContext } from './SettingsContext';
 import { AppContext } from './SpotifyContext';
 import { TempoContext } from './TempoContext';
+import { useReconnecting } from './useReconnecting';
 
 // The playback engine as the screens see it. The engine itself is plain
 // TypeScript (src/engine/engine.ts); this file creates it, hands it the
@@ -110,6 +111,10 @@ interface NowPlayingContextValue {
     /** The engine stopped because Spotify could not be reached; `retry` tries again. */
     connectionLost: boolean;
     retry: () => void;
+    /** `retry` is trying to reach Spotify again. */
+    reconnecting: boolean;
+    /** Brings the connection back when no track is waiting to be tried again. The music stays as it is. */
+    reconnect: () => Promise<void>;
 }
 
 const noop = () => undefined;
@@ -151,6 +156,8 @@ const defaultValue: NowPlayingContextValue = {
     error: null,
     connectionLost: false,
     retry: noop,
+    reconnecting: false,
+    reconnect: async () => undefined,
 };
 
 /** The settings as the engine takes them. To the engine a dance is one tempo with other limits. */
@@ -181,7 +188,7 @@ interface TimeLeftValue {
 export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, restTimeLeft: null });
 
 export const NowPlayingContextProvider = (props: Props) => {
-    const { playerState, remote, isConnected } = useContext(AppContext);
+    const { playerState, remote, isConnected, reconnect: connect, reportUnreachable } = useContext(AppContext);
     const {
         introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions, signalMode,
         dance, danceBars, danceHalfDouble,
@@ -293,6 +300,8 @@ export const NowPlayingContextProvider = (props: Props) => {
 
     const [tempoChosenDuring, setTempoChosenDuring] = useState<string | null>(null);
 
+    const { reconnecting, retry } = useReconnecting(engine, reportUnreachable);
+
     const commands = useMemo(() => {
         const tempoChosen = () => {
             const { targetTrack, currentTrack } = engine.getSnapshot();
@@ -371,9 +380,18 @@ export const NowPlayingContextProvider = (props: Props) => {
                 engine.skipRest();
             },
             extendRest: (ms: number) => engine.extendRest(ms),
-            retry: () => engine.retry(),
+            retry,
+            reconnect: async () => {
+                if (engine.getSnapshot().error?.connection) {
+                    retry();
+                } else if (Platform.OS === 'ios') {
+                    await engine.reconnect(connect);
+                } else {
+                    await connect();
+                }
+            },
         };
-    }, [engine, taps, nextTaps, setTempoPattern]);
+    }, [engine, taps, nextTaps, setTempoPattern, retry, connect]);
 
     const value = useMemo<NowPlayingContextValue>(() => ({
         ...commands,
@@ -395,9 +413,10 @@ export const NowPlayingContextProvider = (props: Props) => {
         tempo: snapshot.tempo,
         error: snapshot.error,
         connectionLost: snapshot.error?.connection ?? false,
+        reconnecting,
         trackAfterRest: snapshot.rest?.trackAfter,
         restStartsTrack: snapshot.rest?.startsTrack ?? false,
-    }), [commands, snapshot, latestState, tempoChosenDuring]);
+    }), [commands, snapshot, latestState, tempoChosenDuring, reconnecting]);
 
     const timeValue = useMemo(() => ({ timeLeft, restTimeLeft }), [timeLeft, restTimeLeft]);
 

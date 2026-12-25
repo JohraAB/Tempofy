@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppRemote, Player, SpotifyURI } from '@wwdrew/expo-spotify-sdk';
+import { Player, SpotifyURI } from '@wwdrew/expo-spotify-sdk';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SpotifyWebApi from 'spotify-web-api-node';
@@ -11,10 +11,11 @@ import {
     SPOTIFY_TOKEN_SWAP_URL,
     SWITCH_ACCOUNT_STORAGE_KEY,
 } from '../spotify/config';
-import { useSpotifyConnection } from '../spotify/connection';
-import { describeAuthError, describeRemoteRefusal } from '../spotify/errors';
+import { ReconnectOutcome, useSpotifyConnection } from '../spotify/connection';
+import { describeAuthError, describeRemoteRefusal, describeTokenError } from '../spotify/errors';
 import { platformAuth } from '../spotify/platformAuth';
 import { createPlayerFacade } from '../spotify/player';
+import { spotifyRemote } from '../spotify/remote';
 import { SpotifySessionManager } from '../spotify/session';
 import { useSpotifySession } from '../spotify/useSpotifySession';
 import { SpotifyDataApi, createSpotifyDataApi } from '../spotify/webApi';
@@ -56,7 +57,7 @@ const dataApi = createSpotifyDataApi(spotifyWebApi, sessionManager);
 
 const playerFacade = createPlayerFacade({
     player: Player,
-    remote: AppRemote,
+    remote: spotifyRemote,
     toUri: SpotifyURI.from,
     getAccessToken,
 });
@@ -90,7 +91,10 @@ interface SpotifyContextValue {
     error?: string;
     errorKind?: ErrorKind;
     clearError: () => void;
-    reconnect: () => Promise<void>;
+    /** The screens use the one of NowPlayingContext, which keeps the music as it was. */
+    reconnect: () => Promise<ReconnectOutcome>;
+    /** Tells the user that Spotify could not be reached when they asked for it, and what to do. */
+    reportUnreachable: (failure: { message: string; offline?: boolean }) => void;
     disconnect: () => Promise<void>;
     playerState?: PlayerState;
     api: SpotifyDataApi;
@@ -121,7 +125,8 @@ const defaultValue: SpotifyContextValue = {
     userPressedConnected: false,
     setUserPressedConnected: () => {},
     clearError: () => {},
-    reconnect: async () => {},
+    reconnect: async () => 'failed',
+    reportUnreachable: () => {},
     disconnect: async () => {},
     api: dataApi,
     user: {} as SpotifyApi.UserObjectPrivate,
@@ -144,6 +149,13 @@ export const AppContextProvider = (props: Props) => {
         const refusal = Platform.OS === 'android' ? describeRemoteRefusal(message) : undefined;
         setError(refusal ? { message: refusal, kind: "generic" } : { message, kind: "connection" });
     }, []);
+    const reportUnreachable = useCallback(({ message, offline }: { message: string; offline?: boolean }) => {
+        if (offline) {
+            reportGenericError(describeTokenError({ code: 'NETWORK_ERROR' }));
+        } else {
+            reportConnectionError(message);
+        }
+    }, [reportConnectionError, reportGenericError]);
     const shouldReportConnectError = useCallback(() => userPressedConnectedRef.current, []);
 
     const session = useSpotifySession({
@@ -208,6 +220,7 @@ export const AppContextProvider = (props: Props) => {
         errorKind: error?.kind,
         clearError,
         reconnect: connection.reconnect,
+        reportUnreachable,
         disconnect,
         api: dataApi,
         user: session.user,
@@ -223,6 +236,7 @@ export const AppContextProvider = (props: Props) => {
         connection.remoteConnected,
         connection.playerState,
         connection.reconnect,
+        reportUnreachable,
         userPressedConnected,
         error,
         clearError,

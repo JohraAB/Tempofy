@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { logEvent } from '@react-native-firebase/analytics';
+import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { AppContext } from '../../context/SpotifyContext';
 import { AuthenticateScreen } from '../Authenticate';
 import { PremiumRequiredScreen } from '../PremiumRequired';
@@ -9,6 +10,11 @@ import { STARTING_MS, WelcomeScreen } from '../Welcome';
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
+jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+jest.mock('@react-native-firebase/database', () => ({}));
+jest.mock('../../../modules/expo-audio-activity', () => ({
+    isDuckingAvailable: false, isAudioActivityAvailable: false, isAudioPlaying: () => false, playSound: jest.fn(),
+}));
 jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), logEvent: jest.fn() }));
 
 type Outcome = 'signedIn' | 'cancelled' | 'failed';
@@ -144,6 +150,20 @@ describe('WelcomeScreen, signed in', () => {
 });
 
 describe('AuthenticateScreen', () => {
+    it('says what to do when Spotify cannot be reached, and tries again from there', async () => {
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        const reconnect = jest.fn(async () => undefined);
+        await render(
+            <Spotify isConnected error="Connection refused" errorKind="connection">
+                <NowPlayingContext.Provider value={{ reconnect } as never}><AuthenticateScreen /></NowPlayingContext.Provider>
+            </Spotify>,
+        );
+        expect(alert).toHaveBeenCalledTimes(1);
+        expect(alert.mock.calls[0][1]).toMatch(/^Open Spotify to start playing, then come back/);
+        await act(async () => alert.mock.calls[0][2]?.find(({ text }) => text === 'Open Spotify')?.onPress?.());
+        expect(reconnect).toHaveBeenCalledTimes(1);
+    });
+
     const open = async (context: object) => {
         const view = await render(<Spotify {...context}><AuthenticateScreen /></Spotify>);
         await act(async () => { jest.advanceTimersByTime(500); });

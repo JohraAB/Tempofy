@@ -61,7 +61,7 @@ export const renderScreen = async (element: React.ReactNode, { settings, app, te
     const Harness = () => {
         const [values, setValues] = useState(latest.settings);
         const [playerState, setPlayerState] = useState<PlayerState | undefined>(undefined);
-        const [context, setContext] = useState<object>({ isConnected: true, remoteConnected: true, isPremium: true, user: { display_name: 'Alex' }, api: {}, ...app });
+        const [context, setContext] = useState<object>({ isConnected: true, remoteConnected: true, isPremium: true, user: { display_name: 'Alex' }, api: {}, reconnect: jest.fn(), reportUnreachable: jest.fn(), ...app });
         const [tempoValue, setTempoValue] = useState({ allTempos: tempos, loading: temposLoading });
         setTempos = saved => setTempoValue({ allTempos: saved, loading: false });
         report = setPlayerState;
