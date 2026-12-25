@@ -289,6 +289,34 @@ it('keeps what was queued when no track fits the setup', async () => {
     expect(next.queue).toEqual(before);
 });
 
+describe('a setup that was saved with a dance in 5.0', () => {
+    const old = (dance: string, bars: number) => ({ ...evening, id: '4', name: 'Old class', tempo: { mode: 'dance', dance, bars, halfDouble: true } });
+
+    it('opens as one tempo with the same tracks, beside the other setups', async () => {
+        const { settings } = await open([children, old('chaChaCha', 30), evening]);
+        await press('Setups');
+        expect(screen.getByRole('button', { name: /^Old class.*120 to 128 BPM/ })).toBeTruthy();
+        expect(screen.getByRole('button', { name: /^Children 17:00/ })).toBeTruthy();
+        await press(/^Old class/);
+        expect(settings()).toMatchObject({ tempoMode: 'single', bpmRange: 8, timerMode: 'off' });
+        expect(rows()).toEqual(['mid']);
+        expect(screen.getByText('Setup: Old class')).toBeTruthy();
+        expect(screen.getByLabelText('Only play tracks at 120 to 128 BPM')).toBeTruthy();
+        // It is stored as what it is now.
+        expect(JSON.parse((await AsyncStorage.getItem('setups'))!).setups.map(({ tempo }: { tempo: object }) => tempo))
+            .toEqual([children.tempo, { mode: 'single', tempo: 120, range: 8 }, evening.tempo]);
+    });
+
+    it('says where the nearest tracks are when the playlist has none at that tempo', async () => {
+        await open([old('waltz', 28)]);
+        await press('Setups');
+        await press(/^Old class/);
+        expect(screen.getByText('No tracks between 84 and 90 BPM')).toBeTruthy();
+        await press('Go to 110 BPM');
+        expect(rows()).toEqual(['slow']);
+    });
+});
+
 it('is quiet about it when only the mark of the last one used could not be saved', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await open();

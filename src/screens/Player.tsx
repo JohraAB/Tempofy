@@ -16,7 +16,6 @@ import { QueueContext } from '../context/QueueContext';
 import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { TempoContext } from '../context/TempoContext';
-import { trackBars } from '../helpers/dances';
 import { formatSeconds } from '../helpers/format';
 import { tempoOf } from '../helpers/tempo';
 import { ColorName, MAX_CONTENT_WIDTH, colors, radii, spacing } from '../theme';
@@ -27,7 +26,7 @@ export const PlayerScreen = ({ navigation }: any) => {
         skipToNext, skipToPrevious, skipRest, restStartsTrack, selection, nextTrack, restPattern, tempo,
     } = useContext(NowPlayingContext);
     const { canSkipNext, canSkipPrevious } = useContext(QueueContext);
-    const { timerMode, autoSkipTime, bpmRange, tempoMode, dance, danceBars, danceHalfDouble } = useContext(SettingsContext);
+    const { timerMode, autoSkipTime, bpmRange } = useContext(SettingsContext);
     const { allTempos } = useContext(TempoContext);
     const { retry, retrying } = useRetry();
     const { remoteConnected } = useContext(AppContext);
@@ -124,12 +123,9 @@ export const PlayerScreen = ({ navigation }: any) => {
     // While the next track waits for the rest to end, that one is the next up.
     // Nothing follows a track that Spotify plays by itself.
     const showNext = nextTrack !== undefined && track !== undefined && !waiting;
-    const nextBars = tempoMode === 'dance' && nextTrack
-        ? trackBars(tempoOf(nextTrack, allTempos), { dance, bars: danceBars, halfDouble: danceHalfDouble })
-        : null;
     const nextCaption = tempo.mode === 'pattern' && tempo.nextStep !== null && tempo.next !== null
         ? `Next up, tempo ${tempo.nextStep + 1}: ${tempo.next} to ${tempo.next + bpmRange}`
-        : nextTrack && nextBars !== null ? `Next up · ${nextBars} bars` : 'Next up';
+        : 'Next up';
 
     return (
         <ScreenContainer header={header} footer={footer} contentStyle={styles.content}>

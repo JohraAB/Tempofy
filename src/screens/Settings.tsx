@@ -78,7 +78,7 @@ export const SettingScreen = ({ navigation }: any) => {
                 />
                 <Stepper
                     label="Tempo range"
-                    description={`Tracks up to ${bpmRange} BPM above the tempo you pick are included. A dance has a range of its own.`}
+                    description={`Tracks up to ${bpmRange} BPM above the tempo you pick are included.`}
                     value={bpmRange}
                     {...RANGE}
                     unit="BPM"

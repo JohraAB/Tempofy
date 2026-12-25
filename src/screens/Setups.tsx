@@ -31,13 +31,10 @@ export const SetupsScreen = ({ route, navigation }: any) => {
 
     const load = (setup: Setup) => {
         const change = settingsOf(setup);
-        const { tempoMode, tempoPattern, bpmRange, dance, danceBars, danceHalfDouble, timerMode, autoSkipTime, restPattern, afterRest } = change;
+        const { tempoMode, tempoPattern, bpmRange, timerMode, autoSkipTime, restPattern, afterRest } = change;
         settings.setTempoMode(tempoMode);
         if (tempoPattern) settings.setTempoPattern(tempoPattern);
         if (bpmRange !== undefined) settings.setBpmRange(bpmRange);
-        if (dance) settings.setDance(dance);
-        if (danceBars !== undefined) settings.setDanceBars(danceBars);
-        if (danceHalfDouble !== undefined) settings.setDanceHalfDouble(danceHalfDouble);
         settings.setTimerMode(timerMode);
         if (autoSkipTime !== undefined) settings.setAutoSkipTime(autoSkipTime);
         if (restPattern) settings.setRestPattern(restPattern);

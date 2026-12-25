@@ -33,7 +33,7 @@ const Bridge = () => {
     const now = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
-    const { timerMode, autoSkipTime, bpmRange, tempoMode } = useContext(SettingsContext);
+    const { timerMode, autoSkipTime, bpmRange } = useContext(SettingsContext);
     const { remoteConnected } = useContext(AppContext);
     const { status, title, uri, tempo: bpm } = useNowPlayingView();
     const noContact = useNoContact(status === 'playing' && !remoteConnected);
@@ -41,8 +41,8 @@ const Bridge = () => {
 
     const { tracks, sourceId } = now.selection;
     const choices = useMemo(() => watchTempoChoices(tracks, bpmRange, tempoLimits(tracks)), [tracks, bpmRange]);
-    // Only the one tempo. A tempo pattern has several and a dance goes by bars a minute: those are for the phone.
-    const oneTempo = tempoMode !== 'dance' && now.tempo.mode === 'single' && sourceId !== null && choices.length > 0;
+    // Only the one tempo. A tempo pattern has several: that is for the phone.
+    const oneTempo = now.tempo.mode === 'single' && sourceId !== null && choices.length > 0;
     const chosen = now.tempo.current;
     const tempo = useMemo<WatchTempo | null>(
         () => (oneTempo ? { chosen, range: bpmRange, choices } : null),

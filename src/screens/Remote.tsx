@@ -134,7 +134,7 @@ export const RemoteScreen = ({ navigation }: any) => {
                 {media
                     ? 'Next and Previous of a media remote work here, and so do those of a headset with a cable. Bluetooth headsets and speakers go on controlling Spotify.'
                     : 'A remote for music (play, next, volume) controls Spotify itself on iPhone and iPad. Tempofy can’t receive it. For faster and slower, use a page turner or a presenter that works as a keyboard. The keyboard on the screen stays away while it is connected.'}
-                {' The remote works while Tempofy is on the screen. With a tempo pattern, faster and slower move all its tempos, by 5 BPM or more. With a dance, they go one bar a minute at a time.'}
+                {' The remote works while Tempofy is on the screen. With a tempo pattern, faster and slower move all its tempos, by 5 BPM or more.'}
             </AppText>
         </ScreenContainer>
     );

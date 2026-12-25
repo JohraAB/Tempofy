@@ -16,7 +16,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 // Every setting, the single rest length from before the rest
 // pattern, and the timer from before Auto-skip without a rest.
-const STORED_KEYS = 16;
+const STORED_KEYS = 13;
 
 const setup = async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -191,7 +191,26 @@ describe('SettingsContext', () => {
         expect(result.current).toMatchObject({
             introSkipTime: 10000, outroSkipTime: 0, timerMode: 'skip', afterRest: 'sameTrack',
             restPattern: [20000, 60000], bpmRange: 8, tempoMode: 'pattern', tempoPattern: [150, 110, 130],
-            softTransitions: true, signalMode: 'off', dance: 'waltz', danceBars: 28, danceHalfDouble: false,
+            softTransitions: true, signalMode: 'off',
+        });
+    });
+
+    it('is on one tempo for somebody who had a dance in 5.0, with every other setting as it was', async () => {
+        const stored = {
+            introSkipTime: '10000', outroSkipTime: '0', autoSkipTime: '75000', timerMode: 'skip', afterRest: 'sameTrack',
+            restPattern: '[20000,60000]', bpmRange: '8', tempoPattern: '[150,110,130]', softTransitions: 'false', signalMode: 'both',
+            tempoMode: 'dance', dance: 'jive', danceBars: '40', danceHalfDouble: 'true',
+        };
+        await Promise.all(Object.entries(stored).map(([key, value]) => AsyncStorage.setItem(key, value)));
+
+        const { result } = await setup();
+
+        await waitFor(() => expect(result.current.autoSkipTime).toBe(75000));
+        const values = Object.fromEntries(Object.entries(result.current).filter(([, value]) => typeof value !== 'function'));
+        expect(values).toEqual({
+            introSkipTime: 10000, outroSkipTime: 0, autoSkipTime: 75000, timerMode: 'skip', afterRest: 'sameTrack',
+            restPattern: [20000, 60000], bpmRange: 8, tempoPattern: [150, 110, 130], softTransitions: false, signalMode: 'both',
+            tempoMode: 'single',
         });
     });
 

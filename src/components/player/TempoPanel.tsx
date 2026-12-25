@@ -4,9 +4,7 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { SettingsContext } from '../../context/SettingsContext';
 import { middleTempo, tempoLimits } from '../../helpers/tempo';
-import { barsOf, barsText, danceOf, trackBars } from '../../helpers/dances';
-import { filterByTempo, filterByWindows } from '../../helpers/trackSelection';
-import { useDanceTempo } from '../../helpers/useDanceTempo';
+import { filterByTempo } from '../../helpers/trackSelection';
 import { useTempoStepper } from '../../helpers/useTempoStepper';
 import { spacing } from '../../theme';
 import { StepButton } from '../StepButton';
@@ -25,9 +23,8 @@ export interface TempoPanelProps {
 
 /** The tempo that is asked for, the tempo of the track, and the ways to change either. */
 export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProps) => {
-    const { selection, setSelectedTempo, applySettings, tempo, tempoChosenDuring, restStartsTrack } = useContext(NowPlayingContext);
-    const settings = useContext(SettingsContext);
-    const { bpmRange, tempoPattern, setTempoMode } = settings;
+    const { selection, setSelectedTempo, tempo, tempoChosenDuring, restStartsTrack } = useContext(NowPlayingContext);
+    const { bpmRange, tempoPattern } = useContext(SettingsContext);
     const limits = useMemo(() => tempoLimits(selection.tracks), [selection.tracks]);
     const middle = useMemo(() => middleTempo(selection.tracks), [selection.tracks]);
     const stepper = useTempoStepper({
@@ -38,7 +35,6 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
         onChoose: setSelectedTempo,
     });
     const { shown, canLess, canMore } = stepper;
-    const { stepper: bars, choice, windows } = useDanceTempo();
     // Nothing can be asked for before a playlist is played from.
     const hasSource = selection.sourceId !== null;
     // Decided here and not by wrapping: a longer caption would push the buttons down.
@@ -51,18 +47,14 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
     const none = useMemo(() => {
         if (!hasSource) return false;
         if (pattern) return selection.listed.length === 0;
-        if (windows) return filterByWindows(selection.tracks, windows).length === 0;
         return shown !== null && filterByTempo(selection.tracks, shown, bpmRange).length === 0;
-    }, [pattern, windows, shown, hasSource, selection.tracks, selection.listed, bpmRange]);
+    }, [pattern, shown, hasSource, selection.tracks, selection.listed, bpmRange]);
 
     // A tempo that was chosen while this track was on leaves it alone. It is
     // said in the captions, so that the buttons under them stay where they are.
-    const waitsForNext = windows
-        ? !windows.some(({ min, max }) => view.tempo !== null && view.tempo >= min && view.tempo <= max)
-        : shown !== null && (stepper.pending || tempoChosenDuring === view.uri)
-            && (view.tempo === null || view.tempo < shown || view.tempo > shown + bpmRange);
-    const later = !none && !pattern && view.uri !== null && view.status !== 'failed' && waitsForNext;
-    const caption = !later ? (windows ? danceOf(choice.dance).name : 'Only play tracks at') : waiting ? 'After the next track' : 'From the next track';
+    const later = !none && !pattern && shown !== null && view.uri !== null && view.status !== 'failed' && (stepper.pending || tempoChosenDuring === view.uri)
+        && (view.tempo === null || view.tempo < shown || view.tempo > shown + bpmRange);
+    const caption = !later ? 'Only play tracks at' : waiting ? 'After the next track' : 'From the next track';
     const whose = waiting ? 'Next track' : later ? 'This one plays on' : 'This track';
 
     const press = (delta: number) => () => {
@@ -71,18 +63,7 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
         return moved;
     };
 
-    const pressBars = (delta: number) => () => {
-        const moved = bars.step(delta);
-        if (moved) logEvent(getAnalytics(), 'increment_tempo');
-        return moved;
-    };
-
     const anyTempo = () => {
-        if (windows) {
-            bars.cancel();
-            setTempoMode('single');
-            applySettings({ ...settings, tempoMode: 'single' });
-        }
         stepper.cancel();
         setSelectedTempo(null);
     };
@@ -103,18 +84,6 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
                 </View>
             );
         }
-        if (windows) {
-            return (
-                <View
-                    accessible
-                    accessibilityLiveRegion={later ? 'polite' : 'none'}
-                    accessibilityLabel={`${danceOf(choice.dance).name}, ${barsText(choice)}${later ? `. ${caption}` : ''}`}
-                    style={styles.asked}
-                >
-                    <Figure caption={caption} value={barsOf(choice).join('–')} unit="bars" pink />
-                </View>
-            );
-        }
         const unit = shown === null ? 'tempo' : `to ${shown + bpmRange} BPM`;
         return (
             <View accessible accessibilityLiveRegion={later ? 'polite' : 'none'} accessibilityLabel={`${caption} ${shown ?? 'any'} ${unit}`} style={styles.asked}>
@@ -128,11 +97,8 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
             <View style={[styles.figures, pattern ? styles.wrap : !oneLine && styles.column]}>
                 {asked()}
                 {view.track && (
-                    <View accessible accessibilityLabel={`${whose}: ${windows && view.tempo ? `${trackBars(view.tempo, choice)} bars a minute, ` : ''}${view.tempo ? `${view.tempo} BPM` : 'no BPM yet'}`}>
-                        {/* Without the BPM: with it, a decimal would wrap the line and push the buttons down. */}
-                        {windows && view.tempo
-                            ? <Figure caption={whose} value={trackBars(view.tempo, choice) ?? '–'} unit="bars" right={hasSource && oneLine} />
-                            : <Figure caption={whose} value={view.tempo ?? '–'} unit="BPM" right={hasSource && oneLine} />}
+                    <View accessible accessibilityLabel={`${whose}: ${view.tempo ? `${view.tempo} BPM` : 'no BPM yet'}`}>
+                        <Figure caption={whose} value={view.tempo ?? '–'} unit="BPM" right={hasSource && oneLine} />
                     </View>
                 )}
             </View>
@@ -140,11 +106,6 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
                 <View style={styles.buttons}>
                     {hasSource && (tempo.mode === 'pattern' ? (
                         <Button title="Edit" variant="tonal" size="compact" accessibilityLabel="Edit the tempo pattern" onPress={onEditPattern} />
-                    ) : windows ? (
-                        <View style={styles.steps}>
-                            <StepButton raised icon="minus" label="1 bar a minute slower" step={pressBars(-1)} disabled={!bars.canLess} />
-                            <StepButton raised icon="plus" label="1 bar a minute faster" step={pressBars(1)} disabled={!bars.canMore} />
-                        </View>
                     ) : (
                         <View style={styles.steps}>
                             <StepButton raised text="−10" label="10 BPM slower" step={press(-10)} disabled={!canLess} />

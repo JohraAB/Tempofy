@@ -121,4 +121,31 @@ describe('in storage', () => {
         expect(parseSetups(JSON.stringify({ setups: [...bad.slice(0, 4), good, ...bad.slice(4)], lastUsed: { a: '1', b: '3', c: 4 } })))
             .toMatchObject({ setups: [good], lastUsed: { a: '1' } });
     });
+
+    // What 5.0 stored for each dance at its own tempo, and the BPM it played then.
+    it.each([
+        ['waltz', 28, '84 to 90 BPM'], ['tango', 31, '62 to 66 BPM'], ['vienneseWaltz', 58, '174 to 180 BPM'],
+        ['slowFoxtrot', 28, '112 to 120 BPM'], ['quickstep', 50, '200 to 208 BPM'], ['samba', 50, '100 to 104 BPM'],
+        ['chaChaCha', 30, '120 to 128 BPM'], ['rumba', 24, '96 to 104 BPM'], ['pasoDoble', 58, '116 to 120 BPM'], ['jive', 42, '168 to 176 BPM'],
+    ])('reads a setup with a dance (%s) as the one tempo that plays the same', (dance, bars, text) => {
+        const old = { ...setup('1', 'Class'), tempo: { mode: 'dance', dance, bars, halfDouble: false } };
+        const { setups, lastUsed, unread } = parseSetups(JSON.stringify({ setups: [old], lastUsed: { p1: '1' } }));
+        expect(setups).toEqual([{ ...old, tempo: { mode: 'single', tempo: expect.any(Number), range: expect.any(Number) } }]);
+        expect(tempoText(setups[0].tempo)).toBe(text);
+        expect(lastUsed).toEqual({ p1: '1' });
+        expect(unread).toBeUndefined();
+        expect(parseSetups(serialiseSetups({ setups, lastUsed }))).toEqual({ setups, lastUsed });
+    });
+
+    it('reads a dance that was slowed down, also one with half and double tempo, and the setups around it', () => {
+        const old = { ...setup('2', 'Beginners', rest), tempo: { mode: 'dance', dance: 'waltz', bars: 26, halfDouble: true } };
+        expect(parseSetups(JSON.stringify({ setups: [setup('1', 'A'), old, setup('3', 'C', off)] })).setups).toEqual([
+            setup('1', 'A'), { ...old, tempo: { mode: 'single', tempo: 78, range: 6 } }, setup('3', 'C', off),
+        ]);
+    });
+
+    it.each([['polka', 28], ['toString', 28], ['waltz', '28'], ['waltz', 28.5], ['waltz', 0]])('keeps a dance it does not know as it was (%s, %p)', (dance, bars) => {
+        const old = { ...setup('1', 'A'), tempo: { mode: 'dance', dance, bars, halfDouble: false } };
+        expect(parseSetups(JSON.stringify({ setups: [old] }))).toEqual({ setups: [], lastUsed: {}, unread: [old] });
+    });
 });

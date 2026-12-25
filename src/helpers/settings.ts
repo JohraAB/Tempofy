@@ -1,4 +1,3 @@
-import { DanceId, isDanceBars, isDanceId } from './dances';
 import { AfterRest, SignalMode, TimerMode } from './types';
 import {
     DEFAULT_REST_PATTERN,
@@ -10,9 +9,6 @@ import {
     restPatternFromSingleLength,
     sameList,
 } from '../engine/patterns';
-
-/** Which tracks are played: at one tempo, by the tempo pattern, or at the tempo of a dance. */
-export type TempoChoice = TempoMode | 'dance';
 
 export interface Settings {
     /** Where a track starts after an automatic skip, in ms. */
@@ -33,20 +29,14 @@ export interface Settings {
     restPattern: number[];
     /** Width of the tempo window, in BPM. */
     bpmRange: number;
-    /** One tempo for every track, the tempo pattern, or a dance. A version that does not know the dances takes one tempo. */
-    tempoMode: TempoChoice;
+    /** One tempo for every track, or the tempo pattern. Version 5.0 could store "dance" too: that is one tempo now. */
+    tempoMode: TempoMode;
     /** The tempo of each step of the tempo pattern, in BPM. */
     tempoPattern: number[];
     /** Turn the music down before the timer changes it and up after, instead of cutting it. */
     softTransitions: boolean;
     /** The signal some seconds before the timer changes the music. */
     signalMode: SignalMode;
-    /** The dance whose tempo is played. */
-    dance: DanceId;
-    /** How fast it is danced: the slowest, in bars a minute. */
-    danceBars: number;
-    /** Also tracks that are saved at half or double that tempo. */
-    danceHalfDouble: boolean;
 }
 
 export type SettingKey = keyof Settings;
@@ -68,9 +58,6 @@ export const SETTING_KEYS: readonly SettingKey[] = [
     'tempoPattern',
     'softTransitions',
     'signalMode',
-    'dance',
-    'danceBars',
-    'danceHalfDouble',
 ];
 
 /**
@@ -105,9 +92,6 @@ export const defaultSettings: Settings = {
     tempoPattern: [...DEFAULT_TEMPO_PATTERN],
     softTransitions: true,
     signalMode: 'off',
-    dance: 'waltz',
-    danceBars: 28,
-    danceHalfDouble: false,
 };
 
 /**
@@ -176,13 +160,7 @@ export function isValidSetting<K extends SettingKey>(key: K, value: unknown): va
         case 'tempoPattern':
             return isValidTempoPattern(value);
         case 'tempoMode':
-            return value === 'dance' || isTempoMode(value);
-        case 'dance':
-            return isDanceId(value);
-        case 'danceBars':
-            return isDanceBars(value);
-        case 'danceHalfDouble':
-            return typeof value === 'boolean';
+            return isTempoMode(value);
         case 'timerMode':
             return TIMER_MODES.includes(value);
         case 'afterRest':
@@ -255,10 +233,8 @@ const parseValue = (key: SettingKey, raw: string): unknown => {
         case 'timerMode':
         case 'afterRest':
         case 'signalMode':
-        case 'dance':
             return raw;
         case 'softTransitions':
-        case 'danceHalfDouble':
             return raw === 'true' ? true : raw === 'false' ? false : undefined;
         default:
             return Number(raw);
