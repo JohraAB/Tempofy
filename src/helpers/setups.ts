@@ -1,5 +1,5 @@
-import { isValidRestPattern, isValidTempoPattern } from '../engine/patterns';
-import { formatRests, formatSeconds, formatTempos } from './format';
+import { PatternStep, isPlainPattern, isValidPatternSteps, isValidRestPattern, isValidTempoPattern, plainSteps, stepsFromTempos, stepsUsing, temposOf } from '../engine/patterns';
+import { TagNames, formatRests, formatSeconds, formatSteps, formatTempos } from './format';
 import { Settings, isValidSetting } from './settings';
 import { AfterRest } from './types';
 
@@ -12,7 +12,8 @@ export type SetupTempo =
     /** One tempo and what is above it, or any tempo. */
     | { mode: 'single'; tempo: number; range: number }
     | { mode: 'single'; tempo: null }
-    | { mode: 'pattern'; tempos: number[]; range: number };
+    /** Version 5.0 stored `tempos` here, one for each track. They are read as steps. */
+    | { mode: 'pattern'; steps: PatternStep[]; range: number };
 
 export type SetupTimer =
     | { mode: 'off' }
@@ -43,13 +44,13 @@ export const NO_SETUPS: SavedSetups = { setups: [], lastUsed: {} };
 export const MAX_NAME_LENGTH = 40;
 
 type SetupSource = Pick<Settings, 
-    | 'tempoMode' | 'tempoPattern' | 'bpmRange'
+    | 'tempoMode' | 'patternSteps' | 'bpmRange'
     | 'timerMode' | 'autoSkipTime' | 'restPattern' | 'afterRest'
 >;
 
 const captureTempo = (settings: SetupSource, tempo: number | null): SetupTempo => {
     if (settings.tempoMode === 'pattern') {
-        return { mode: 'pattern', tempos: [...settings.tempoPattern], range: settings.bpmRange };
+        return { mode: 'pattern', steps: plainSteps(settings.patternSteps), range: settings.bpmRange };
     }
     return tempo === null ? { mode: 'single', tempo } : { mode: 'single', tempo, range: settings.bpmRange };
 };
@@ -67,7 +68,7 @@ export const captureSetup = (settings: SetupSource, tempo: number | null): Setup
 /** What loading a setup changes in the settings. The one tempo is not a setting: it belongs to the playlist. */
 export const settingsOf = ({ tempo, timer }: SetupSettings): Pick<SetupSource, 'tempoMode' | 'timerMode'> & Partial<SetupSource> => ({
     tempoMode: tempo.mode,
-    ...(tempo.mode === 'pattern' && { tempoPattern: tempo.tempos }),
+    ...(tempo.mode === 'pattern' && { patternSteps: tempo.steps }),
     ...('range' in tempo && { bpmRange: tempo.range }),
     timerMode: timer.mode,
     ...(timer.mode !== 'off' && { autoSkipTime: timer.play }),
@@ -91,18 +92,30 @@ export const setupNamed = (setups: readonly Setup[], name: string): Setup | unde
     setups.find(setup => plainName(setup.name) === plainName(name))
 );
 
+/** The setups with a step that asks for one of these tags. */
+export const setupsUsing = (setups: readonly Setup[], tagIds: readonly string[]): Setup[] => (
+    setups.filter(({ tempo }) => tempo.mode === 'pattern' && stepsUsing(tempo.steps, tagIds).length > 0)
+);
+
 // ---- In words ---------------------------------------------------------------
 
-const tempoRows = (tempo: SetupTempo) => (tempo.mode === 'pattern'
+// Who shows a setup with tags gives their names: see TagNames.
+const NO_NAMES: TagNames = () => null;
+
+const patternRow = (steps: readonly PatternStep[], nameOf: TagNames) => (isPlainPattern(steps)
+    ? { label: 'Tempo pattern', value: `${formatTempos(temposOf(steps))} BPM` }
+    : { label: 'Pattern', value: formatSteps(steps, nameOf) });
+
+const tempoRows = (tempo: SetupTempo, nameOf: TagNames) => (tempo.mode === 'pattern'
     ? [
-        { label: 'Tempo pattern', value: `${formatTempos(tempo.tempos)} BPM` },
-        { label: 'Tempo range', value: `${tempo.range} BPM` },
+        patternRow(tempo.steps, nameOf),
+        ...(temposOf(tempo.steps).length > 0 ? [{ label: 'Tempo range', value: `${tempo.range} BPM` }] : []),
     ]
     : [{ label: 'Tempo', value: tempoText(tempo) }]);
 
 /** One line for each thing that is saved. */
-export const setupRows = ({ tempo, timer }: SetupSettings): { label: string; value: string }[] => [
-    ...tempoRows(tempo),
+export const setupRows = ({ tempo, timer }: SetupSettings, nameOf: TagNames = NO_NAMES): { label: string; value: string }[] => [
+    ...tempoRows(tempo, nameOf),
     { label: 'Timer', value: { off: 'Off', skip: 'Auto-skip', rest: 'Auto-rest' }[timer.mode] },
     ...(timer.mode === 'off' ? [] : [{ label: 'Play', value: formatSeconds(timer.play) }]),
     ...(timer.mode === 'rest'
@@ -113,8 +126,11 @@ export const setupRows = ({ tempo, timer }: SetupSettings): { label: string; val
         : []),
 ];
 
-export const tempoText = (tempo: SetupTempo): string => {
-    if (tempo.mode === 'pattern') return `Tempo pattern ${formatTempos(tempo.tempos)} BPM`;
+export const tempoText = (tempo: SetupTempo, nameOf: TagNames = NO_NAMES): string => {
+    if (tempo.mode === 'pattern') {
+        const { label, value } = patternRow(tempo.steps, nameOf);
+        return `${label} ${value}`;
+    }
     return tempo.tempo === null ? 'Any tempo' : `${tempo.tempo} to ${tempo.tempo + tempo.range} BPM`;
 };
 
@@ -155,12 +171,14 @@ const readDance = (dance: unknown, bars: unknown): SetupTempo | null => {
 
 const readTempo = (value: unknown): SetupTempo | null => {
     if (!isObject(value)) return null;
-    const { mode, tempo, tempos, range, dance, bars } = value;
+    const { mode, tempo, steps, tempos, range, dance, bars } = value;
     if (mode === 'single' && tempo === null) return { mode, tempo };
     if (mode === 'dance') return readDance(dance, bars);
     if (!isValidSetting('bpmRange', range)) return null;
     if (mode === 'single' && typeof tempo === 'number' && Number.isInteger(tempo) && tempo > 0) return { mode, tempo, range };
-    return mode === 'pattern' && isValidTempoPattern(tempos) ? { mode, tempos, range } : null;
+    if (mode !== 'pattern') return null;
+    if (steps === undefined) return isValidTempoPattern(tempos) ? { mode, steps: stepsFromTempos(tempos), range } : null;
+    return isValidPatternSteps(steps) ? { mode, steps: plainSteps(steps), range } : null;
 };
 
 const readTimer = (value: unknown): SetupTimer | null => {

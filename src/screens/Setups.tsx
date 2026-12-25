@@ -5,6 +5,7 @@ import { AppText, Button, Card, Icon, IconButton, Message, ScreenContainer, Scre
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
 import { SetupsContext } from '../context/SetupsContext';
+import { TagsContext } from '../context/TagsContext';
 import { TempoContext } from '../context/TempoContext';
 import { Setup, settingsOf, setupInUse, tempoText, timerText, unbroken } from '../helpers/setups';
 import { withSavedTempos } from '../helpers/tempo';
@@ -22,6 +23,7 @@ export const SetupsScreen = ({ route, navigation }: any) => {
     const settings = useContext(SettingsContext);
     const { applySettings } = useContext(NowPlayingContext);
     const { allTempos } = useContext(TempoContext);
+    const { nameOf } = useContext(TagsContext);
     const tempo = useTempoOf(parent.id);
     const now = useSettingsNow(tempo);
     // "Save" and "Done" lie over a setup, or over the button here: their second tap is not for those.
@@ -31,9 +33,9 @@ export const SetupsScreen = ({ route, navigation }: any) => {
 
     const load = (setup: Setup) => {
         const change = settingsOf(setup);
-        const { tempoMode, tempoPattern, bpmRange, timerMode, autoSkipTime, restPattern, afterRest } = change;
+        const { tempoMode, patternSteps, bpmRange, timerMode, autoSkipTime, restPattern, afterRest } = change;
         settings.setTempoMode(tempoMode);
-        if (tempoPattern) settings.setTempoPattern(tempoPattern);
+        if (patternSteps) settings.setPatternSteps(patternSteps);
         if (bpmRange !== undefined) settings.setBpmRange(bpmRange);
         settings.setTimerMode(timerMode);
         if (autoSkipTime !== undefined) settings.setAutoSkipTime(autoSkipTime);
@@ -95,7 +97,7 @@ export const SetupsScreen = ({ route, navigation }: any) => {
                 {setups.map((setup) => {
                     const used = setup === inUse;
                     const last = !used && setup.id === lastId;
-                    const texts = [tempoText(setup.tempo), timerText(setup.timer)];
+                    const texts = [tempoText(setup.tempo, nameOf), timerText(setup.timer)];
                     return (
                         <Card key={setup.id} style={[styles.setup, used && styles.used]}>
                             <Pressable

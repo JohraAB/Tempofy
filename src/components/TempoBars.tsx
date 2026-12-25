@@ -3,7 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import { colors } from '../theme';
 
 export interface TempoBarsProps {
-    tempos: readonly number[];
+    /** Of each step; null for one without a tempo, which is as low as a bar gets. */
+    tempos: readonly (number | null)[];
     /** The step to point out; the others are grey. All are pink without it. */
     current?: number | null;
 }
@@ -20,7 +21,7 @@ export const TempoBars = ({ tempos, current }: TempoBarsProps) => (
                 style={[
                     styles.bar,
                     tempos.length > 3 && styles.narrow,
-                    { height: barHeight(tempo, 12, HEIGHT) },
+                    { height: tempo === null ? 12 : barHeight(tempo, 12, HEIGHT) },
                     typeof current === 'number' && current !== index && styles.other,
                 ]}
             />

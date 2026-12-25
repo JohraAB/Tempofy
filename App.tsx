@@ -13,6 +13,7 @@ import { TrackScreen } from './src/screens/Tracks';
 import { TempoScreen } from './src/screens/Tempo';
 import { SettingsContextProvider } from './src/context/SettingsContext';
 import { SetupsContextProvider } from './src/context/SetupsContext';
+import { TagsContextProvider } from './src/context/TagsContext';
 import { TempoContextProvider } from './src/context/TempoContext';
 import { NowPlayingContextProvider } from './src/context/NowPlayingContext';
 import { RemoteContextProvider } from './src/context/RemoteContext';
@@ -112,13 +113,15 @@ const Providers = (props: Props) => (
     <AppContextProvider>
         <SettingsContextProvider>
             <TempoContextProvider>
-                <NowPlayingContextProvider>
-                    <SetupsContextProvider>
-                        <RemoteContextProvider>
-                            {props.children}
-                        </RemoteContextProvider>
-                    </SetupsContextProvider>
-                </NowPlayingContextProvider>
+                <TagsContextProvider>
+                    <NowPlayingContextProvider>
+                        <SetupsContextProvider>
+                            <RemoteContextProvider>
+                                {props.children}
+                            </RemoteContextProvider>
+                        </SetupsContextProvider>
+                    </NowPlayingContextProvider>
+                </TagsContextProvider>
             </TempoContextProvider>
         </SettingsContextProvider>
     </AppContextProvider>

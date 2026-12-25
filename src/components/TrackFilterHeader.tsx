@@ -1,8 +1,9 @@
 import React, { useContext } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SettingsContext } from '../context/SettingsContext';
-import { TempoMode } from '../engine/patterns';
-import { formatTempos } from '../helpers/format';
+import { TagsContext } from '../context/TagsContext';
+import { TempoMode, isPlainPattern, temposOf, tracksPerRound } from '../engine/patterns';
+import { countOf, formatSteps, formatTempos } from '../helpers/format';
 import { TempoLimits } from '../helpers/tempo';
 import { TempoStepper } from '../helpers/useTempoStepper';
 import { colors, radii, spacing } from '../theme';
@@ -32,7 +33,9 @@ export interface TrackFilterHeaderProps {
 export const TrackFilterHeader = ({
     stepper, limits, onChangeMode, onSlideEnd, onEditTempos, onEditRests, showTimer,
 }: TrackFilterHeaderProps) => {
-    const { bpmRange, tempoMode, tempoPattern } = useContext(SettingsContext);
+    const { bpmRange, tempoMode, patternSteps } = useContext(SettingsContext);
+    const { nameOf } = useContext(TagsContext);
+    const isPlain = isPlainPattern(patternSteps);
     const largeText = useLargeText();
     const { shown, at, step, preview, canLess, canMore } = stepper;
     const middle = Math.round((limits.min + limits.max) / 2);
@@ -85,10 +88,12 @@ export const TrackFilterHeader = ({
                 </View>
             ) : (
                 <View style={styles.pattern}>
-                    <TempoBars tempos={tempoPattern} />
+                    <TempoBars tempos={patternSteps.map(({ tempo }) => tempo)} />
                     <View accessible style={styles.grow}>
-                        <AppText variant="trackTitle" color="link" maxFontSizeMultiplier={1.3}>{formatTempos(tempoPattern)}</AppText>
-                        <AppText variant="secondary" color="textMuted">One track at each, then again</AppText>
+                        <AppText variant="trackTitle" color="link" maxFontSizeMultiplier={1.3}>{isPlain ? formatTempos(temposOf(patternSteps)) : formatSteps(patternSteps, nameOf)}</AppText>
+                        <AppText variant="secondary" color="textMuted">
+                            {isPlain ? 'One track at each, then again' : `${countOf(tracksPerRound(patternSteps), 'track')}, then again from the start`}
+                        </AppText>
                     </View>
                     <Button title="Edit" variant="tonal" size="compact" onPress={onEditTempos} accessibilityLabel="Edit the tempo pattern" />
                 </View>

@@ -4,7 +4,7 @@ import { PatternEditor, PatternPreset } from '../components/PatternEditor';
 import { barHeight } from '../components/TempoBars';
 import { AppText } from '../components/ui';
 import { SettingsContext } from '../context/SettingsContext';
-import { TEMPO_PATTERN_LIMITS } from '../engine/patterns';
+import { TEMPO_PATTERN_LIMITS, stepsFromTempos, temposOf } from '../engine/patterns';
 import { countOf } from '../helpers/format';
 import { filterByTempo } from '../helpers/trackSelection';
 import { TrackObject } from '../helpers/types';
@@ -21,8 +21,11 @@ const PRESETS = [
 
 /** The tempos of the tempo pattern. With a playlist it says how many of its tracks each tempo has. */
 export const TempoPatternScreen = ({ route, navigation }: any) => {
-    const { tempoPattern, setTempoPattern, bpmRange } = useContext(SettingsContext);
-    const [tempos, setTempos] = useKeptDraft(tempoPattern, setTempoPattern, navigation);
+    const { patternSteps, setPatternSteps, bpmRange } = useContext(SettingsContext);
+    const [steps, setSteps] = useKeptDraft(patternSteps, setPatternSteps, navigation);
+    // This editor only knows tempos: one track at each, without a tag.
+    const tempos = temposOf(steps);
+    const setTempos = (values: number[]) => setSteps(stepsFromTempos(values));
     const tracks: readonly TrackObject[] | undefined = route.params?.tracks;
 
     const describe = (tempo: number) => {

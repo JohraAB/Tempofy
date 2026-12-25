@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { track } from '../../engine/testing/harness';
 import { giveSignal } from '../../helpers/signal';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
@@ -111,7 +112,7 @@ describe('Settings', () => {
 describe('the tempo pattern', () => {
     const open = (tempoPattern: number[], params?: object) => renderScreen(
         <TempoPatternScreen navigation={navigation} route={{ params }} />,
-        { settings: { tempoPattern } },
+        { settings: { patternSteps: stepsFromTempos(tempoPattern) } },
     );
 
     it('changes, adds and removes tempos, and keeps them once, when it closes', async () => {
@@ -124,7 +125,7 @@ describe('the tempo pattern', () => {
         await press('Done');
         expect(navigation.goBack).toHaveBeenCalled();
         await unmount();
-        expect(changed.mock.calls).toEqual([['tempoPattern', [155, 110]]]);
+        expect(changed.mock.calls).toEqual([['patternSteps', stepsFromTempos([155, 110])]]);
     });
 
     it('keeps nothing when nothing was changed', async () => {
@@ -145,7 +146,7 @@ describe('the tempo pattern', () => {
         const { changed, unmount } = await open([150, 110]);
         await userEvent.press(screen.getByText('Pyramid · 110, 130, 150, 130'));
         await unmount();
-        expect(changed).toHaveBeenCalledWith('tempoPattern', [110, 130, 150, 130]);
+        expect(changed).toHaveBeenCalledWith('patternSteps', stepsFromTempos([110, 130, 150, 130]));
     });
 
     it('says how many tracks each tempo has', async () => {

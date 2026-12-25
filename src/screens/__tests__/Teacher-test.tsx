@@ -2,6 +2,7 @@ import React, { useContext } from 'react';
 import { Dimensions, Platform, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
@@ -331,7 +332,7 @@ describe('the teacher view', () => {
     });
 
     it('says where a tempo pattern is, without buttons for it', async () => {
-        const { advance } = await teacher({ settings: { tempoMode: 'pattern', tempoPattern: [128, 150] } });
+        const { advance } = await teacher({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([128, 150]) } });
         await act(async () => {
             now.playShuffled(source, null);
             await jest.advanceTimersByTimeAsync(0);

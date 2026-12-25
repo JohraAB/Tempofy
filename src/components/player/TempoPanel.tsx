@@ -24,7 +24,7 @@ export interface TempoPanelProps {
 /** The tempo that is asked for, the tempo of the track, and the ways to change either. */
 export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProps) => {
     const { selection, setSelectedTempo, tempo, tempoChosenDuring, restStartsTrack } = useContext(NowPlayingContext);
-    const { bpmRange, tempoPattern } = useContext(SettingsContext);
+    const { bpmRange, patternSteps } = useContext(SettingsContext);
     const limits = useMemo(() => tempoLimits(selection.tracks), [selection.tracks]);
     const middle = useMemo(() => middleTempo(selection.tracks), [selection.tracks]);
     const stepper = useTempoStepper({
@@ -78,7 +78,7 @@ export const TempoPanel = ({ view, onEditPattern, onCorrectBpm }: TempoPanelProp
             return (
                 <View accessible accessibilityLabel={`${place}: ${big ?? 'no tempo'} ${then}`} style={styles.asked}>
                     <View style={styles.bars}>
-                        <TempoBars tempos={tempoPattern} current={step} />
+                        <TempoBars tempos={patternSteps.map(each => each.tempo)} current={step} />
                     </View>
                     <Figure caption={place} value={big ?? '–'} unit={then} pink />
                 </View>

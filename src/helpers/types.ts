@@ -58,5 +58,8 @@ export interface PlaybackControls {
     queue: (uri: string) => Promise<unknown>;
 }
 
+/** The ids of the tags of each track, by Spotify track id. A track without one is not there. */
+export type TrackTags = Readonly<Record<string, readonly string[]>>;
+
 /** The tempo data in Firebase, by Spotify track id. */
 export type TempoMap = Record<string, TempoData>;

@@ -93,6 +93,7 @@ export const parseRemote = (raw: string | null): RemoteSettings => {
  * its slowest tempo is at the slowest of the playlist, or its fastest at the
  * fastest. One that reaches past the playlist can still come in from there, so
  * it is never stuck both ways. `editor` is what the pattern editor offers.
+ * `pattern` has the tempos of the steps with one: without any there is no room.
  */
 export const patternRoom = (
     pattern: readonly number[],
@@ -100,6 +101,7 @@ export const patternRoom = (
     editor: { min: number; max: number },
     step: number,
 ): { down: number; up: number } => {
+    if (pattern.length === 0) return { down: 0, up: 0 };
     const slowest = Math.min(...pattern);
     const fastest = Math.max(...pattern);
     const room = (toTheEnd: number, comingIn: number, inEditor: number) => {

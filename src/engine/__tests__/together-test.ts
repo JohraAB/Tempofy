@@ -1,3 +1,4 @@
+import { stepsFromTempos } from '../patterns';
 import { EngineConfig, PlaybackEngine } from '../engine';
 import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 import { PlayingSpotify, numbers } from '../testing/spotify';
@@ -84,7 +85,7 @@ it('no fade and no signal comes while it catches up, and the sound never stays d
         { timerMode: 'off' }, { timerMode: 'skip' }, { timerMode: 'rest' }, { timerMode: 'rest', autoSkipTime: 20000 }, { autoSkipTime: 15000 },
         { timerMode: 'skip', autoSkipTime: 90000 }, { restPattern: [5000] }, { restPattern: [10000, 40000] }, { afterRest: 'sameTrack' },
         { softTransitions: false }, { softTransitions: true }, { bpmRange: 20 }, { bpmRange: baseConfig.bpmRange },
-        { tempoMode: 'pattern' }, { tempoMode: 'single' }, { tempoPattern: [150, 110] }, { tempoPattern: [140, 100] },
+        { tempoMode: 'pattern' }, { tempoMode: 'single' }, { patternSteps: stepsFromTempos([150, 110]) }, { patternSteps: stepsFromTempos([140, 100]) },
     ];
     const faults: string[] = [];
     let caughtUp = 0;
@@ -181,14 +182,14 @@ describe('Undo', () => {
     });
 
     it('ends when the remote moves the tempo pattern', async () => {
-        const { engine, snapshot } = await tapped({ tempoMode: 'pattern', tempoPattern: [150, 110] });
-        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [145, 105] });
+        const { engine, snapshot } = await tapped({ tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', patternSteps: stepsFromTempos([145, 105]) });
         expect(snapshot().undo).toBeNull();
     });
 
     it('stays when the same settings come once more, as after each choice', async () => {
         const { engine, snapshot } = await tapped();
-        engine.configure({ ...baseConfig, restPattern: [...baseConfig.restPattern], tempoPattern: [...baseConfig.tempoPattern] });
+        engine.configure({ ...baseConfig, restPattern: [...baseConfig.restPattern], patternSteps: [...baseConfig.patternSteps] });
         expect(snapshot().undo?.track.id).toBe('t0');
     });
 });

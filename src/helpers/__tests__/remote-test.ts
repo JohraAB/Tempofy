@@ -51,3 +51,7 @@ it('lets a pattern as wide as the playlist go one step each way', () => {
 it('never moves a pattern past what its editor offers', () => {
     expect(patternRoom([185, 65], { min: 40, max: 210 }, editor, 5)).toEqual({ down: 5, up: 10 });
 });
+
+it('has no room for a pattern without a tempo', () => {
+    expect(patternRoom([], { min: 90, max: 150 }, editor, 5)).toEqual({ down: 0, up: 0 });
+});

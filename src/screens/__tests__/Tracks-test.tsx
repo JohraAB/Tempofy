@@ -1,6 +1,7 @@
 import React from 'react';
 import { FlatList, StyleSheet } from 'react-native';
 import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
 import { ScreenOptions, navigation, renderScreen, setWindow } from '../testing/harness';
@@ -209,10 +210,10 @@ it('shows a tempo that was corrected since the list was loaded', async () => {
 });
 
 describe('with a tempo pattern', () => {
-    const settings = { tempoMode: 'pattern', tempoPattern: [150, 110] } as const;
+    const settings = { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } as const;
 
     it('lists the tracks in the order they are played, with their step', async () => {
-        await open({ settings: { ...settings, tempoPattern: [150, 110] } });
+        await open({ settings: { ...settings, patternSteps: stepsFromTempos([150, 110]) } });
         expect(rows()).toEqual(['fast', 'slow']);
         expect(button(/^Track slow, Tempo 2 · Artist/)).toBeTruthy();
         expect(screen.getByText('2 of 5 tracks, in pattern order')).toBeTruthy();
@@ -221,14 +222,25 @@ describe('with a tempo pattern', () => {
     });
 
     it('goes on with the step after the row that was picked', async () => {
-        const { player, advance } = await open({ settings: { ...settings, tempoPattern: [150, 110] } });
+        const { player, advance } = await open({ settings: { ...settings, patternSteps: stepsFromTempos([150, 110]) } });
         await press(/^Track slow/);
         await advance(0);
         expect(player.calls).toEqual(['play slow', 'queue fast']);
     });
 
+    it('plays and lists by the tags of the user', async () => {
+        const { player, advance } = await open({
+            settings: { tempoMode: 'pattern', patternSteps: [{ count: 1, tempo: null, tag: 'easy' }, { count: 1, tempo: 110, tag: null }] },
+            tags: { tags: [{ id: 'easy', name: 'Easy' }, { id: 'sub', name: 'Sub', parent: 'easy' }], tracks: { mid: ['sub'] }, gone: {} },
+        });
+        expect(rows()).toEqual(['mid', 'slow']);
+        await press(/^Track slow/);
+        await advance(0);
+        expect(player.calls).toEqual(['play slow', 'queue mid']);
+    });
+
     it('says so when no track is at any of the tempos', async () => {
-        await open({ settings: { ...settings, tempoPattern: [90, 200] } });
+        await open({ settings: { ...settings, patternSteps: stepsFromTempos([90, 200]) } });
         expect(screen.getByText('No tracks at these tempos')).toBeTruthy();
     });
 
@@ -345,7 +357,7 @@ describe('Play and Shuffle', () => {
     });
 
     it('make room for what to do when no track has the tempo', async () => {
-        await open({ settings: { tempoMode: 'pattern', tempoPattern: [70, 80] } });
+        await open({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([70, 80]) } });
         expect(screen.queryByRole('button', { name: 'Shuffle' })).toBeNull();
         expect(button('Edit the pattern')).toBeTruthy();
     });

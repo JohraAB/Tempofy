@@ -1,6 +1,7 @@
 import React, { useContext } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { stepsFromTempos } from '../../engine/patterns';
 import { SettingsContext, SettingsContextProvider } from '../SettingsContext';
 import { defaultSettings } from '../../helpers/settings';
 import { storageAge } from '../../helpers/storageAge';
@@ -15,8 +16,9 @@ const mockedAge = jest.mocked(storageAge);
 const DAY = 24 * 60 * 60 * 1000;
 
 // Every setting, the single rest length from before the rest
-// pattern, and the timer from before Auto-skip without a rest.
-const STORED_KEYS = 13;
+// pattern, the timer from before Auto-skip without a rest, and the tempo
+// pattern from before there were steps.
+const STORED_KEYS = 14;
 
 const setup = async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -190,7 +192,7 @@ describe('SettingsContext', () => {
         await waitFor(() => expect(result.current.autoSkipTime).toBe(75000));
         expect(result.current).toMatchObject({
             introSkipTime: 10000, outroSkipTime: 0, timerMode: 'skip', afterRest: 'sameTrack',
-            restPattern: [20000, 60000], bpmRange: 8, tempoMode: 'pattern', tempoPattern: [150, 110, 130],
+            restPattern: [20000, 60000], bpmRange: 8, tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110, 130]),
             softTransitions: true, signalMode: 'off',
         });
     });
@@ -209,7 +211,7 @@ describe('SettingsContext', () => {
         const values = Object.fromEntries(Object.entries(result.current).filter(([, value]) => typeof value !== 'function'));
         expect(values).toEqual({
             introSkipTime: 10000, outroSkipTime: 0, autoSkipTime: 75000, timerMode: 'skip', afterRest: 'sameTrack',
-            restPattern: [20000, 60000], bpmRange: 8, tempoPattern: [150, 110, 130], softTransitions: false, signalMode: 'both',
+            restPattern: [20000, 60000], bpmRange: 8, patternSteps: stepsFromTempos([150, 110, 130]), softTransitions: false, signalMode: 'both',
             tempoMode: 'single',
         });
     });
@@ -221,7 +223,7 @@ describe('SettingsContext', () => {
         await act(async () => {
             result.current.setRestPattern([20000, 20000, 60000]);
             result.current.setTempoMode('pattern');
-            result.current.setTempoPattern([150, 110, 150]);
+            result.current.setPatternSteps([{ count: 2, tempo: 150, tag: 'easy' }, { count: 1, tempo: null, tag: null }]);
             result.current.setTimerMode('skip');
             result.current.setAfterRest('sameTrack');
             result.current.setSoftTransitions(false);
@@ -229,11 +231,13 @@ describe('SettingsContext', () => {
 
         expect(result.current.restPattern).toEqual([20000, 20000, 60000]);
         expect(result.current.tempoMode).toBe('pattern');
-        expect(result.current.tempoPattern).toEqual([150, 110, 150]);
+        expect(result.current.patternSteps).toEqual([{ count: 2, tempo: 150, tag: 'easy' }, { count: 1, tempo: null, tag: null }]);
         expect(result.current).toMatchObject({ timerMode: 'skip', afterRest: 'sameTrack' });
         expect(await AsyncStorage.getItem('restPattern')).toBe('[20000,20000,60000]');
         expect(await AsyncStorage.getItem('tempoMode')).toBe('pattern');
-        expect(await AsyncStorage.getItem('tempoPattern')).toBe('[150,110,150]');
+        expect(await AsyncStorage.getItem('patternSteps')).toBe('[{"count":2,"tempo":150,"tag":"easy"},{"count":1,"tempo":null,"tag":null}]');
+        // Version 5.0 still finds its own.
+        expect(AsyncStorage.setItem).not.toHaveBeenCalledWith('tempoPattern', expect.anything());
         expect(await AsyncStorage.getItem('timerMode')).toBe('skip');
         expect(await AsyncStorage.getItem('afterRest')).toBe('sameTrack');
         expect(result.current.softTransitions).toBe(false);
@@ -265,12 +269,12 @@ describe('SettingsContext', () => {
         await act(async () => {
             result.current.setBpmRange(NaN);
             result.current.setRestPattern([3000]);
-            result.current.setTempoPattern([150]);
+            result.current.setPatternSteps([]);
         });
 
         expect(result.current.bpmRange).toBe(defaultSettings.bpmRange);
         expect(result.current.restPattern).toEqual(defaultSettings.restPattern);
-        expect(result.current.tempoPattern).toEqual(defaultSettings.tempoPattern);
+        expect(result.current.patternSteps).toEqual(defaultSettings.patternSteps);
         expect(AsyncStorage.setItem).not.toHaveBeenCalled();
     });
 });

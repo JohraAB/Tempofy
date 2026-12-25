@@ -1,6 +1,7 @@
 import React, { useContext } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { act } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import * as link from '../../../modules/watch-link';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
@@ -158,7 +159,7 @@ it('chooses one of the tempos that has tracks', async () => {
 });
 
 it('offers no tempo under a tempo pattern', async () => {
-    await start({ settings: { tempoMode: 'pattern', tempoPattern: [128, 150] } });
+    await start({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([128, 150]) } });
     expect(shown().tempo).toBeNull();
 });
 

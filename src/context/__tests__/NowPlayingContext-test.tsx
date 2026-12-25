@@ -38,7 +38,7 @@ const setters = {
     setRestPattern: noop,
     setBpmRange: noop,
     setTempoMode: noop,
-    setTempoPattern: noop,
+    setPatternSteps: noop,
     setSignalMode: () => {}, setSoftTransitions: noop,
 };
 

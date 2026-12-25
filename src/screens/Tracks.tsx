@@ -26,6 +26,7 @@ import {
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
 import { SetupsContext } from '../context/SetupsContext';
+import { TagsContext } from '../context/TagsContext';
 import { TempoMode } from '../engine/patterns';
 import { planOrder } from '../engine/tempoPlan';
 import { countOf } from '../helpers/format';
@@ -57,7 +58,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
     const { id: playlistId, name }: { id: string; name: string } = route.params.parent;
     const { status, message, tracks, reload } = usePlaylistTracks(playlistId);
     const { selectTrack, playShuffled, playInOrder, chooseTempo, selection } = useContext(NowPlayingContext);
-    const { bpmRange, tempoMode, setTempoMode, tempoPattern } = useContext(SettingsContext);
+    const { bpmRange, tempoMode, setTempoMode, patternSteps } = useContext(SettingsContext);
+    const { trackTags } = useContext(TagsContext);
     const nowPlaying = useNowPlayingView();
     const { retry, retrying } = useRetry();
     const connectionLost = nowPlaying.status === 'disconnected';
@@ -111,7 +113,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
 
     const rows = useMemo<Row[]>(() => {
         if (pattern) {
-            return planOrder(tracks, tempoPattern, bpmRange);
+            return planOrder(tracks, patternSteps, bpmRange, trackTags);
         }
         if (!own || pending) {
             return filterByTempo(inOrder, tempo, bpmRange).map(track => ({ track, step: null }));
@@ -120,7 +122,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
         const listed = new Set(selection.listed.map(track => track.id));
         const fitting = new Set(filterByTempo(inOrder, tempo, bpmRange));
         return inOrder.filter(track => fitting.has(track) || listed.has(track.id)).map(track => ({ track, step: null }));
-    }, [pattern, tracks, inOrder, tempoPattern, bpmRange, own, pending, tempo, selection.listed]);
+    }, [pattern, tracks, inOrder, patternSteps, bpmRange, trackTags, own, pending, tempo, selection.listed]);
 
     const none = rows.length === 0;
     // With no step of the pattern or no track in the window, the slider being

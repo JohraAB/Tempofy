@@ -1,7 +1,7 @@
 import React, { createContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AfterRest, SignalMode, TimerMode } from '../helpers/types';
-import { TempoMode } from '../engine/patterns';
+import { PatternStep, TempoMode } from '../engine/patterns';
 import {
     Settings,
     SettingKey,
@@ -29,8 +29,8 @@ interface SettingsSetters {
     setRestPattern: (value: number[]) => void,
     setBpmRange: (value: number) => void,
     setTempoMode: (value: TempoMode) => void,
-    /** The tempo of each step, in BPM: 2 to 6 steps. */
-    setTempoPattern: (value: number[]) => void,
+    /** 1 to 6 steps. */
+    setPatternSteps: (value: PatternStep[]) => void,
     setSoftTransitions: (value: boolean) => void,
     setSignalMode: (value: SignalMode) => void,
 }
@@ -49,7 +49,7 @@ const defaults: SettingsContextValue = {
     setRestPattern: noop,
     setBpmRange: noop,
     setTempoMode: noop,
-    setTempoPattern: noop,
+    setPatternSteps: noop,
     setSoftTransitions: noop,
     setSignalMode: noop,
 }
@@ -100,7 +100,7 @@ export const SettingsContextProvider = (props: Props) => {
             setRestPattern: setter('restPattern'),
             setBpmRange: setter('bpmRange'),
             setTempoMode: setter('tempoMode'),
-            setTempoPattern: setter('tempoPattern'),
+            setPatternSteps: setter('patternSteps'),
             setSoftTransitions: setter('softTransitions'),
             setSignalMode: setter('signalMode'),
         };

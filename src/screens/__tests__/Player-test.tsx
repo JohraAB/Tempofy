@@ -1,5 +1,6 @@
 import React, { useContext } from 'react';
 import { AppState, StyleSheet } from 'react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { colors } from '../../theme';
 import { act, screen, userEvent, within } from '@testing-library/react-native';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
@@ -433,7 +434,7 @@ describe('the player', () => {
     });
 
     it('shows the step of a tempo pattern, and the tempo of the next track', async () => {
-        await player({ settings: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+        await player({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } });
         await act(async () => {
             now.playShuffled(source, null);
             await jest.advanceTimersByTimeAsync(0);
@@ -602,7 +603,7 @@ describe('the player', () => {
     });
 
     it('says when no track is at the tempos of the pattern', async () => {
-        const { setSetting } = await player({ settings: { tempoPattern: [60, 70] } });
+        const { setSetting } = await player({ settings: { patternSteps: stepsFromTempos([60, 70]) } });
         await play();
         await setSetting('tempoMode', 'pattern');
         expect(screen.getByText('No tracks at these tempos. The tracks from before play on.')).toBeTruthy();

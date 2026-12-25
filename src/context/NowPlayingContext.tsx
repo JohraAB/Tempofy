@@ -4,7 +4,8 @@ import { systemClock } from '../engine/clock';
 import { DeadlineTicker } from '../engine/deadlineTicker';
 import { TapGuard } from '../engine/tapGuard';
 import { EngineConfig, EnginePhase, EngineSnapshot, PlaybackEngine, TrackSource } from '../engine/engine';
-import { PlayerState, TrackObject } from '../helpers/types';
+import { PatternStep } from '../engine/patterns';
+import { PlayerState, TrackObject, TrackTags } from '../helpers/types';
 import { readQueued, rememberQueued } from '../helpers/queueMemory';
 import { giveSignal, prepareSignal } from '../helpers/signal';
 import { spotifyFader } from '../spotify/fader';
@@ -14,6 +15,7 @@ import { takeWaitingTempo } from '../helpers/useTempoStepper';
 import { QueueContext } from './QueueContext';
 import { SettingsContext } from './SettingsContext';
 import { AppContext } from './SpotifyContext';
+import { TagsContext } from './TagsContext';
 import { TempoContext } from './TempoContext';
 
 // The playback engine as the screens see it. The engine itself is plain
@@ -58,8 +60,8 @@ interface NowPlayingContextValue {
     applySettings: (settings: Settings, chosen: { tempo: number | null; source: TrackSource }) => void;
     /** Changes the one tempo from anywhere; the queue is rebuilt from the playlist it came from. */
     setSelectedTempo: (tempo: number | null) => void;
-    /** Stores a tempo pattern and has it apply at once, so that Next right after it goes by the new one. */
-    moveTempoPattern: (pattern: number[]) => void;
+    /** Stores the steps of the pattern and has them apply at once, so that Next right after it goes by the new ones. */
+    movePattern: (steps: PatternStep[]) => void;
     /** The playlist the queue comes from and its matching tracks. */
     selection: EngineSnapshot['selection'];
     /** The track that was on when the tempo was last chosen. The new tempo is for the tracks after it. */
@@ -102,7 +104,7 @@ interface NowPlayingContextValue {
     nextTrack: TrackObject | undefined;
     /** The rest pattern, and which rest comes next. */
     restPattern: EngineSnapshot['restPattern'];
-    /** The tempo pattern: the current step, how many there are, the tempo now and next. */
+    /** The pattern: how many steps there are, and the place in it of the track on screen and of the next one. */
     tempo: EngineSnapshot['tempo'];
     /** The track that could not be played, and why; null when all is well. */
     error: EngineSnapshot['error'];
@@ -126,7 +128,7 @@ const defaultValue: NowPlayingContextValue = {
     chooseTempo: noop,
     applySettings: noop,
     setSelectedTempo: noop,
-    moveTempoPattern: noop,
+    movePattern: noop,
     selection: { sourceId: null, sourceName: null, tracks: [], tempo: null, listed: [], order: [], shuffled: false, revision: 0 },
     tempoChosenDuring: null,
     targetTrack: undefined,
@@ -153,7 +155,7 @@ const defaultValue: NowPlayingContextValue = {
 };
 
 /** The settings as the engine takes them. */
-const engineConfig = (settings: Omit<Settings, 'signalMode'>): EngineConfig => ({
+const engineConfig = (settings: Omit<Settings, 'signalMode'>, trackTags: TrackTags): EngineConfig => ({
     introSkipTime: settings.introSkipTime,
     outroSkipTime: settings.outroSkipTime,
     autoSkipTime: settings.autoSkipTime,
@@ -162,7 +164,8 @@ const engineConfig = (settings: Omit<Settings, 'signalMode'>): EngineConfig => (
     restPattern: settings.restPattern,
     bpmRange: settings.bpmRange,
     tempoMode: settings.tempoMode,
-    tempoPattern: settings.tempoPattern,
+    patternSteps: settings.patternSteps,
+    trackTags,
     softTransitions: settings.softTransitions,
 });
 
@@ -181,16 +184,17 @@ export const TimeLeftContext = createContext<TimeLeftValue>({ timeLeft: null, re
 export const NowPlayingContextProvider = (props: Props) => {
     const { playerState, remote, isConnected } = useContext(AppContext);
     const {
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions, signalMode,
-        setTempoPattern,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, patternSteps, softTransitions, signalMode,
+        setPatternSteps,
     } = useContext(SettingsContext);
 
     const { allTempos } = useContext(TempoContext);
+    const { trackTags } = useContext(TagsContext);
 
     const config = useMemo(() => engineConfig({
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
-    }), [
-        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, tempoPattern, softTransitions,
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, patternSteps, softTransitions,
+    }, trackTags), [
+        introSkipTime, outroSkipTime, autoSkipTime, timerMode, afterRest, restPattern, bpmRange, tempoMode, patternSteps, softTransitions, trackTags,
     ]);
 
     // One engine for the life of the app, with its two display tickers.
@@ -346,15 +350,15 @@ export const NowPlayingContextProvider = (props: Props) => {
             },
             applySettings: (settings: Settings, chosen: { tempo: number | null; source: TrackSource }) => {
                 tempoChosen();
-                engine.configure(engineConfig(settings), chosen);
+                engine.configure(engineConfig(settings, configRef.current.trackTags), chosen);
             },
             setSelectedTempo: (tempo: number | null) => {
                 tempoChosen();
                 engine.setTempo(tempo);
             },
-            moveTempoPattern: (pattern: number[]) => {
-                setTempoPattern(pattern);
-                engine.configure({ ...configRef.current, tempoPattern: pattern });
+            movePattern: (steps: PatternStep[]) => {
+                setPatternSteps(steps);
+                engine.configure({ ...configRef.current, patternSteps: steps });
             },
             cancelAutoResume: () => {
                 acted();
@@ -368,7 +372,7 @@ export const NowPlayingContextProvider = (props: Props) => {
             extendRest: (ms: number) => engine.extendRest(ms),
             retry: () => engine.retry(),
         };
-    }, [engine, taps, nextTaps, setTempoPattern]);
+    }, [engine, taps, nextTaps, setPatternSteps]);
 
     const value = useMemo<NowPlayingContextValue>(() => ({
         ...commands,
