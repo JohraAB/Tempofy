@@ -39,8 +39,8 @@ export const artworkColors = ['#2F6B62', '#3E4A8C', '#7A4B6B', '#6B3F3F', '#4F5D
 /** The spacing steps, in px: 4, 8, 12, 16, 24 and 32. */
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 
-/** Corners: 8 small artwork and segments, 12 controls, 16 cards, full for buttons. */
-export const radii = { artwork: 8, control: 12, card: 16, full: 999 } as const;
+/** Corners: 4 covers (Spotify's rule), 8 small things and segments, 12 controls, 16 cards, full for buttons. */
+export const radii = { cover: 4, artwork: 8, control: 12, card: 16, full: 999 } as const;
 
 /** The smallest side of anything that can be pressed. */
 export const MIN_TOUCH_SIZE = 44;

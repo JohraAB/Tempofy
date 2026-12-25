@@ -1,3 +1,9 @@
+/** One size of a cover, as Spotify lists it. */
+export interface CoverImage {
+    url: string;
+    width?: number | null;
+}
+
 // A playlist track as Tempofy uses it: the fields the Web API is asked for (see
 // helpers/data.ts) plus the tempo.
 export interface TrackObject {
@@ -5,6 +11,8 @@ export interface TrackObject {
     uri: string;
     name: string;
     artists: { name: string }[];
+    /** The cover of its album, in a few sizes. */
+    images?: CoverImage[];
     /** Track length in ms. The outro skip needs it. */
     duration_ms?: number;
     is_playable?: boolean;
@@ -38,6 +46,8 @@ export interface PlayerState {
         name: string;
         duration: number;
         artist: { name: string };
+        /** What `loadCover` of the Spotify context gets the cover by. */
+        imageIdentifier?: string;
     };
 }
 

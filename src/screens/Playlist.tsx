@@ -13,9 +13,12 @@ import {
     SkeletonRow,
     SortChip,
 } from '../components/ui';
+import { SpotifyLink } from '../components/spotify/SpotifyLink';
+import { SpotifyLogo } from '../components/spotify/SpotifyLogo';
 import { AppContext } from '../context/SpotifyContext';
 import { getUserPlaylists } from '../helpers/data';
 import { Playlist, PlaylistSort, buildPlaylistSections } from '../helpers/playlists';
+import { SPOTIFY_HOME } from '../helpers/spotifyLinks';
 import { usePinnedPlaylists } from '../helpers/usePinnedPlaylists';
 import { describeLoadFailure } from '../spotify/webApi';
 import { spacing } from '../theme';
@@ -167,6 +170,7 @@ export const PlaylistScreen = ({ navigation }: any) => {
                         onTogglePin={() => togglePin(item.id)}
                     />
                 )}
+                ListFooterComponent={<SpotifyLink place={SPOTIFY_HOME} style={styles.link} />}
                 ListEmptyComponent={
                     <View style={styles.noMatch}>
                         <AppText color="textMuted" align="center" accessibilityLiveRegion="polite">
@@ -187,7 +191,12 @@ export const PlaylistScreen = ({ navigation }: any) => {
                 <ScreenHeader
                     title="Playlists"
                     onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}
-                    actions={<IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />}
+                    actions={(
+                        <>
+                            <SpotifyLogo style={styles.logo} />
+                            <IconButton icon="tune-variant" label="Settings" onPress={() => navigation.navigate('Settings')} />
+                        </>
+                    )}
                 />
             }
         >
@@ -200,6 +209,8 @@ export const PlaylistScreen = ({ navigation }: any) => {
 
 const styles = StyleSheet.create({
     search: { marginHorizontal: spacing.lg, marginTop: spacing.sm },
+    logo: { marginRight: spacing.sm },
+    link: { alignSelf: 'center', marginVertical: spacing.lg },
     sorts: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
     list: { flex: 1 },
     listContent: { paddingBottom: spacing.sm, paddingTop: spacing.xs },

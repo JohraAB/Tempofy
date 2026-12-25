@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, Linking, StyleSheet } from 'react-native';
 import { stepsFromTempos } from '../../engine/patterns';
 import { colors } from '../../theme';
 import { act, screen, userEvent, within } from '@testing-library/react-native';
@@ -672,6 +672,29 @@ describe('the player', () => {
         expect(screen.getByText(/The timer starts with the next track/)).toBeTruthy();
     });
 
+    it("shows the cover, Spotify's logo and the way to the track there", async () => {
+        const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+        jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
+        await player();
+        const covered = { ...a, uri: 'spotify:track:a1', images: [{ url: 'https://i.scdn.co/a', width: 300 }] };
+        await act(async () => {
+            now.selectTrack(covered, { ...source, tracks: [covered, b] }, [b], 128, [covered, b]);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        expect(screen.getAllByTestId('artwork-image', { includeHiddenElements: true })[0].props.source).toEqual({ uri: 'https://i.scdn.co/a' });
+        expect(screen.getByTestId('spotify-logo')).toBeTruthy();
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('link', { name: 'Open Spotify' }));
+        expect(openURL).toHaveBeenCalledWith('spotify:track:a1');
+    });
+
+    it('asks the Spotify app for the cover of a track that Spotify plays by itself', async () => {
+        const loadCover = jest.fn(async () => 'file:cover.jpg');
+        const { report } = await player({ app: { loadCover } });
+        await report({ isPaused: false, playbackPosition: 0, track: { uri: 'spotify:track:x', name: 'Radio song', duration: 1000, artist: { name: 'Someone' }, imageIdentifier: 'spotify:image:x' } });
+        expect(loadCover).toHaveBeenCalledWith('spotify:image:x');
+        expect(screen.getByTestId('artwork-image', { includeHiddenElements: true }).props.source).toEqual({ uri: 'file:cover.jpg' });
+    });
+
     it.each([1, 2])('shows the time left once, also with large text (%s)', async (fontScale) => {
         await player({ fontScale });
         await play();
@@ -681,6 +704,12 @@ describe('the player', () => {
 
 describe('the mini-player', () => {
     const bar = (options?: ScreenOptions) => open(<NowPlayingBar />, options);
+
+    it("has Spotify's symbol", async () => {
+        await bar();
+        await play();
+        expect(screen.getByTestId('spotify-icon')).toBeTruthy();
+    });
 
     it('is not there when nothing plays, on the player, or when signed out', async () => {
         const { setApp } = await bar();

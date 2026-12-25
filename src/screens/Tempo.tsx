@@ -12,10 +12,13 @@ import { BottomButton } from '../components/tags/BottomButton';
 import { NewTagField } from '../components/tags/NewTagField';
 import { TagButton } from '../components/tags/TagButton';
 import { NO_TAGS_YET, TagsNotReady } from '../components/tags/TagsNotReady';
+import { SpotifyLink } from '../components/spotify/SpotifyLink';
 import { AppText, Artwork, Button, Card, Reserved, ScreenContainer, ScreenHeader, SectionHeading, Toast, useFits } from '../components/ui';
 import { TagsContext } from '../context/TagsContext';
 import { useTempoCounter } from '../helpers/hooks';
 import { MAX_TEMPO, MIN_TEMPO, isSavableTempo } from '../helpers/tempo';
+import { coverUrlOf } from '../helpers/playlists';
+import { trackPlace } from '../helpers/spotifyLinks';
 import { TagInfo } from '../helpers/tags';
 import { TrackObject } from '../helpers/types';
 import { spacing } from '../theme';
@@ -135,11 +138,13 @@ const TagsAndBpm = ({ track, navigation }: { track: TrackObject; navigation: any
             contentStyle={styles.content}
         >
             <View style={styles.track}>
-                <Artwork title={track.name} size={48} />
+                <Artwork title={track.name} uri={coverUrlOf(track, 56)} size={56} />
                 <View style={styles.trackText}>
-                    <AppText variant="rowTitle" numberOfLines={2}>{track.name}</AppText>
+                    {/* All of it: other places cut a long name. */}
+                    <AppText variant="rowTitle">{track.name}</AppText>
                     <AppText variant="secondary" color="textMuted">{artists ? `${artists} · ${known}` : known}</AppText>
                 </View>
+                <SpotifyLink place={trackPlace(track.uri)} what="this track" />
             </View>
 
             <SectionHeading title="BPM" style={styles.heading} />

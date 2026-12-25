@@ -2,10 +2,11 @@ import { useContext } from 'react';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { QueueContext } from '../../context/QueueContext';
 import { AppContext } from '../../context/SpotifyContext';
+import { useLoadedCover } from './useLoadedCover';
 import { TempoContext } from '../../context/TempoContext';
 import { artistsOf } from '../../helpers/format';
 import { tempoOf } from '../../helpers/tempo';
-import { TrackObject } from '../../helpers/types';
+import { CoverImage, TrackObject } from '../../helpers/types';
 
 export type NowPlayingStatus =
     | 'none'
@@ -24,6 +25,8 @@ export interface NowPlayingView {
     title: string;
     artist: string;
     uri: string | null;
+    /** Its cover, in a few sizes. */
+    images: readonly CoverImage[];
     /** The track, when Tempofy started it. Not when Spotify plays something of its own. */
     track: TrackObject | undefined;
     tempo: number | null;
@@ -40,15 +43,20 @@ export const useNowPlayingView = (): NowPlayingView => {
     const { currentTrack } = useContext(QueueContext);
     const { allTempos } = useContext(TempoContext);
 
+    // Asked for only while it is shown: the default case below.
+    const byItself = !['error', 'starting', 'introSkip', 'resting', 'playing', 'paused'].includes(phase);
+    const ownCover = useLoadedCover(byItself ? spotifyState?.track.imageIdentifier : undefined);
+
     const of = (status: NowPlayingStatus, track: TrackObject | undefined): NowPlayingView => (track ? {
         status,
         title: track.name,
         artist: artistsOf(track),
         uri: track.uri,
+        images: track.images ?? [],
         track,
         tempo: tempoOf(track, allTempos),
         duration: track.duration_ms,
-    } : { status: 'none', title: '', artist: '', uri: null, track: undefined, tempo: null, duration: undefined });
+    } : { status: 'none', title: '', artist: '', uri: null, images: [], track: undefined, tempo: null, duration: undefined });
 
     switch (phase) {
         case 'error':
@@ -69,6 +77,7 @@ export const useNowPlayingView = (): NowPlayingView => {
                 title: spotifyState.track.name,
                 artist: spotifyState.track.artist.name,
                 uri: spotifyState.track.uri,
+                images: ownCover,
                 track: undefined,
                 tempo: null,
                 duration: spotifyState.track.duration,

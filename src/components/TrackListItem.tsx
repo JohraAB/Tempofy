@@ -1,10 +1,13 @@
 import React, { memo } from 'react';
 import { artistsOf } from '../helpers/format';
+import { coverUrlOf } from '../helpers/playlists';
 import { TagInfo } from '../helpers/tags';
 import { TrackObject } from '../helpers/types';
 import { BpmPill } from './BpmPill';
 import { TrackDetail, spokenTags } from './tags/TrackDetail';
 import { Artwork, ListRow } from './ui';
+
+const COVER_SIZE = 44;
 
 export interface TrackListItemProps {
     item: TrackObject;
@@ -37,7 +40,7 @@ export const TrackListItem = memo(({ item, index, step, tags, playing, paused, o
         <ListRow
             title={item.name}
             detail={<TrackDetail step={step} tags={tags} artists={artists} />}
-            leading={<Artwork title={item.name} size={44} />}
+            leading={<Artwork title={item.name} uri={coverUrlOf(item, COVER_SIZE)} size={COVER_SIZE} />}
             end={<BpmPill tempo={item.tempo} />}
             playing={playing}
             paused={paused}

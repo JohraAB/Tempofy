@@ -4,6 +4,7 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { BpmPill } from '../components/BpmPill';
 import { BottomButton } from '../components/tags/BottomButton';
 import { NewTagField } from '../components/tags/NewTagField';
+import { SpotifyLogo } from '../components/spotify/SpotifyLogo';
 import { TagButton } from '../components/tags/TagButton';
 import { NO_TAGS_YET, TagsNotReady } from '../components/tags/TagsNotReady';
 import { TrackDetail, spokenTags } from '../components/tags/TrackDetail';
@@ -142,9 +143,10 @@ export const TagTracksScreen = ({ route, navigation }: any) => {
                 </View>
             </View>
             <View style={[styles.column, styles.sum]}>
-                <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite">
+                <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.text}>
                     {`${chosen.fullName} is on ${counts.get(chosen.id) ?? 0} of ${countOf(tracks.length, 'track')}`}
                 </AppText>
+                <SpotifyLogo />
             </View>
             <FlatList<TrackObject>
                 testID="tag-tracks"
@@ -216,7 +218,7 @@ const styles = StyleSheet.create({
         paddingRight: 14,
     },
     pressed: { opacity: 0.6 },
-    sum: { justifyContent: 'center', minHeight: MIN_TOUCH_SIZE, paddingHorizontal: 20 },
+    sum: { alignItems: 'center', columnGap: spacing.md, flexDirection: 'row', minHeight: MIN_TOUCH_SIZE, paddingHorizontal: 20 },
     row: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, minHeight: 60, paddingHorizontal: spacing.lg, paddingVertical: 6 },
     rowPressed: { backgroundColor: colors.raised },
     box: { alignItems: 'center', borderColor: colors.textSubtle, borderRadius: radii.artwork, borderWidth: 2, height: 28, justifyContent: 'center', width: 28 },

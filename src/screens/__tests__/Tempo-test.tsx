@@ -1,4 +1,5 @@
 import React from 'react';
+import { Linking } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { set } from '@react-native-firebase/database';
 import { logEvent } from '@react-native-firebase/analytics';
@@ -236,4 +237,14 @@ describe('without a track', () => {
         await userEvent.press(button('Back'));
         expect(navigation.goBack).toHaveBeenCalledTimes(1);
     });
+});
+
+it('leads to the track in Spotify, and shows all of its name', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
+    await open({ ...track(), uri: 'spotify:track:t1' });
+    expect(screen.getByText('Night Signal').props.numberOfLines).toBeUndefined();
+    expect(screen.getByTestId('spotify-logo')).toBeTruthy();
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('link', { name: 'Open Spotify' }));
+    expect(openURL).toHaveBeenCalledWith('spotify:track:t1');
 });

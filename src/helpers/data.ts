@@ -3,7 +3,7 @@ import { TempoMap, TrackObject } from './types';
 
 // Everything the app reads of a playlist track. `duration_ms` is what the outro
 // skip measures against. `total` and `limit` drive the paging.
-const TRACK_FIELDS = 'total,limit,items(track(id,name,uri,is_playable,duration_ms,artists(name)))';
+const TRACK_FIELDS = 'total,limit,items(track(id,name,uri,is_playable,duration_ms,artists(name),album(images(url,width))))';
 // The most ids one audio-features request accepts.
 const AUDIO_FEATURES_BATCH = 100;
 // The largest page the playlists endpoint gives.
@@ -98,6 +98,7 @@ export const getPlaylistTracks = async (
             uri: track.uri,
             name: track.name,
             artists: (track.artists ?? []).map(artist => ({ name: artist.name })),
+            images: track.album?.images ?? [],
             duration_ms: track.duration_ms,
             is_playable: track.is_playable,
             tempo: wholeTempo(knownTempos[track.id]?.tempo) ?? wholeTempo(audioTempos.get(track.id)),

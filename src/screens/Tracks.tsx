@@ -4,6 +4,8 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { TrackFilterHeader } from '../components/TrackFilterHeader';
 import { TrackListItem } from '../components/TrackListItem';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
+import { SpotifyLink } from '../components/spotify/SpotifyLink';
+import { SpotifyLogo } from '../components/spotify/SpotifyLogo';
 import { UndoToast } from '../components/UndoToast';
 import { useRetry } from '../components/player/useRetry';
 import {
@@ -31,6 +33,7 @@ import { TempoMode } from '../engine/patterns';
 import { planOrder } from '../engine/tempoPlan';
 import { countOf } from '../helpers/format';
 import { setupInUse } from '../helpers/setups';
+import { playlistPlace } from '../helpers/spotifyLinks';
 import { closestTempo, middleTempo, tempoLimits } from '../helpers/tempo';
 import { filterByTempo, queueAfter } from '../helpers/trackSelection';
 import { TrackObject } from '../helpers/types';
@@ -308,6 +311,8 @@ export const TrackScreen = ({ route, navigation }: any) => {
     };
 
     const showsAny = !connectionLost && !pattern && tempo !== null && !none;
+    // Beside the other two, or a longer count, only the symbol has room.
+    const roomForLogo = !showsAny && !pattern && roomForTagTracks;
     const count = (
         <View
             testID="list-count"
@@ -317,6 +322,7 @@ export const TrackScreen = ({ route, navigation }: any) => {
             style={styles.count}
         >
             <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.fill}>{countText()}</AppText>
+            <SpotifyLogo icon={!roomForLogo} style={styles.logo} />
             {showsAny && <Button title="Any tempo" variant="quiet" size="compact" onPress={onAnyTempo} style={styles.any} />}
             {roomForTagTracks
                 ? <Button title="Tag tracks" icon="tag-outline" variant="tonal" size="compact" onPress={openTagTracks} />
@@ -389,20 +395,29 @@ export const TrackScreen = ({ route, navigation }: any) => {
                         onEdit={onEdit}
                     />
                 ))}
-                ListFooterComponent={none ? (
-                    <NoTracks
-                        tracks={tracks}
-                        tempo={pattern ? null : tempo}
-                        range={bpmRange}
-                        carriesOn={active}
-                        onGoTo={choose}
-                        onAny={onAnyTempo}
-                        onEditTempos={editTempos}
-                    />
-                ) : (
-                    <AppText variant="secondary" color="textMuted" align="center" style={styles.tip}>
-                        Hold a track for its tags, or to correct its BPM.
-                    </AppText>
+                ListFooterComponent={(
+                    <>
+                        {none ? (
+                            <NoTracks
+                                tracks={tracks}
+                                tempo={pattern ? null : tempo}
+                                range={bpmRange}
+                                carriesOn={active}
+                                onGoTo={choose}
+                                onAny={onAnyTempo}
+                                onEditTempos={editTempos}
+                            />
+                        ) : (
+                            <AppText variant="secondary" color="textMuted" align="center" style={styles.tip}>
+                                Hold a track for its tags, or to correct its BPM.
+                            </AppText>
+                        )}
+                        <View style={styles.end}>
+                            {/* All of it: the header cuts a long name. */}
+                            <AppText variant="rowTitle" style={styles.fill}>{name}</AppText>
+                            <SpotifyLink place={playlistPlace(playlistId)} what="this playlist" />
+                        </View>
+                    </>
                 )}
             />
             {/* A tempo that was pressed a moment ago went with the choice that is undone. */}
@@ -471,6 +486,8 @@ const styles = StyleSheet.create({
         paddingVertical: 2,
     },
     fill: { flex: 1 },
+    logo: { marginHorizontal: spacing.sm },
+    end: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, marginBottom: spacing.sm, paddingHorizontal: spacing.lg },
     setups: {
         alignItems: 'center',
         backgroundColor: colors.border,

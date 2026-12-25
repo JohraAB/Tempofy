@@ -422,3 +422,14 @@ describe('the time in the teacher view', () => {
         expect(screen.queryByRole('radio')).toBeNull();
     });
 });
+
+it("shows the cover and Spotify's logo in the teacher view", async () => {
+    await teacher();
+    const covered = { ...a, images: [{ url: 'https://i.scdn.co/a', width: 640 }] };
+    await act(async () => {
+        now.selectTrack(covered, { ...source, tracks: [covered, b] }, [b], 128, [covered, b]);
+        await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('artwork-image', { includeHiddenElements: true }).props.source).toEqual({ uri: 'https://i.scdn.co/a' });
+    expect(screen.getByTestId('spotify-logo')).toBeTruthy();
+});

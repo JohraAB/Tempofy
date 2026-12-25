@@ -28,7 +28,7 @@ export const SkeletonRow = ({ titleWidth = 160, opacity = 1 }: SkeletonRowProps)
 
 const styles = StyleSheet.create({
     row: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, height: 60, paddingHorizontal: spacing.lg },
-    artwork: { backgroundColor: colors.raised, borderRadius: radii.artwork, height: 48, width: 48 },
+    artwork: { backgroundColor: colors.raised, borderRadius: radii.cover, height: 48, width: 48 },
     text: { flex: 1, gap: 10 },
     title: { backgroundColor: colors.border, borderRadius: 6, height: 12, maxWidth: '100%' },
     subtitle: { backgroundColor: colors.raised, borderRadius: 5, height: 10, width: 72 },

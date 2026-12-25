@@ -1,4 +1,5 @@
 import { PixelRatio } from 'react-native';
+import { CoverImage } from './types';
 
 export type Playlist = SpotifyApi.PlaylistObjectSimplified;
 
@@ -28,11 +29,11 @@ export const describeTrackCount = (playlist: Playlist): string => {
 };
 
 /** The smallest cover that is still sharp at `size`, or the largest there is. */
-export const coverUrlOf = (playlist: Playlist, size: number): string | undefined => {
-    const images = playlist.images ?? [];
+export const coverUrlOf = (item: { images?: readonly CoverImage[] | null }, size: number): string | undefined => {
+    const images = item.images ?? [];
     const needed = size * PixelRatio.get();
     const sharp = images.filter(image => (image.width ?? 0) >= needed);
-    const smallest = sharp.reduce<SpotifyApi.ImageObject | undefined>(
+    const smallest = sharp.reduce<CoverImage | undefined>(
         (best, image) => (best === undefined || (image.width ?? 0) < (best.width ?? 0) ? image : best),
         undefined,
     );

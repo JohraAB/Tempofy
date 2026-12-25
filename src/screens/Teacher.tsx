@@ -7,6 +7,7 @@ import { usePatternNow } from '../components/pattern/usePattern';
 import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { useRetry } from '../components/player/useRetry';
+import { SpotifyLogo } from '../components/spotify/SpotifyLogo';
 import { BigButton } from '../components/teacher/BigButton';
 import { BigNumber } from '../components/teacher/BigNumber';
 import { TeacherPanel, TeacherProblem } from '../components/teacher/TeacherPanel';
@@ -14,7 +15,7 @@ import { TeacherTempo } from '../components/teacher/TeacherTempo';
 import { TimeButton, TimeChooser } from '../components/teacher/TimeChooser';
 import { useTeacherRoom } from '../components/teacher/useTeacherRoom';
 import { useTeacherState } from '../components/teacher/useTeacherState';
-import { Icon, ScreenContainer, useJustMoved, useWindowControls } from '../components/ui';
+import { Artwork, Icon, ScreenContainer, useJustMoved, useWindowControls } from '../components/ui';
 import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { AppContext } from '../context/SpotifyContext';
@@ -22,6 +23,7 @@ import { TempoContext } from '../context/TempoContext';
 import { PatternPlace } from '../engine/engine';
 import { REST_PATTERN_LIMITS } from '../engine/patterns';
 import { TeacherLayout, teacherLayout } from '../helpers/teacherLayout';
+import { coverUrlOf } from '../helpers/playlists';
 import { tempoOf } from '../helpers/tempo';
 import { useTeacherTime } from '../helpers/useTeacherTime';
 import { colors, fonts, radii } from '../theme';
@@ -72,6 +74,8 @@ const TeacherView = ({ navigation }: any) => {
     // dropped. The big button has its guard in the engine's context.
     const justMoved = useJustMoved(resting ? 'rest' : disconnected || status === 'none' ? 'other' : 'music');
 
+    const cover = Math.round(layout.tracks * 0.78);
+
     const body = () => {
         if (status === 'none') {
             return (
@@ -91,11 +95,14 @@ const TeacherView = ({ navigation }: any) => {
                             : <TeacherPanel layout={layout} status={status} state={state} />}
                 </View>
                 <View style={[styles.tracks, { columnGap: layout.gap, height: layout.tracks }]}>
-                    <View accessible style={layout.landscape && !waiting ? { width: layout.figure } : styles.share}>
-                        <Text allowFontScaling={false} numberOfLines={1} style={[styles.title, { fontSize: layout.font.title }]}>{title}</Text>
-                        <Text allowFontScaling={false} numberOfLines={1} style={[styles.artist, { fontSize: layout.font.line }, noContact && styles.warning]}>
-                            {noContact ? 'No contact with Spotify' : artist}
-                        </Text>
+                    <View style={[styles.now, { columnGap: layout.gap }, layout.landscape && !waiting ? { width: layout.figure } : styles.share]}>
+                        <Artwork title={title} uri={coverUrlOf(view, cover)} size={cover} radius={radii.artwork} />
+                        <View accessible style={styles.share}>
+                            <Text allowFontScaling={false} numberOfLines={1} style={[styles.title, { fontSize: layout.font.title }]}>{title}</Text>
+                            <Text allowFontScaling={false} numberOfLines={1} style={[styles.artist, { fontSize: layout.font.line }, noContact && styles.warning]}>
+                                {noContact ? 'No contact with Spotify' : artist}
+                            </Text>
+                        </View>
                     </View>
                     {/* While the next track waits for the rest to end, that one is named already. */}
                     {!waiting && !disconnected && view.track && nextTrack && (
@@ -173,6 +180,7 @@ const TeacherView = ({ navigation }: any) => {
                         <Icon name="chevron-left" size={36} />
                         <Text allowFontScaling={false} style={styles.backText}>All controls</Text>
                     </Pressable>
+                    <View style={[styles.logo, { height: layout.header - 16 }]}><SpotifyLogo height={30} /></View>
                     <TimeButton layout={layout} time={time} open={choosing} onPress={() => setChoosing(true)} />
                 </View>
                 {body()}
@@ -245,6 +253,8 @@ const styles = StyleSheet.create({
     captions: { alignItems: 'center', flexDirection: 'row' },
     caption: { color: colors.textMuted, fontFamily: fonts.headingBold },
     tracks: { alignItems: 'center', flexDirection: 'row' },
+    now: { alignItems: 'center', flexDirection: 'row' },
+    logo: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     share: { flex: 1, minWidth: 0 },
     title: { color: colors.text, fontFamily: fonts.headingBold },
     artist: { color: colors.textMuted, fontFamily: fonts.body },
