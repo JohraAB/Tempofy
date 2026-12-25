@@ -34,6 +34,9 @@ struct PlayerState: Codable, Equatable {
   var canNext: Bool
   var canExtend: Bool
   var tempo: TempoState?
+  /// "Step 1 of 3 · Easy", and "2 of 2" of its tracks. An older phone app sends neither.
+  var step: String?
+  var turn: String?
 
   static func read(_ json: String) -> PlayerState? {
     try? JSONDecoder().decode(PlayerState.self, from: Data(json.utf8))

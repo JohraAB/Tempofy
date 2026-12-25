@@ -1,19 +1,20 @@
 import React, { useContext } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SettingsContext } from '../context/SettingsContext';
-import { TempoMode } from '../engine/patterns';
-import { formatTempos } from '../helpers/format';
+import { TempoMode, tracksPerRound } from '../engine/patterns';
+import { countOf } from '../helpers/format';
 import { TempoLimits } from '../helpers/tempo';
 import { TempoStepper } from '../helpers/useTempoStepper';
 import { colors, radii, spacing } from '../theme';
 import { StepButton } from './StepButton';
-import { TempoBars } from './TempoBars';
 import { TimerControls } from './TimerControls';
+import { PatternStrip } from './pattern/PatternStrip';
+import { useStepTagNames } from './pattern/usePattern';
 import { AppText, Button, Card, SegmentOption, SegmentedControl, Slider, useLargeText } from './ui';
 
 const MODES: SegmentOption<TempoMode>[] = [
     { value: 'single', label: 'One tempo', tone: 'light' },
-    { value: 'pattern', label: 'Tempo pattern', tone: 'light' },
+    { value: 'pattern', label: 'Pattern', tone: 'light' },
 ];
 
 export interface TrackFilterHeaderProps {
@@ -32,7 +33,8 @@ export interface TrackFilterHeaderProps {
 export const TrackFilterHeader = ({
     stepper, limits, onChangeMode, onSlideEnd, onEditTempos, onEditRests, showTimer,
 }: TrackFilterHeaderProps) => {
-    const { bpmRange, tempoMode, tempoPattern } = useContext(SettingsContext);
+    const { bpmRange, tempoMode, patternSteps } = useContext(SettingsContext);
+    const names = useStepTagNames();
     const largeText = useLargeText();
     const { shown, at, step, preview, canLess, canMore } = stepper;
     const middle = Math.round((limits.min + limits.max) / 2);
@@ -85,12 +87,13 @@ export const TrackFilterHeader = ({
                 </View>
             ) : (
                 <View style={styles.pattern}>
-                    <TempoBars tempos={tempoPattern} />
-                    <View accessible style={styles.grow}>
-                        <AppText variant="trackTitle" color="link" maxFontSizeMultiplier={1.3}>{formatTempos(tempoPattern)}</AppText>
-                        <AppText variant="secondary" color="textMuted">One track at each, then again</AppText>
+                    <PatternStrip steps={patternSteps} names={names} />
+                    <View style={styles.round}>
+                        <AppText variant="secondary" color="textMuted" style={styles.roundText}>
+                            {`${countOf(tracksPerRound(patternSteps), 'track')}, then again from the start`}
+                        </AppText>
+                        <Button title="Edit" variant="tonal" size="compact" onPress={onEditTempos} accessibilityLabel="Edit the pattern" style={styles.edit} />
                     </View>
-                    <Button title="Edit" variant="tonal" size="compact" onPress={onEditTempos} accessibilityLabel="Edit the tempo pattern" />
                 </View>
             )}
 
@@ -108,5 +111,8 @@ const styles = StyleSheet.create({
     slider: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
     grow: { flex: 1 },
     ends: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 },
-    pattern: { alignItems: 'center', flexDirection: 'row', gap: 14, minHeight: 56 },
+    pattern: { gap: spacing.sm },
+    round: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm },
+    roundText: { flex: 1 },
+    edit: { paddingHorizontal: 20 },
 });

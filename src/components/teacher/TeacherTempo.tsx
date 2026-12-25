@@ -3,18 +3,22 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { SettingsContext } from '../../context/SettingsContext';
+import { cutTag } from '../../helpers/patternTexts';
 import { TeacherLayout } from '../../helpers/teacherLayout';
 import { middleTempo, tempoLimits } from '../../helpers/tempo';
 import { filterByTempo } from '../../helpers/trackSelection';
 import { useTempoStepper } from '../../helpers/useTempoStepper';
 import { ColorName, colors, fonts } from '../../theme';
+import { usePatternNow } from '../pattern/usePattern';
 import { NowPlayingView } from '../player/useNowPlayingView';
 import { Icon, usePressAndHold } from '../ui';
 
 /** One press, in BPM, as in the player. */
 const STEP = 2;
+/** Of a tag in the box, in characters. More would make all of it small. */
+const LONGEST_TAG = 14;
 
-/** The tempo of the tracks to come, with a button on either side. A tempo pattern only says where it is. */
+/** The tempo of the tracks to come, with a button on either side. A pattern only says where it is. */
 export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: NowPlayingView }) => {
     const { selection, setSelectedTempo, tempo } = useContext(NowPlayingContext);
     const { bpmRange } = useContext(SettingsContext);
@@ -26,7 +30,8 @@ export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: No
         ...limits,
         onChoose: setSelectedTempo,
     });
-    const pattern = tempo.mode === 'pattern';
+    const now = usePatternNow();
+    const pattern = now !== null;
     // Nothing can be asked for before a playlist is played from.
     const hasSource = selection.sourceId !== null;
     const none = useMemo(() => {
@@ -38,12 +43,19 @@ export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: No
     const box = { height: layout.buttons, width: 2 * layout.step + layout.asked };
     if (!hasSource) return null;
 
-    if (pattern) {
-        const place = tempo.step === null ? 'Tempo pattern' : `Tempo ${tempo.step + 1} of ${tempo.stepCount}`;
-        const then = none ? 'No tracks' : tempo.next === null ? '' : `then ${tempo.next}–${tempo.next + bpmRange}`;
+    if (now) {
+        const { then, where, names } = now;
+        // Short, to be as large as it can: the number of tracks is said once it is their turn.
+        const words = (nameOf: typeof names) => {
+            if (none) return 'No tracks';
+            if (!then) return '';
+            const tag = then.tag === null ? null : nameOf(then.tag);
+            if (then.tempo === null) return `then ${tag ?? 'any track'}`;
+            return tag === null ? `then ${then.tempo}–${then.tempo + bpmRange}` : `then ${then.tempo} ${tag}`;
+        };
         return (
-            <View accessible style={[styles.box, box]}>
-                <Words layout={layout} caption={place} value={then} color={none ? 'warning' : 'link'} />
+            <View accessible accessibilityLabel={[where ?? 'Pattern', words(names)].filter(Boolean).join(', ')} style={[styles.box, box]}>
+                <Words layout={layout} caption={where ?? 'Pattern'} value={words(tagId => cutTag(names(tagId), LONGEST_TAG))} color={none ? 'warning' : 'link'} />
             </View>
         );
     }

@@ -1,13 +1,18 @@
 import { AfterRest, SignalMode, TimerMode } from './types';
 import {
+    DEFAULT_PATTERN_STEPS,
     DEFAULT_REST_PATTERN,
-    DEFAULT_TEMPO_PATTERN,
+    PatternStep,
     TempoMode,
     isTempoMode,
+    isValidPatternSteps,
     isValidRestPattern,
     isValidTempoPattern,
+    plainSteps,
     restPatternFromSingleLength,
     sameList,
+    sameSteps,
+    stepsFromTempos,
 } from '../engine/patterns';
 
 export interface Settings {
@@ -29,10 +34,10 @@ export interface Settings {
     restPattern: number[];
     /** Width of the tempo window, in BPM. */
     bpmRange: number;
-    /** One tempo for every track, or the tempo pattern. Version 5.0 could store "dance" too: that is one tempo now. */
+    /** One tempo for every track, or the pattern. Version 5.0 could store "dance" too: that is one tempo now. */
     tempoMode: TempoMode;
-    /** The tempo of each step of the tempo pattern, in BPM. */
-    tempoPattern: number[];
+    /** The steps of the pattern, in order. */
+    patternSteps: PatternStep[];
     /** Turn the music down before the timer changes it and up after, instead of cutting it. */
     softTransitions: boolean;
     /** The signal some seconds before the timer changes the music. */
@@ -55,7 +60,7 @@ export const SETTING_KEYS: readonly SettingKey[] = [
     'restPattern',
     'bpmRange',
     'tempoMode',
-    'tempoPattern',
+    'patternSteps',
     'softTransitions',
     'signalMode',
 ];
@@ -65,6 +70,12 @@ export const SETTING_KEYS: readonly SettingKey[] = [
  * is only read: a user who has no stored pattern gets that rest, every time.
  */
 export const LEGACY_PAUSE_TIME_KEY = 'pauseTime';
+
+/**
+ * Where version 5.0 stored the pattern: one tempo for each track. It is only
+ * read, and only while there are no steps stored: so 5.0 still finds it.
+ */
+export const LEGACY_TEMPO_PATTERN_KEY = 'tempoPattern';
 
 /**
  * Where the timer was stored while Auto-skip still rested before the next
@@ -89,7 +100,7 @@ export const defaultSettings: Settings = {
     restPattern: [...DEFAULT_REST_PATTERN],
     bpmRange: 5,
     tempoMode: 'single',
-    tempoPattern: [...DEFAULT_TEMPO_PATTERN],
+    patternSteps: plainSteps(DEFAULT_PATTERN_STEPS),
     softTransitions: true,
     signalMode: 'off',
 };
@@ -157,8 +168,8 @@ export function isValidSetting<K extends SettingKey>(key: K, value: unknown): va
     switch (key) {
         case 'restPattern':
             return isValidRestPattern(value);
-        case 'tempoPattern':
-            return isValidTempoPattern(value);
+        case 'patternSteps':
+            return isValidPatternSteps(value);
         case 'tempoMode':
             return isTempoMode(value);
         case 'timerMode':
@@ -175,9 +186,10 @@ export function isValidSetting<K extends SettingKey>(key: K, value: unknown): va
     return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-const sameValue = (a: unknown, b: unknown): boolean => (
-    Array.isArray(a) && Array.isArray(b) ? sameList(a, b) : a === b
-);
+const sameValue = (key: SettingKey, a: unknown, b: unknown): boolean => {
+    if (key === 'patternSteps') return sameSteps(a as PatternStep[], b as PatternStep[]);
+    return Array.isArray(a) && Array.isArray(b) ? sameList(a, b) : a === b;
+};
 
 export function settingsReducer(state: SettingsState, action: SettingsAction): SettingsState {
     switch (action.type) {
@@ -200,7 +212,7 @@ export function settingsReducer(state: SettingsState, action: SettingsAction): S
             }
             // Choosing what is shown already counts too while the stored
             // values are on their way: they may be something else.
-            if (sameValue(state.values[action.key], action.value) && (state.hydrated || state.changed.includes(action.key))) {
+            if (sameValue(action.key, state.values[action.key], action.value) && (state.hydrated || state.changed.includes(action.key))) {
                 return state;
             }
             return {
@@ -223,7 +235,7 @@ export interface SettingsStorage {
 const parseValue = (key: SettingKey, raw: string): unknown => {
     switch (key) {
         case 'restPattern':
-        case 'tempoPattern':
+        case 'patternSteps':
             try {
                 return JSON.parse(raw);
             } catch {
@@ -260,6 +272,7 @@ export function serialiseSetting(value: Settings[SettingKey]): string {
  * default applies. A user from before the rest pattern has one rest length
  * stored: it becomes a pattern of that one rest. One from before Auto-skip
  * without a rest has a number for the timer: it becomes what that number did.
+ * One from version 5.0 has a pattern of tempos: each becomes a step of one track.
  */
 export async function loadStoredSettings(storage: SettingsStorage): Promise<Partial<Settings>> {
     const stored: Partial<Settings> = {};
@@ -285,13 +298,25 @@ export async function loadStoredSettings(storage: SettingsStorage): Promise<Part
             return undefined;
         }
     };
-    const [legacyPauseTime, legacyTimer] = await Promise.all([
+    const readLegacyPattern = async (): Promise<PatternStep[] | undefined> => {
+        try {
+            const tempos: unknown = JSON.parse((await storage.getItem(LEGACY_TEMPO_PATTERN_KEY)) ?? 'null');
+            return isValidTempoPattern(tempos) ? stepsFromTempos(tempos) : undefined;
+        } catch {
+            return undefined;
+        }
+    };
+    const [legacyPauseTime, legacyTimer, legacyPattern] = await Promise.all([
         readLegacyNumber(LEGACY_PAUSE_TIME_KEY),
         readLegacyNumber(LEGACY_TIMER_KEY),
+        readLegacyPattern(),
         ...SETTING_KEYS.map(read),
     ]);
     if (stored.restPattern === undefined && legacyPauseTime !== undefined) {
         stored.restPattern = restPatternFromSingleLength(legacyPauseTime);
+    }
+    if (stored.patternSteps === undefined && legacyPattern !== undefined) {
+        stored.patternSteps = legacyPattern;
     }
     return { ...(legacyTimer === undefined ? undefined : LEGACY_TIMERS[legacyTimer]), ...stored };
 }

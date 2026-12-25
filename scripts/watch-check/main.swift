@@ -28,6 +28,8 @@ for f in try! FileManager.default.contentsOfDirectory(atPath: CommandLine.argume
 // Logic
 let json = #"{"at":5,"version":1,"extra":[1],"inFront":true,"status":"playing","title":"T","track":"u","bpm":null,"label":"Rest in","endsAt":1000,"left":null,"total":60000,"canNext":true,"canExtend":false,"tempo":{"chosen":null,"range":5,"choices":[{"bpm":128,"tracks":2}]}}"#
 let r = PlayerState.read(json); check(r?.status == .playing && r?.bpm == nil && r?.tempo?.choices.count == 1 && r?.endDate == Date(timeIntervalSince1970: 1), "decode")
+check(r?.step == nil && r?.turn == nil, "a phone without steps")
+check(PlayerState.read(json.replacingOccurrences(of: "\"tempo\":", with: "\"step\":\"Step 1 of 3 · Easy\",\"turn\":null,\"tempo\":"))?.step == "Step 1 of 3 · Easy", "steps")
 check(PlayerState.read("{}") == nil, "refuse")
 var c = Contact(); check(c.screen(at: now) == .openPhone, "nothing heard")
 let p = st(.playing, "Rest in", ends: 42); c.take(p, now: now); check(c.screen(at: now) == .player(p), "player")
@@ -55,7 +57,15 @@ print(bad == 0 ? "logic ok" : "\(bad) failed")
 
 let rest = st(.resting, "Next track in", ends: 14, total: 20000, bpm: 131, title: "Paper Lanterns", next: false)
 let long = st(.playing, "No contact with Spotify", ends: 300, total: 300000, bpm: 208, title: "A very long title that does not fit on a watch at all")
+func inPattern(_ state: PlayerState, _ step: String, _ turn: String? = nil) -> PlayerState { var s = state; s.step = step; s.turn = turn; s.tempo = nil; return s }
+let step1 = inPattern(st(.playing, "Rest in", ends: 42, bpm: 94, title: "Quiet Engines"), "Step 1 of 3 · Easy", "2 of 2")
+let step2 = inPattern(st(.resting, "Next track in", ends: 14, total: 20000, bpm: 116, title: "Glass Hours", next: false), "Step 2 of 3 · Hard", "1 of 2")
+let longStep = inPattern(long, "Step 5 of 6 · Slo…/Jazzy things", "8 of 9")
 MainActor.assumeIsolated {
+  for (name, state) in [("p-playing", step1), ("p-rest", step2), ("p-tempo", inPattern(p, "Step 1 of 2 · 150 BPM")), ("p-long", longStep)] {
+    shot(name, PlayerView(state: state)); shot("s-" + name, PlayerView(state: state), small: true)
+  }
+  shot("p-wrist-down", PlayerView(state: step2), dim: true)
   shot("1-playing", PlayerView(state: p)); shot("2-rest", PlayerView(state: rest))
   shot("3-paused", PlayerView(state: st(.paused, "Paused", left: 42000))); shot("4-timer-off", PlayerView(state: st(.playing, "Now playing", total: nil)))
   shot("5-tempo", TempoView(tempo: tempo, start: 130)); shot("6-wrist-down", PlayerView(state: rest), dim: true)

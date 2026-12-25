@@ -1,5 +1,6 @@
 import { PlaybackControls, PlayerState, TrackObject } from '../../helpers/types';
 import { Clock } from '../clock';
+import { stepsFromTempos } from '../patterns';
 import { EngineConfig, EngineOptions, PlaybackEngine, SEEK_SETTLE_MS, TrackSource } from '../engine';
 
 // What the engine tests share: tracks, a fake Spotify, and an engine on
@@ -23,7 +24,8 @@ export const baseConfig: EngineConfig = {
     restPattern: [5000],
     bpmRange: 5,
     tempoMode: 'single',
-    tempoPattern: [150, 110],
+    patternSteps: stepsFromTempos([150, 110]),
+    trackTags: {},
     softTransitions: false,
 };
 

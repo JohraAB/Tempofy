@@ -1,6 +1,7 @@
+import { stepsFromTempos } from '../patterns';
 import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 
-const pattern = (...tempoPattern: number[]) => ({ ...baseConfig, tempoMode: 'pattern' as const, tempoPattern });
+const pattern = (...tempos: number[]) => ({ ...baseConfig, tempoMode: 'pattern' as const, patternSteps: stepsFromTempos(tempos) });
 const tracks = [110, 116, 125, 131, 140, 146, 155, 161].map(tempo => track(`t${tempo}`, tempo));
 
 beforeEach(() => {

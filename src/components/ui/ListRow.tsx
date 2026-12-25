@@ -8,6 +8,8 @@ import { Icon } from './Icon';
 export interface ListRowProps {
     title: string;
     subtitle?: string;
+    /** In place of the subtitle, when it is more than words. Give an accessibilityLabel that says it. */
+    detail?: React.ReactNode;
     /** In front of the text, such as an Artwork. */
     leading?: React.ReactNode;
     /** After the text and outside the row's own press area, such as an IconButton. */
@@ -33,6 +35,7 @@ export interface ListRowProps {
 export const ListRow = ({
     title,
     subtitle,
+    detail,
     leading,
     trailing,
     end,
@@ -75,7 +78,8 @@ export const ListRow = ({
                             {title}
                         </AppText>
                     </View>
-                    {subtitle !== undefined && subtitle !== '' && (
+                    {detail}
+                    {detail === undefined && subtitle !== undefined && subtitle !== '' && (
                         <AppText variant="secondary" color="textMuted" numberOfLines={lines}>{subtitle}</AppText>
                     )}
                 </View>

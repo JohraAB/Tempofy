@@ -35,11 +35,23 @@ struct PlayerView: View {
         } else {
           tempo(size: small ? 46 : 56, alone: true)
         }
-        Text(state.title)
-          .font(Theme.body())
-          .foregroundStyle(Theme.text)
-          .lineLimit(1)
-          .padding(.top, 4)
+        if let step = state.step {
+          Text(step)
+            .font(Theme.strong())
+            .foregroundStyle(Theme.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.top, 4)
+            .accessibilityLabel(state.turn.map { "\(step), track \($0)" } ?? step)
+        }
+        // A small watch has no room for both.
+        if state.step == nil || !small {
+          Text(titleLine)
+            .font(Theme.body())
+            .foregroundStyle(state.step == nil ? Theme.text : Theme.muted)
+            .lineLimit(1)
+            .padding(.top, state.step == nil ? 4 : 0)
+        }
         Spacer(minLength: 4)
         if !wristDown {
           buttons(height: small ? 46 : 52, narrow: small)
@@ -48,6 +60,9 @@ struct PlayerView: View {
       .frame(width: space.size.width, height: space.size.height, alignment: .topLeading)
     }
   }
+
+  /// The title, after which track of the step it is.
+  private var titleLine: String { state.turn.map { "\($0) · \(state.title)" } ?? state.title }
 
   private var hasTime: Bool { state.endsAt != nil || state.left != nil }
 

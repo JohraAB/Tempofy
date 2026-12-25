@@ -1,11 +1,21 @@
 import {
+    hasTags,
+    isPlainPattern,
+    isSamePatternMoved,
     isTempoMode,
+    isValidPatternSteps,
     isValidRestLength,
     isValidRestPattern,
     isValidTempoPattern,
     restPatternFromSingleLength,
+    moveSteps,
     sameList,
+    sameSteps,
     snapRestLength,
+    stepsFromTempos,
+    stepsUsing,
+    temposOf,
+    tracksPerRound,
 } from '../patterns';
 
 describe('rest pattern', () => {
@@ -89,5 +99,42 @@ describe('sameList', () => {
         expect(sameList([1, 2], [2, 1])).toBe(false);
         expect(sameList([1, 2], [1, 2, 3])).toBe(false);
         expect(sameList([], [])).toBe(true);
+    });
+});
+
+describe('the steps of a pattern', () => {
+    const steps = [{ count: 2, tempo: 90, tag: 'e' }, { count: 1, tempo: null, tag: 'b' }, { count: 1, tempo: 115, tag: null }];
+
+    it('are 1 to 6, each with a count, a tempo or none, and a tag or none', () => {
+        expect(isValidPatternSteps(steps)).toBe(true);
+        expect(isValidPatternSteps([{ count: 9, tempo: null, tag: null }])).toBe(true);
+        expect(isValidPatternSteps([])).toBe(false);
+        expect(isValidPatternSteps(Array(7).fill(steps[0]))).toBe(false);
+        expect(isValidPatternSteps([{ count: 0, tempo: 90, tag: null }])).toBe(false);
+        expect(isValidPatternSteps([{ count: 1, tempo: 301, tag: null }])).toBe(false);
+    });
+
+    it('are made from tempos, and give them back', () => {
+        expect(stepsFromTempos([150, 110])).toEqual([{ count: 1, tempo: 150, tag: null }, { count: 1, tempo: 110, tag: null }]);
+        expect(temposOf(steps)).toEqual([90, 115]);
+        expect(isPlainPattern(stepsFromTempos([150, 110]))).toBe(true);
+        expect([isPlainPattern(steps), hasTags(steps), hasTags(stepsFromTempos([90]))]).toEqual([false, true, false]);
+        expect(tracksPerRound(steps)).toBe(4);
+        expect(stepsUsing(steps, ['b', 'x'])).toEqual([1]);
+    });
+
+    it('are moved where they have a tempo', () => {
+        expect(temposOf(moveSteps(steps, 5))).toEqual([95, 120]);
+        expect(isSamePatternMoved(steps, moveSteps(steps, 5))).toBe(true);
+        expect(isSamePatternMoved(steps, steps.map(step => ({ ...step })))).toBe(true);
+        expect(isSamePatternMoved([steps[1]], [steps[1]])).toBe(true);
+    });
+
+    it('are others when anything else changed', () => {
+        const change = (index: number, by: object) => steps.map((step, at) => (at === index ? { ...step, ...by } : step));
+        for (const other of [change(0, { count: 3 }), change(1, { tag: 'e' }), change(1, { tempo: 90 }), change(0, { tempo: null }), change(0, { tempo: 95 }), steps.slice(1)]) {
+            expect(isSamePatternMoved(steps, other)).toBe(false);
+            expect(sameSteps(steps, other)).toBe(false);
+        }
     });
 });

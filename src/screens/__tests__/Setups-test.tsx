@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
 import { useCurrentRoute } from '../../navigation';
@@ -58,7 +59,7 @@ const rows = () => screen.queryAllByRole('button', { name: /(\d+|no) BPM$/ }).ma
 
 const base = { ...defaultSettings, autoSkipTime: 60000, restPattern: [20000] };
 const children = { id: '1', name: 'Children 17:00', ...captureSetup({ ...base, timerMode: 'skip', autoSkipTime: 45000, bpmRange: 3 }, 128) };
-const finals = { id: '2', name: 'Final rounds', ...captureSetup({ ...base, timerMode: 'rest', tempoMode: 'pattern', tempoPattern: [150, 110], restPattern: [20000, 60000], afterRest: 'sameTrack' }, null) };
+const finals = { id: '2', name: 'Final rounds', ...captureSetup({ ...base, timerMode: 'rest', tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]), restPattern: [20000, 60000], afterRest: 'sameTrack' }, null) };
 const evening = { id: '3', name: 'Practice evening', ...captureSetup({ ...base, timerMode: 'off' }, null) };
 
 const open = async (setups: object[] = [children, finals, evening], options: ScreenOptions = {}, lastUsed = {}) => {
@@ -110,9 +111,19 @@ it('loads a tempo pattern with its rests', async () => {
     const { settings } = await open();
     await press('Setups');
     await press(/^Final rounds/);
-    expect(settings()).toMatchObject({ tempoMode: 'pattern', tempoPattern: [150, 110], timerMode: 'rest', restPattern: [20000, 60000], afterRest: 'sameTrack' });
+    expect(settings()).toMatchObject({ tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]), timerMode: 'rest', restPattern: [20000, 60000], afterRest: 'sameTrack' });
     expect(screen.getByText('Setup: Final rounds')).toBeTruthy();
     expect(rows()).toEqual(['fast', 'slow']);
+});
+
+it('says the steps of a pattern with their tags, and that one is deleted', async () => {
+    const steps = [{ count: 2, tempo: 128, tag: 'e' }, { count: 1, tempo: null, tag: 'x' }];
+    const tagged = { id: '4', name: 'Tagged', ...captureSetup({ ...base, timerMode: 'off', tempoMode: 'pattern', patternSteps: steps }, null) };
+    await open([tagged], { tags: { tags: [{ id: 'e', name: 'Easy' }], tracks: {}, gone: { x: 'Swing' } } });
+    await press('Setups');
+    expect(button(/^Tagged, Pattern 2 × 128 BPM Easy, then 1 × Swing \(deleted\), Timer off/)).toBeTruthy();
+    await press('Change Tagged');
+    expect(screen.getByText('2 × 128 BPM Easy, then 1 × Swing (deleted)')).toBeTruthy();
 });
 
 it('goes back to any tempo with a setup that has none', async () => {

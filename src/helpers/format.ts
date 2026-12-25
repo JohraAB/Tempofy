@@ -1,3 +1,5 @@
+import { PatternStep } from '../engine/patterns';
+
 // Numbers as the screens show them.
 
 /** 42000 becomes "0:42". A part of a second is left out. */
@@ -18,6 +20,24 @@ export const formatRests = (lengths: readonly number[]): string => `${lengths.ma
 export const formatTempos = (tempos: readonly number[]): string => (
     tempos.length < 2 ? tempos.join('') : `${tempos.slice(0, -1).join(', ')}, then ${tempos[tempos.length - 1]}`
 );
+
+/** The full name of a tag by its id, also of a deleted one; null when nothing is known of it. */
+export type TagNames = (tagId: string) => string | null;
+
+/** "90 BPM Easy", "Blues" or "any track". */
+export const formatStep = ({ tempo, tag }: Pick<PatternStep, 'tempo' | 'tag'>, nameOf: TagNames): string => {
+    const words = [
+        ...(tempo === null ? [] : [`${tempo} BPM`]),
+        ...(tag === null ? [] : [nameOf(tag) ?? 'deleted tag']),
+    ];
+    return words.length === 0 ? 'any track' : words.join(' ');
+};
+
+/** "2 × 90 BPM Easy, 2 × 115 BPM Hard, then 1 × Blues". */
+export const formatSteps = (steps: readonly PatternStep[], nameOf: TagNames): string => {
+    const texts = steps.map(step => `${step.count} × ${formatStep(step, nameOf)}`);
+    return texts.length < 2 ? texts.join('') : `${texts.slice(0, -1).join(', ')}, then ${texts[texts.length - 1]}`;
+};
 
 /** "1 track", "2 tracks". */
 export const countOf = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;

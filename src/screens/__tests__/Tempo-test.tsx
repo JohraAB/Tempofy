@@ -18,7 +18,7 @@ jest.mock('@react-native-firebase/database', () => ({
 }));
 
 const mockedSet = set as unknown as jest.Mock;
-const navigation = { goBack: jest.fn(), setOptions: jest.fn(), navigate: jest.fn() };
+const navigation = { goBack: jest.fn(), dispatch: jest.fn(), setOptions: jest.fn(), navigate: jest.fn() };
 const START = new Date('2026-01-01T12:00:00.000Z').getTime();
 
 const open = async (track?: object, allTempos: object = {}) => render(
@@ -86,7 +86,7 @@ it('starts over when it is opened for another track', async () => {
     expect(button('Save 130 BPM')).toBeTruthy();
     await rerender(screenFor({ ...track(90), id: 't2', name: 'Other' }));
     expect(shown()).toBe('90 BPM');
-    expect(button('Save 90 BPM').props.accessibilityState.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
 });
 
 describe('correcting a track', () => {
@@ -94,24 +94,23 @@ describe('correcting a track', () => {
         await open(track());
         expect(screen.getByText('The Corduroys · Spotify says 65 BPM')).toBeTruthy();
         expect(shown()).toBe('65 BPM');
-        expect(button('Save 65 BPM').props.accessibilityState.disabled).toBe(true);
-        expect(button("Back to Spotify's 65 BPM").props.accessibilityState.disabled).toBe(true);
+        expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Back to 65 BPM' })).toBeNull();
         expect(button('Halve tempo').props.accessibilityState.disabled).toBe(true);
     });
 
     it('does not call a tempo from Tempofy Spotify\'s', async () => {
         await open(track(130), { t1: { tempo: 130 } });
         expect(screen.getByText('The Corduroys · Saved as 130 BPM')).toBeTruthy();
-        expect(button('Back to the saved 130 BPM')).toBeTruthy();
     });
 
     it('works without a known tempo', async () => {
         await open(track(null));
         expect(screen.getByText('The Corduroys · No BPM yet')).toBeTruthy();
         expect(shown()).toBe('No BPM yet');
-        expect(button('Save BPM').props.accessibilityState.disabled).toBe(true);
-        expect(screen.queryByRole('button', { name: /^Back to (Spotify|the saved)/ })).toBeNull();
+        expect(button('Done')).toBeTruthy();
         await tapAt(0, 500);
+        expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull();
         expect(button('Save 120 BPM').props.accessibilityState.disabled).toBe(false);
     });
 
@@ -121,7 +120,7 @@ describe('correcting a track', () => {
         await userEvent.press(button('One BPM faster'));
         expect(shown()).toBe('131 BPM');
         await userEvent.press(button('One BPM slower'));
-        await userEvent.press(button("Back to Spotify's 65 BPM"));
+        await userEvent.press(button('Back to 65 BPM'));
         expect(shown()).toBe('65 BPM');
     });
 
@@ -144,7 +143,26 @@ describe('correcting a track', () => {
         expect(mockedSet).toHaveBeenCalledWith('/tempo/t1', expect.objectContaining({ tempo: 86, updatedBy: 'anna' }));
         expect(logEvent).toHaveBeenCalledWith(undefined, 'update_tempo', { value: 86 });
         expect(item.tempo).toBe(86);
+        expect(navigation.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('says Done, and saves nothing, until the BPM is another one', async () => {
+        await open(track());
+        await userEvent.press(button('One BPM faster'));
+        expect(screen.getByText('A new BPM is saved for everyone who uses Tempofy.')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+        await userEvent.press(button('One BPM slower'));
+        await userEvent.press(button('Done'));
         expect(navigation.goBack).toHaveBeenCalledTimes(1);
+        expect(mockedSet).not.toHaveBeenCalled();
+    });
+
+    it('does not save a new BPM when it is left with Back', async () => {
+        await open(track());
+        await userEvent.press(button('Double tempo'));
+        await userEvent.press(button('Back'));
+        expect(navigation.goBack).toHaveBeenCalledTimes(1);
+        expect(mockedSet).not.toHaveBeenCalled();
     });
 
     it('cannot save a tempo outside 40 to 240', async () => {
@@ -162,13 +180,13 @@ describe('correcting a track', () => {
         await userEvent.press(button('Save 130 BPM'));
         expect(screen.getByRole('alert', { name: /Couldn't save the BPM/ })).toBeTruthy();
         expect(shown()).toBe('130 BPM');
-        expect(navigation.goBack).not.toHaveBeenCalled();
+        expect(navigation.dispatch).not.toHaveBeenCalled();
         await userEvent.press(button('Try again'));
         expect(mockedSet).toHaveBeenCalledTimes(2);
-        expect(navigation.goBack).toHaveBeenCalledTimes(1);
+        expect(navigation.dispatch).toHaveBeenCalledTimes(1);
     });
 
-    it.each(['One BPM faster', "Back to Spotify's 65 BPM"])('has nothing to try again after %s', async (name) => {
+    it.each(['One BPM faster', 'Back to 65 BPM'])('has nothing to try again after %s', async (name) => {
         mockedSet.mockRejectedValueOnce(new Error('denied'));
         await open(track());
         await userEvent.press(button('Double tempo'));
@@ -204,7 +222,7 @@ describe('correcting a track', () => {
         await view.unmount();
         await act(async () => finish());
         expect(item.tempo).toBe(130);
-        expect(navigation.goBack).not.toHaveBeenCalled();
+        expect(navigation.dispatch).not.toHaveBeenCalled();
     });
 });
 

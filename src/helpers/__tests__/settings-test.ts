@@ -1,5 +1,7 @@
+import { stepsFromTempos } from '../../engine/patterns';
 import {
     LEGACY_PAUSE_TIME_KEY,
+    LEGACY_TEMPO_PATTERN_KEY,
     LEGACY_TIMER_KEY,
     SETTING_KEYS,
     SettingsState,
@@ -46,7 +48,7 @@ describe('settingsReducer', () => {
     it('hydrate ignores stored values that are not usable', () => {
         const state = settingsReducer(initialSettingsState, {
             type: 'hydrate',
-            stored: { outroSkipTime: -1, bpmRange: NaN, timerMode: '1' as TimerMode, afterRest: 'both' as AfterRest, restPattern: [], tempoPattern: [150] },
+            stored: { outroSkipTime: -1, bpmRange: NaN, timerMode: '1' as TimerMode, afterRest: 'both' as AfterRest, restPattern: [], patternSteps: [] },
         });
 
         expect(state.values).toEqual(defaultSettings);
@@ -65,6 +67,8 @@ describe('settingsReducer', () => {
         expect(settingsReducer(hydrated, { type: 'set', key: 'outroSkipTime', value: -1000 })).toBe(hydrated);
         expect(settingsReducer(hydrated, { type: 'set', key: 'restPattern', value: [...defaultSettings.restPattern] })).toBe(hydrated);
         expect(settingsReducer(hydrated, { type: 'set', key: 'restPattern', value: [7000] })).toBe(hydrated);
+        expect(settingsReducer(hydrated, { type: 'set', key: 'patternSteps', value: stepsFromTempos([150, 110]) })).toBe(hydrated);
+        expect(settingsReducer(hydrated, { type: 'set', key: 'patternSteps', value: [{ count: 10, tempo: 150, tag: null }] })).toBe(hydrated);
         expect(settingsReducer(hydrated, { type: 'set', key: 'tempoMode', value: 'both' })).toBe(hydrated);
         expect(settingsReducer(hydrated, { type: 'set', key: 'timerMode', value: 1 })).toBe(hydrated);
     });
@@ -143,7 +147,7 @@ describe('loadStoredSettings', () => {
             bpmRange: 3,
         });
         expect((storage.getItem as jest.Mock).mock.calls.map(call => call[0]).sort())
-            .toEqual([...SETTING_KEYS, LEGACY_PAUSE_TIME_KEY, LEGACY_TIMER_KEY].sort());
+            .toEqual([...SETTING_KEYS, LEGACY_PAUSE_TIME_KEY, LEGACY_TEMPO_PATTERN_KEY, LEGACY_TIMER_KEY].sort());
     });
 
     it.each([
@@ -197,7 +201,48 @@ describe('loadStoredSettings', () => {
         expect(await loadStoredSettings(storage)).toEqual({
             restPattern: [15000, 30000],
             tempoMode: 'pattern',
-            tempoPattern: [150, 110, 150],
+            patternSteps: stepsFromTempos([150, 110, 150]),
+        });
+    });
+
+    describe('the steps of the pattern', () => {
+        const steps = [{ count: 2, tempo: 90, tag: 'tag-1' }, { count: 1, tempo: null, tag: null }];
+
+        it('are made from the tempos of 5.0 while there are none, and nothing is written', async () => {
+            const { data, storage } = fakeStorage({ tempoPattern: '[110,150]' });
+            expect(await loadStoredSettings(storage)).toEqual({ patternSteps: stepsFromTempos([110, 150]) });
+            expect(storage.setItem).not.toHaveBeenCalled();
+            expect(data.get('tempoPattern')).toBe('[110,150]');
+        });
+
+        it('win over the tempos of 5.0 once they are stored, and those stay for 5.0', async () => {
+            const { data, storage } = fakeStorage({ tempoPattern: '[110,150]' });
+            await storeSetting(storage, 'patternSteps', steps);
+            expect(await loadStoredSettings(storage)).toEqual({ patternSteps: steps });
+            expect(data.get('tempoPattern')).toBe('[110,150]');
+        });
+
+        it.each([
+            'nonsense', '{}', '[]', '[150,110]', 'null', '[null]',
+            JSON.stringify([{ count: 0, tempo: 90, tag: null }]),
+            JSON.stringify([{ count: 10, tempo: 90, tag: null }]),
+            JSON.stringify([{ count: 1.5, tempo: 90, tag: null }]),
+            JSON.stringify([{ count: 1, tempo: '90', tag: null }]),
+            JSON.stringify([{ count: 1, tempo: 0, tag: null }]),
+            JSON.stringify([{ count: 1, tempo: 90, tag: '' }]),
+            JSON.stringify([{ count: 1, tempo: 90 }]),
+            JSON.stringify(Array(7).fill(steps[0])),
+        ])('fall back as the other settings do when they cannot be used: %s', async (patternSteps) => {
+            expect(await loadStoredSettings(fakeStorage({ patternSteps }).storage)).toEqual({});
+            expect(await loadStoredSettings(fakeStorage({ patternSteps, tempoPattern: '[110,150]' }).storage))
+                .toEqual({ patternSteps: stepsFromTempos([110, 150]) });
+        });
+
+        it('are the ones of a new user when they and the tempos of 5.0 cannot be read', async () => {
+            const { storage } = fakeStorage();
+            (storage.getItem as jest.Mock).mockRejectedValue(new Error('storage is broken'));
+            expect(await loadStoredSettings(storage)).toEqual({});
+            expect(defaultSettings.patternSteps).toEqual(stepsFromTempos([150, 110]));
         });
     });
 
@@ -252,11 +297,11 @@ describe('storeSetting', () => {
         const { data, storage } = fakeStorage();
 
         await storeSetting(storage, 'restPattern', [20000, 20000, 60000]);
-        await storeSetting(storage, 'tempoPattern', [150, 110]);
+        await storeSetting(storage, 'patternSteps', stepsFromTempos([150, 110]));
         await storeSetting(storage, 'tempoMode', 'pattern');
 
         expect(data.get('restPattern')).toBe('[20000,20000,60000]');
-        expect(data.get('tempoPattern')).toBe('[150,110]');
+        expect(data.get('patternSteps')).toBe('[{"count":1,"tempo":150,"tag":null},{"count":1,"tempo":110,"tag":null}]');
         expect(data.get('tempoMode')).toBe('pattern');
         expect(serialiseSetting([5000])).toBe('[5000]');
         expect(serialiseSetting(false)).toBe('false');
@@ -267,7 +312,7 @@ describe('storeSetting', () => {
 
         await storeSetting(storage, 'autoSkipTime', NaN);
         await storeSetting(storage, 'restPattern', [5000, 5000, 5000, 5000, 5000, 5000, 5000]);
-        await storeSetting(storage, 'tempoPattern', [150]);
+        await storeSetting(storage, 'patternSteps', []);
 
         expect(storage.setItem).not.toHaveBeenCalled();
     });
