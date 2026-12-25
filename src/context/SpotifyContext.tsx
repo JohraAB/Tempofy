@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Auth, AppRemote, Player, SpotifyURI } from '@wwdrew/expo-spotify-sdk';
+import { AppRemote, Player, SpotifyURI } from '@wwdrew/expo-spotify-sdk';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SpotifyWebApi from 'spotify-web-api-node';
 import { PlayerState, PlaybackControls } from '../helpers/types';
@@ -11,7 +12,8 @@ import {
     SWITCH_ACCOUNT_STORAGE_KEY,
 } from '../spotify/config';
 import { useSpotifyConnection } from '../spotify/connection';
-import { describeAuthError } from '../spotify/errors';
+import { describeAuthError, describeRemoteRefusal } from '../spotify/errors';
+import { platformAuth } from '../spotify/platformAuth';
 import { createPlayerFacade } from '../spotify/player';
 import { SpotifySessionManager } from '../spotify/session';
 import { useSpotifySession } from '../spotify/useSpotifySession';
@@ -32,7 +34,7 @@ import { SpotifyDataApi, createSpotifyDataApi } from '../spotify/webApi';
 const spotifyWebApi = new SpotifyWebApi();
 
 const sessionManager = new SpotifySessionManager({
-    auth: Auth,
+    auth: platformAuth,
     storage: AsyncStorage,
     clock: {
         now: () => Date.now(),
@@ -138,7 +140,10 @@ export const AppContextProvider = (props: Props) => {
 
     const clearError = useCallback(() => setError(undefined), []);
     const reportGenericError = useCallback((message: string) => setError({ message, kind: "generic" }), []);
-    const reportConnectionError = useCallback((message: string) => setError({ message, kind: "connection" }), []);
+    const reportConnectionError = useCallback((message: string) => {
+        const refusal = Platform.OS === 'android' ? describeRemoteRefusal(message) : undefined;
+        setError(refusal ? { message: refusal, kind: "generic" } : { message, kind: "connection" });
+    }, []);
     const shouldReportConnectError = useCallback(() => userPressedConnectedRef.current, []);
 
     const session = useSpotifySession({

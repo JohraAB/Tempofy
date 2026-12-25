@@ -57,6 +57,7 @@
           "host": "callback"
         }
       ],
+      "./plugins/withSpotifyAndroidManifest",
       "@react-native-firebase/app",
       "./plugins/withFirebaseConfigure",
       [

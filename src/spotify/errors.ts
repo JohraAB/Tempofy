@@ -95,16 +95,38 @@ export function describeTokenError(err: unknown): string {
 const AUTH_SERVICE_UNKNOWN_ERROR = 'AUTHENTICATION_SERVICE_UNKNOWN_ERROR';
 
 /**
- * What to tell the user when signing in failed. Spotify's auth service answers
- * AUTHENTICATION_SERVICE_UNKNOWN_ERROR when it rejects the sign-in (an outdated
- * or broken Spotify app, or a build or account Spotify does not accept). The
- * SDK passes that on as the message of a plain AUTH_ERROR, so it is found in
- * the message; the user gets something they can act on, with the code kept for
- * support.
+ * The Spotify app on the phone turned Tempofy away. It answers
+ * AUTHENTICATION_SERVICE_UNKNOWN_ERROR when it does not accept the app that
+ * asks: the build has the wrong client ID, or its package name and signing
+ * fingerprint (SHA-1) are not in Spotify's developer dashboard. The SDK passes
+ * it on as the message of a plain AUTH_ERROR, so it is found in the message.
+ */
+export function isRefusedBySpotifyApp(err: unknown): boolean {
+    return messageOf(err).includes(AUTH_SERVICE_UNKNOWN_ERROR);
+}
+
+/**
+ * What to tell the user when the Spotify app does not let Tempofy control the
+ * music, or undefined when that is not what went wrong. It checks the app that
+ * asks here too, so this can happen to a user who signed in through the
+ * browser. Opening Spotify, the advice for any other failed connection, does
+ * not help then. Android only: on iOS opening Spotify asks for the approval.
+ */
+export function describeRemoteRefusal(message: string): string | undefined {
+    if (isRefusedBySpotifyApp(message) || message.includes('Explicit user authorization is required')) {
+        return `You are signed in, but the Spotify app on this phone doesn't let Tempofy control the music.\n\nSpotify's answer: ${message}`;
+    }
+    return undefined;
+}
+
+/**
+ * What to tell the user when signing in failed. When the Spotify app refused
+ * (see isRefusedBySpotifyApp) the user gets something they can act on, with
+ * the code kept for support.
  */
 export function describeAuthError(err: unknown): string {
     const message = messageOf(err);
-    if (message.includes(AUTH_SERVICE_UNKNOWN_ERROR)) {
+    if (isRefusedBySpotifyApp(err)) {
         return "Spotify couldn't complete sign-in. Update the Spotify app (or clear its cache), make sure you're logged in there, then try again.\n\nError code: " + AUTH_SERVICE_UNKNOWN_ERROR;
     }
     return message;
