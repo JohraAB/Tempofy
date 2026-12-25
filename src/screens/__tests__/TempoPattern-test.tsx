@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, screen, userEvent } from '@testing-library/react-native';
 import { PatternStep, stepsFromTempos } from '../../engine/patterns';
 import { track } from '../../engine/testing/harness';
+import { NEW_USER_PATTERN } from '../../helpers/settings';
 import { NO_TAGS, SavedTags } from '../../helpers/tags';
 import { ScreenOptions, renderScreen } from '../testing/harness';
 import { TempoPatternScreen } from '../TempoPattern';
@@ -90,6 +91,11 @@ describe('the list of steps', () => {
         expect(screen.getByRole('radio', { name: 'Slow to fast · 130, 170, 200' })).toBeChecked();
         await press('Done');
         expect(settings().patternSteps).toEqual(stepsFromTempos([130, 170, 200]));
+    });
+
+    it('has the first ready-made pattern chosen for somebody who is new', async () => {
+        await open([...NEW_USER_PATTERN]);
+        expect(screen.getByRole('radio', { name: 'Slow · 85, 105' })).toBeChecked();
     });
 
     it('adds steps up to six, and opens each new one', async () => {

@@ -112,6 +112,13 @@ export const defaultSettings: Settings = {
  */
 export const NEW_USER_TIMER: TimerMode = 'off';
 
+/**
+ * The pattern somebody who is new starts from: "Slow" of the ready-made ones.
+ * A pattern is only stored once it is changed, so whoever has the app already
+ * may be playing the one in `defaultSettings`, and keeps it.
+ */
+export const NEW_USER_PATTERN: readonly PatternStep[] = stepsFromTempos([85, 105]);
+
 /** The first start of the app is this short ago at most when it is the one that is going on. */
 const FIRST_START_MS = 60000;
 
