@@ -9,8 +9,8 @@ export const useTempoOf = (playlistId: string): number | null => {
     return selection.sourceId === playlistId ? selection.tempo : null;
 };
 
-/** What "Save the current settings" would save for a playlist. `bars` are those of the dance, while they are pressed. */
-export const useSettingsNow = (tempo: number | null, bars?: number) => {
+/** What "Save the current settings" would save for a playlist. */
+export const useSettingsNow = (tempo: number | null) => {
     const settings = useContext(SettingsContext);
-    return useMemo(() => captureSetup(bars === undefined ? settings : { ...settings, danceBars: bars }, tempo), [settings, tempo, bars]);
+    return useMemo(() => captureSetup(settings, tempo), [settings, tempo]);
 };

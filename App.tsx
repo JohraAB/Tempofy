@@ -28,7 +28,6 @@ import { ClassClock } from './src/components/teacher/ClassClock';
 import { RemoteScreen } from './src/screens/Remote';
 import { RestPatternScreen } from './src/screens/RestPattern';
 import { TempoPatternScreen } from './src/screens/TempoPattern';
-import { DancesScreen } from './src/screens/Dances';
 import { SetupsScreen } from './src/screens/Setups';
 import { SaveSetupScreen } from './src/screens/SaveSetup';
 import { ChangeSetupScreen } from './src/screens/ChangeSetup';
@@ -136,7 +135,6 @@ const NavigationRoutes = () => (
         <Stack.Screen name="Teacher" component={TeacherScreen} options={{ animation: 'fade' }} />
         <Stack.Screen name="Tempo" component={TempoScreen} />
         <Stack.Screen name="TempoPattern" component={TempoPatternScreen} />
-        <Stack.Screen name="Dances" component={DancesScreen} />
         <Stack.Screen name="RestPattern" component={RestPatternScreen} />
         <Stack.Screen name="Setups" component={SetupsScreen} />
         <Stack.Screen name="SaveSetup" component={SaveSetupScreen} />

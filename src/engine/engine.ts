@@ -1,4 +1,4 @@
-import { TempoWindow, filterByTempo, filterByWindows, shuffle } from '../helpers/trackSelection';
+import { filterByTempo, shuffle } from '../helpers/trackSelection';
 import { AfterRest, PlaybackControls, PlayerState, TimerMode, TrackObject } from '../helpers/types';
 import { Clock } from './clock';
 import { codeOf, isConnectionError } from '../spotify/errors';
@@ -104,11 +104,6 @@ export interface EngineConfig {
     tempoPattern: readonly number[];
     /** Turn the music down before a change and up after it, instead of cutting it. */
     softTransitions: boolean;
-    /**
-     * The tempos of a dance: under one tempo these decide, in place of the
-     * tempo that was chosen, which is kept for later. Null for no dance.
-     */
-    windows?: readonly TempoWindow[] | null;
 }
 
 /** Turns the sound of Spotify down and up, with a short ramp each time. */
@@ -480,10 +475,6 @@ interface Replaced {
 
 const NO_TRACKS: readonly TrackObject[] = [];
 
-const sameWindows = (a: EngineConfig['windows'], b: EngineConfig['windows']): boolean => (
-    JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
-);
-
 const NO_COUNTDOWN: Countdown = { endsAt: null, remaining: null, total: null, capped: false };
 
 const restLengths = (pattern: readonly number[]): readonly number[] => (pattern.length > 0 ? pattern : DEFAULT_REST_PATTERN);
@@ -712,12 +703,10 @@ export class PlaybackEngine {
         const modeChanged = previous.tempoMode !== config.tempoMode;
         const rangeChanged = previous.bpmRange !== config.bpmRange;
         const patternChanged = !sameList(previous.tempoPattern, config.tempoPattern);
-        const windowsChanged = !sameWindows(previous.windows, config.windows);
         const filterChanged = config.tempoMode === 'pattern'
             ? modeChanged || rangeChanged || patternChanged
-            : modeChanged || windowsChanged
-                || (rangeChanged && !config.windows && this.selectionTempo !== null);
-        if (chosen || windowsChanged || modeChanged || rangeChanged || patternChanged || previous.timerMode !== config.timerMode || previous.afterRest !== config.afterRest
+            : modeChanged || (rangeChanged && this.selectionTempo !== null);
+        if (chosen || modeChanged || rangeChanged || patternChanged || previous.timerMode !== config.timerMode || previous.afterRest !== config.afterRest
             || previous.autoSkipTime !== config.autoSkipTime || !sameList(previous.restPattern, config.restPattern)) {
             // It was played with other settings.
             this.forgetReplaced();
@@ -3297,10 +3286,9 @@ export class PlaybackEngine {
         this.fillQueue();
     }
 
-    /** The playlist's tracks at the one tempo, or at those of the dance, in the order they are played. */
+    /** The playlist's tracks at the one tempo, in the order they are played. */
     private atTempo(tempo: number | null): TrackObject[] {
-        const { windows, bpmRange } = this.config;
-        return windows ? filterByWindows(this.order, windows) : filterByTempo(this.order, tempo, bpmRange);
+        return filterByTempo(this.order, tempo, this.config.bpmRange);
     }
 
     private makePlan(tracks = this.source?.tracks ?? NO_TRACKS): TempoPlan {

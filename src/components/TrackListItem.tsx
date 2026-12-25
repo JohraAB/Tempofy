@@ -9,8 +9,6 @@ export interface TrackListItemProps {
     index: number;
     /** The step of the tempo pattern it is played for, from 0. */
     step?: number | null;
-    /** Its tempo in bars a minute of the dance that is chosen. */
-    bars?: number | null;
     playing: boolean;
     /** It is the current track, and it stands still. */
     paused: boolean;
@@ -20,10 +18,9 @@ export interface TrackListItemProps {
 }
 
 /** A track in a playlist: press to play it, hold to correct its tempo. */
-export const TrackListItem = memo(({ item, index, step, bars, playing, paused, onPress, onCorrectBpm }: TrackListItemProps) => {
+export const TrackListItem = memo(({ item, index, step, playing, paused, onPress, onCorrectBpm }: TrackListItemProps) => {
     const artists = artistsOf(item);
-    const place = typeof step === 'number' ? `Tempo ${step + 1}` : typeof bars === 'number' ? `${bars} bars` : '';
-    const subtitle = [place, artists].filter(Boolean).join(' · ');
+    const subtitle = typeof step === 'number' ? [`Tempo ${step + 1}`, artists].filter(Boolean).join(' · ') : artists;
     return (
         <ListRow
             title={item.name}

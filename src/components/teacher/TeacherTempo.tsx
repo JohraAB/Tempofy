@@ -4,10 +4,8 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { SettingsContext } from '../../context/SettingsContext';
 import { TeacherLayout } from '../../helpers/teacherLayout';
-import { barsOf, barsText, danceOf } from '../../helpers/dances';
 import { middleTempo, tempoLimits } from '../../helpers/tempo';
-import { filterByTempo, filterByWindows } from '../../helpers/trackSelection';
-import { useDanceTempo } from '../../helpers/useDanceTempo';
+import { filterByTempo } from '../../helpers/trackSelection';
 import { useTempoStepper } from '../../helpers/useTempoStepper';
 import { ColorName, colors, fonts } from '../../theme';
 import { NowPlayingView } from '../player/useNowPlayingView';
@@ -16,7 +14,7 @@ import { Icon, usePressAndHold } from '../ui';
 /** One press, in BPM, as in the player. */
 const STEP = 2;
 
-/** The tempo of the tracks to come, a dance in bars a minute, with a button on either side. A tempo pattern only says where it is. */
+/** The tempo of the tracks to come, with a button on either side. A tempo pattern only says where it is. */
 export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: NowPlayingView }) => {
     const { selection, setSelectedTempo, tempo } = useContext(NowPlayingContext);
     const { bpmRange } = useContext(SettingsContext);
@@ -28,16 +26,14 @@ export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: No
         ...limits,
         onChoose: setSelectedTempo,
     });
-    const { stepper: bars, choice, windows } = useDanceTempo();
     const pattern = tempo.mode === 'pattern';
     // Nothing can be asked for before a playlist is played from.
     const hasSource = selection.sourceId !== null;
     const none = useMemo(() => {
         if (!hasSource) return false;
         if (pattern) return selection.listed.length === 0;
-        if (windows) return filterByWindows(selection.tracks, windows).length === 0;
         return shown !== null && filterByTempo(selection.tracks, shown, bpmRange).length === 0;
-    }, [hasSource, pattern, windows, shown, selection.tracks, selection.listed, bpmRange]);
+    }, [hasSource, pattern, shown, selection.tracks, selection.listed, bpmRange]);
 
     const box = { height: layout.buttons, width: 2 * layout.step + layout.asked };
     if (!hasSource) return null;
@@ -53,23 +49,11 @@ export const TeacherTempo = ({ layout, view }: { layout: TeacherLayout; view: No
     }
 
     const press = (delta: number) => () => {
-        const moved = windows ? bars.step(delta) : step(delta);
+        const moved = step(delta);
         if (moved) logEvent(getAnalytics(), 'increment_tempo');
         return moved;
     };
     const carryOn = none ? '. The tracks from before play on' : '';
-    if (windows) {
-        const { name } = danceOf(choice.dance);
-        return (
-            <View style={[styles.box, box]}>
-                <TempoButton layout={layout} icon="minus" label="1 bar a minute slower" step={press(-1)} disabled={!bars.canLess} />
-                <View accessible accessibilityLiveRegion="polite" accessibilityLabel={`${none ? 'No tracks for ' : ''}${name}, ${barsText(choice)}${carryOn}`} style={{ width: layout.asked }}>
-                    <Words layout={layout} caption={none ? 'No tracks at' : name} value={`${barsOf(choice).join('–')} bars`} color={none ? 'warning' : 'link'} />
-                </View>
-                <TempoButton layout={layout} icon="plus" label="1 bar a minute faster" step={press(1)} disabled={!bars.canMore} />
-            </View>
-        );
-    }
     const caption = none ? 'No tracks at' : 'Next tracks';
     const value = shown === null ? 'Any tempo' : `${shown}–${shown + bpmRange}`;
     return (

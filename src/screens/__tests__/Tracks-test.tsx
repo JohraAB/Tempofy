@@ -85,6 +85,17 @@ it('moves by ten', async () => {
     expect(screen.getByLabelText('Only play tracks at 130 to 135 BPM')).toBeTruthy();
 });
 
+it.each([[320, 1, 'row'], [390, 1, 'row'], [1024, 1, 'row'], [390, 1.8, 'column']])('has two ways to choose the tempo that share the whole width (%s wide, text %s)', async (width, fontScale, direction) => {
+    await open({ fontScale });
+    await act(async () => setWindow({ width, fontScale }));
+    const choice = screen.getByLabelText('Tempo mode');
+    const options = within(choice).getAllByRole('radio');
+    expect(options.map(option => option.props.accessibilityLabel)).toEqual(['One tempo', 'Tempo pattern']);
+    expect(StyleSheet.flatten(choice.props.style).flexDirection).toBe(direction);
+    // Beside each other they are equally wide; under each other each has a line of its own.
+    expect(options.map(option => StyleSheet.flatten(option.props.style).flex)).toEqual(direction === 'row' ? [1, 1] : [0, 0]);
+});
+
 it('says where the nearest tracks are when none has the tempo, and goes there', async () => {
     const { advance } = await open();
     await press('10 BPM faster');

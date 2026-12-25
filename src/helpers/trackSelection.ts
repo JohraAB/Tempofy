@@ -39,18 +39,6 @@ export function filterByTempo(tracks: readonly TrackObject[], tempo: number | nu
     return tracks.filter(track => matchesTempo(track, tempo, range));
 }
 
-/** Tempos from `min` to `max`, both ends included. */
-export interface TempoWindow {
-    min: number;
-    max: number;
-}
-
-/** The tracks in any of the windows, in the order they came in. One without a tempo is in none. */
-export function filterByWindows(tracks: readonly TrackObject[], windows: readonly TempoWindow[]): TrackObject[] {
-    return tracks.filter(({ tempo }) => tempo !== null && tempo !== undefined
-        && windows.some(({ min, max }) => tempo >= min && tempo <= max));
-}
-
 /** What plays after the track at `index` of a list: everything below it. */
 export function queueAfter(list: readonly TrackObject[], index: number): TrackObject[] {
     return list.slice(index + 1);
