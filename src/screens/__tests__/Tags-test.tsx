@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Platform } from 'react-native';
+import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
 import { logEvent } from '@react-native-firebase/analytics';
@@ -269,17 +269,6 @@ describe('Tag tracks', () => {
 describe('Your tags', () => {
     const open = (options: ScreenOptions = { tags: TAGS }) => renderScreen(<YourTagsScreen route={{}} navigation={navigation} />, options);
 
-    it('says that the tags stay on an iPhone, and that a backup can bring them back on Android', async () => {
-        const { unmount } = await open();
-        expect(screen.getByText(/ They do not come along to another phone, and are gone if you delete Tempofy\.$/)).toBeTruthy();
-        await unmount();
-
-        jest.replaceProperty(Platform, 'OS', 'android');
-        await open();
-        expect(screen.getByText(/ They can come along to a new phone if this phone is backed up to Google\. Without a backup, they are gone if you delete Tempofy\.$/)).toBeTruthy();
-        expect(screen.queryByText(/do not come along/)).toBeNull();
-    });
-
     it('lists each sub tag under its tag, with the numbers', async () => {
         await open();
         expect(screen.getAllByRole('button', { name: /tracks?( yet|, with those below)?$/ }).map(item => item.props.accessibilityLabel)).toEqual([
@@ -287,7 +276,7 @@ describe('Your tags', () => {
         ]);
         expect(button('Blues/Jazz, 1 track')).toHaveStyle({ paddingLeft: 40 });
         expect(within(button('Blues/Jazz, 1 track')).getByText('/ Jazz')).toBeTruthy();
-        expect(screen.getByText(/^Your tags are kept on this phone, for your Spotify account\./)).toBeTruthy();
+        expect(screen.getByText(/^Your tags are saved online for your Spotify account\./)).toBeTruthy();
         await press('Blues/Jazz, 1 track');
         expect(navigation.push).toHaveBeenCalledWith('ChangeTag', { tagId: 'jazz' });
     });

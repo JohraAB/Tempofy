@@ -1,7 +1,7 @@
 import { TrackObject, TrackTags } from './types';
 
-// The user's own tags on tracks. They are kept on the phone, for the Spotify
-// user, and hold only track ids and the user's own words. A tag can stand under
+// The user's own tags on tracks. They are kept on the phone and in Firebase, for
+// the Spotify user, and hold only track ids and the user's own words. A tag can stand under
 // another, one level down: "Blues/Jazz". A track is tagged once, with the tag
 // that was put on it; that Jazz is a kind of Blues is worked out here.
 
@@ -11,6 +11,8 @@ export interface Tag {
     name: string;
     /** The id of the tag it stands under. */
     parent?: string;
+    /** When it was made, in epoch ms: all devices show the tags in the same order. */
+    made?: number;
 }
 
 export interface SavedTags {
@@ -79,26 +81,48 @@ export const renameProblem = ({ tags }: SavedTags, id: string, text: string): st
 
 // ---- Changes ----------------------------------------------------------------
 
-/** Steps and setups are kept per phone, so an id is not used again by another user either. */
-export const makeTagId = (): string => `tag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+/** Two numbers of 32 bits from a text (cyrb53). Not a secret: it only has to be the same everywhere. */
+const hash = (text: string): string => {
+    let a = 0xdeadbeef;
+    let b = 0x41c6ce57;
+    for (let index = 0; index < text.length; index++) {
+        const code = text.charCodeAt(index);
+        a = Math.imul(a ^ code, 2654435761);
+        b = Math.imul(b ^ code, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return `${(b >>> 0).toString(36)}-${(a >>> 0).toString(36)}`;
+};
+
+/**
+ * The ids for the tags of a user. "Blues" that is made on two devices, before
+ * they know of each other, is one tag. Steps and setups are kept per phone, so
+ * another user on it gets other ids.
+ */
+export const tagIdsOf = (userId: string) => (name: string): string => `tag-${hash(`${userId}/${plainName(name)}`)}`;
+
+/** Now, and after all others, also when two are made at once or a clock is wrong. */
+const nextMade = (tags: readonly Tag[]): number => tags.reduce((latest, { made = 0 }) => Math.max(latest, made + 1), Date.now());
 
 /**
  * Makes a tag, and the one it stands under when that is not there. A name that
  * exists gives the tag that has it. Null when the name can't be used: see
  * `newTagProblem`.
  */
-export const addTag = (saved: SavedTags, text: string, makeId = makeTagId): { saved: SavedTags; tag: Tag } | null => {
+export const addTag = (saved: SavedTags, text: string, makeId = tagIdsOf('')): { saved: SavedTags; tag: Tag } | null => {
     if (newTagProblem(text) !== null) return null;
     let next = saved;
     let tag: Tag | undefined;
     for (const name of partsOf(text)) {
-        const parent: string | undefined = tag?.id;
+        const above: Tag | undefined = tag;
+        const parent = above?.id;
         tag = siblingNamed(next.tags, name, parent);
         if (!tag) {
-            let id = makeId();
+            let id = makeId(above ? `${above.name}${SLASH}${name}` : name);
             const { tags, gone } = next;
             while (id in gone || tags.some(other => other.id === id)) id += 'x';
-            tag = { id, name, ...(parent !== undefined && { parent }) };
+            tag = { id, name, ...(parent !== undefined && { parent }), made: nextMade(next.tags) };
             next = { ...next, tags: [...tags, tag] };
         }
     }
@@ -225,10 +249,10 @@ type Fields = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** A name that no tag at the top has: "Jazz", or else "Jazz 2". */
-const freeName = (tags: readonly Tag[], name: string): string => {
+/** A name that no tag beside it has: "Jazz", or else "Jazz 2". */
+const freeName = (tags: readonly Tag[], name: string, parent?: string): string => {
     let free = name;
-    for (let number = 2; siblingNamed(tags, free, undefined); number++) {
+    for (let number = 2; siblingNamed(tags, free, parent); number++) {
         free = `${name.slice(0, MAX_TAG_LENGTH - 1 - String(number).length)} ${number}`;
     }
     return free;
@@ -238,19 +262,22 @@ const readTagList = (stored: readonly unknown[]): Tag[] => {
     const tags: Tag[] = [];
     for (const value of stored) {
         if (!isObject(value)) continue;
-        const { id, name, parent } = value;
+        const { id, name, parent, made } = value;
         if (typeof id !== 'string' || id === '' || typeof name !== 'string' || name.trim() === '' || tags.some(tag => tag.id === id)) continue;
-        tags.push({ id, name, ...(typeof parent === 'string' && { parent }) });
+        tags.push({ id, name, ...(typeof parent === 'string' && { parent }), ...(typeof made === 'number' && { made }) });
     }
     const tops = new Set(tags.filter(({ parent }) => parent === undefined).map(({ id }) => id));
-    // One whose parent is not there is never dropped: it goes to the top.
-    const read = tags.filter(({ parent }) => parent === undefined);
-    return tags.map((tag) => {
-        if (tag.parent === undefined || tops.has(tag.parent)) return tag;
-        const orphan = { id: tag.id, name: freeName(read, tag.name) };
-        read.push(orphan);
-        return orphan;
-    });
+    // One whose parent is not there is never dropped: it goes to the top. Two with
+    // one name can come from two devices. Those at the top that are in order go first.
+    const read: Tag[] = [];
+    const place = ({ parent: above, ...tag }: Tag): Tag => {
+        const parent = above !== undefined && tops.has(above) ? above : undefined;
+        const placed = { ...tag, name: freeName(read, tag.name, parent), ...(parent !== undefined && { parent }) };
+        read.push(placed);
+        return placed;
+    };
+    const placedTops = new Map(tags.filter(({ parent }) => parent === undefined).map(tag => [tag.id, place(tag)]));
+    return tags.map(tag => placedTops.get(tag.id) ?? place(tag));
 };
 
 /** Reads what is stored. Null when it cannot be read: then nothing may be written over it. */
@@ -262,6 +289,11 @@ export const parseTags = (raw: string | null): SavedTags | null => {
     } catch {
         return null;
     }
+    return readTags(stored);
+};
+
+/** The same for what was parsed already. */
+export const readTags = (stored: unknown): SavedTags | null => {
     if (!isObject(stored) || !Array.isArray(stored.tags) || !isObject(stored.tracks)) return null;
     const tags = readTagList(stored.tags);
     const known = new Set(tags.map(({ id }) => id));

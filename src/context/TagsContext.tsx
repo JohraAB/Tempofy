@@ -13,18 +13,25 @@ import {
     parseTags,
     renameProblem,
     renameTag as withName,
-    serialiseTags,
     setTrackTag,
+    tagIdsOf,
     viewTags,
 } from '../helpers/tags';
+import { sendChanges, watchTags } from '../helpers/tagsStore';
+import { Changes, changesBetween, missingFrom, parseUnsent, serialiseWithUnsent, withChanges, withoutSent } from '../helpers/tagsSync';
 import { TrackTags } from '../helpers/types';
 import { AppContext } from './SpotifyContext';
 
-// The user's tags, kept on the phone for each Spotify user. Their names and the
-// tracks they are on stay there: never put them in analytics or in a log.
+// The user's tags, kept for each Spotify user: on the phone, so that they work
+// without a network, and in Firebase, so that they are on all devices of the user.
+// They stay in both when the user disconnects. Never put their names, or the
+// tracks they are on, in analytics or in a log.
 
 /** Where the tags of a user are kept on the phone. */
 export const tagsKey = (userId: string) => `@tempofy:tags:${userId}`;
+
+/** Changes that come right after each other are sent together. */
+export const SEND_DELAY_MS = 1000;
 
 /** Who was signed in last. The profile comes late, or not at all without a network, and class has begun by then. */
 export const LAST_USER_KEY = '@tempofy:tags-user';
@@ -85,9 +92,13 @@ interface Loaded {
     status: TagsContextValue['status'];
     saved: SavedTags;
     view: TagView;
+    /** What Firebase does not have yet. Null when that is not known, as on a phone that never sent any. */
+    unsent: Changes | null;
 }
 
-const NOT_LOADED: Loaded = { owner: null, status: 'loading', saved: NO_TAGS, view: NO_TAG_VIEW };
+const NOT_LOADED: Loaded = { owner: null, status: 'loading', saved: NO_TAGS, view: NO_TAG_VIEW, unsent: null };
+
+const isEmpty = (changes: Changes) => Object.keys(changes).length === 0;
 
 /** Whose tags to use: the user who is signed in, and until that is known the one who was last. */
 const useOwner = (): string | null => {
@@ -134,16 +145,31 @@ export const TagsContextProvider = ({ children }: { children: React.ReactNode })
     // What the changes start from: two can come before a render. Null until the tags of the owner were read.
     const loadedRef = useRef<Loaded | null>(null);
     // One write after the other, so that the last one is what stays.
-    const writingRef = useRef<Promise<void>>(Promise.resolve());
+    const writingRef = useRef<Promise<unknown>>(Promise.resolve());
+    // Tells the exchange with Firebase that the user changed something.
+    const onChangedRef = useRef(noop);
+
+    /** Shows and stores tags that were changed here or on another device. False when they could not be stored. */
+    const keep = useCallback((next: Loaded & { owner: string }): Promise<boolean> => {
+        const isShown = next.saved === loadedRef.current?.saved;
+        loadedRef.current = next;
+        if (!isShown) setState(next);
+        const written = writingRef.current
+            .then(() => AsyncStorage.setItem(tagsKey(next.owner), serialiseWithUnsent(next.saved, next.unsent)))
+            .then(() => true, () => false);
+        writingRef.current = written;
+        return written;
+    }, []);
 
     useEffect(() => {
         if (owner === null) return;
         let current = true;
         // What was changed a moment ago is written before it is read again.
-        writingRef.current.then(() => AsyncStorage.getItem(tagsKey(owner))).then(parseTags).catch(() => null).then((saved) => {
+        writingRef.current.then(() => AsyncStorage.getItem(tagsKey(owner))).then(raw => ({ saved: parseTags(raw), unsent: parseUnsent(raw) })).catch(() => null).then((read) => {
             if (!current) return;
+            const saved = read?.saved;
             const loaded: Loaded = saved
-                ? { owner, status: 'ready', saved, view: viewTags(saved) }
+                ? { owner, status: 'ready', saved, view: viewTags(saved), unsent: read.unsent }
                 : { ...NOT_LOADED, owner, status: 'failed' };
             loadedRef.current = saved ? loaded : null;
             setState(loaded);
@@ -153,6 +179,62 @@ export const TagsContextProvider = ({ children }: { children: React.ReactNode })
             loadedRef.current = null;
         };
     }, [owner, attempt]);
+
+    // The exchange with Firebase, once the tags of the phone are there. What comes in
+    // is shown with the changes that were not sent yet on top.
+    const isReady = owner !== null && state.owner === owner && state.status === 'ready';
+    useEffect(() => {
+        if (owner === null || !isReady) return;
+        let current = true;
+        let heard = false;
+        let sending = false;
+        // Not tried again and again. The next change does, or the next start of the app.
+        let refused = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+
+        const send = () => {
+            timer = undefined;
+            const sent = loadedRef.current?.unsent;
+            if (!current || !heard || sending || refused || !sent || isEmpty(sent)) return;
+            sending = true;
+            sendChanges(owner, sent).then(() => {
+                sending = false;
+                const now = loadedRef.current;
+                if (!current || !now?.unsent) return;
+                keep({ ...now, owner, unsent: withoutSent(now.unsent, sent) });
+                send();
+            }, () => {
+                sending = false;
+                refused = true;
+            });
+        };
+        const sendSoon = () => {
+            timer ??= setTimeout(send, SEND_DELAY_MS);
+        };
+        const stop = watchTags(owner, (stored) => {
+            const now = loadedRef.current;
+            if (!current || !now) return;
+            heard = true;
+            // Nothing there: all of it goes up, also when it was there before.
+            const unsent = now.unsent === null || stored === null ? missingFrom(stored, now.saved) : now.unsent;
+            const merged = withChanges(stored, unsent);
+            const saved = isEmpty(changesBetween(now.saved, merged)) ? now.saved : merged;
+            if (saved !== now.saved || unsent !== now.unsent) {
+                keep({ ...now, owner, saved, unsent, view: saved === now.saved ? now.view : viewTags(saved, now.view) });
+            }
+            sendSoon();
+        });
+        onChangedRef.current = () => {
+            refused = false;
+            sendSoon();
+        };
+        return () => {
+            current = false;
+            clearTimeout(timer);
+            onChangedRef.current = noop;
+            stop();
+        };
+    }, [owner, isReady, keep]);
 
     const reload = useCallback(() => {
         setState(NOT_LOADED);
@@ -165,22 +247,19 @@ export const TagsContextProvider = ({ children }: { children: React.ReactNode })
             if (!before?.owner) return null;
             const saved = make(before.saved);
             if (saved === before.saved) return before;
-            const next: Loaded = { ...before, saved, view: viewTags(saved, before.view) };
-            const key = tagsKey(before.owner);
-            loadedRef.current = next;
-            setState(next);
-            writingRef.current = writingRef.current
-                .then(() => AsyncStorage.setItem(key, serialiseTags(saved)))
-                .catch(() => {
-                    Alert.alert('Not saved on the phone', 'The change to your tags is lost when Tempofy closes. The phone may be full.');
-                });
+            const unsent = before.unsent && { ...before.unsent, ...changesBetween(before.saved, saved) };
+            const next = { ...before, owner: before.owner, saved, view: viewTags(saved, before.view), unsent };
+            keep(next).then((isStored) => {
+                if (!isStored) Alert.alert('Not saved on the phone', 'The change to your tags may be lost when Tempofy closes. The phone may be full.');
+            });
+            onChangedRef.current();
             return next;
         };
         return {
             addTag: (name: string): TagInfo | null => {
                 let id: string | undefined;
                 const after = newTagProblem(name) === null ? change((old) => {
-                    const made = withTag(old, name);
+                    const made = withTag(old, name, tagIdsOf(loadedRef.current?.owner ?? ''));
                     id = made?.tag.id;
                     return made?.saved ?? old;
                 }) : null;
@@ -200,7 +279,7 @@ export const TagsContextProvider = ({ children }: { children: React.ReactNode })
                 change(old => setTrackTag(old, trackId, tagId, on));
             },
         };
-    }, []);
+    }, [keep]);
 
     // Never those of the user before.
     const { status, saved, view } = state.owner === owner ? state : NOT_LOADED;
