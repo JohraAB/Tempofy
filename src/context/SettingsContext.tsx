@@ -5,6 +5,7 @@ import { PatternStep, TempoMode } from '../engine/patterns';
 import {
     Settings,
     SettingKey,
+    NEW_USER_PATTERN,
     NEW_USER_TIMER,
     defaultSettings,
     initialSettingsState,
@@ -59,18 +60,24 @@ export const SettingsContext = createContext<SettingsContextValue>(defaults);
 export const SettingsContextProvider = (props: Props) => {
     const [state, dispatch] = useReducer(settingsReducer, initialSettingsState);
 
-    const isTimerChosen = useRef(false);
+    /** What was chosen here, also before the stored settings came. */
+    const chosen = useRef(new Set<SettingKey>());
 
     useEffect(() => {
         let mounted = true;
         Promise.all([isFirstStart(AsyncStorage, storageAge), loadStoredSettings(AsyncStorage)]).then(([isNew, stored]) => {
-            if (isNew && stored.timerMode === undefined) {
-                stored.timerMode = NEW_USER_TIMER;
-                if (!isTimerChosen.current) {
+            const startWith = <K extends SettingKey>(key: K, value: Settings[K]) => {
+                if (stored[key] !== undefined) return;
+                stored[key] = value;
+                if (!chosen.current.has(key)) {
                     // Stored as a choice: the next start is not the first one,
                     // and must not take this user for an old one.
-                    storeSetting(AsyncStorage, 'timerMode', NEW_USER_TIMER);
+                    storeSetting(AsyncStorage, key, value);
                 }
+            };
+            if (isNew) {
+                startWith('timerMode', NEW_USER_TIMER);
+                startWith('patternSteps', [...NEW_USER_PATTERN]);
             }
             if (mounted) {
                 dispatch({ type: 'hydrate', stored });
@@ -85,9 +92,7 @@ export const SettingsContextProvider = (props: Props) => {
         // The reducer and the store apply the same check, so a value the
         // reducer refuses is not written either.
         const setter = <K extends SettingKey>(key: K) => (value: Settings[K]) => {
-            if (key === 'timerMode') {
-                isTimerChosen.current = true;
-            }
+            chosen.current.add(key);
             dispatch({ type: 'set', key, value });
             storeSetting(AsyncStorage, key, value);
         };

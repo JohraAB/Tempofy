@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { stepsFromTempos } from '../../engine/patterns';
 import { SettingsContext, SettingsContextProvider } from '../SettingsContext';
-import { defaultSettings } from '../../helpers/settings';
+import { NEW_USER_PATTERN, defaultSettings } from '../../helpers/settings';
 import { storageAge } from '../../helpers/storageAge';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -52,7 +52,7 @@ describe('SettingsContext', () => {
             mockedAge.mockReturnValue(120);
             const first = await setup();
             await waitFor(() => expect(first.result.current.timerMode).toBe('off'));
-            expect(first.result.current).toMatchObject({ ...defaultSettings, timerMode: 'off' });
+            expect(first.result.current).toMatchObject({ ...defaultSettings, timerMode: 'off', patternSteps: NEW_USER_PATTERN });
             expect(await AsyncStorage.getItem('timerMode')).toBe('off');
             await first.unmount();
 
@@ -161,6 +161,49 @@ describe('SettingsContext', () => {
             await loaded();
             expect(result.current.timerMode).toBe('skip');
             expect(await AsyncStorage.getItem('timerMode')).toBe('skip');
+        });
+    });
+
+    describe('the pattern when nobody chose one', () => {
+        const loaded = () => waitFor(() => expect(AsyncStorage.getAllKeys).toHaveBeenCalled())
+            .then(() => act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); }));
+
+        it('is 85, 105 for somebody who starts the app for the first time, and stays so', async () => {
+            mockedAge.mockReturnValue(120);
+            const first = await setup();
+            await loaded();
+            expect(first.result.current.patternSteps).toEqual(stepsFromTempos([85, 105]));
+            // A new user is on one tempo all the same.
+            expect(first.result.current.tempoMode).toBe('single');
+            await first.unmount();
+
+            mockedAge.mockReturnValue(DAY);
+            const second = await setup();
+            await loaded();
+            expect(second.result.current.patternSteps).toEqual(stepsFromTempos([85, 105]));
+        });
+
+        it.each([
+            ['plays by it, and never changed it', { tempoMode: 'pattern' }, [150, 110]],
+            ['has never used a pattern', { bpmRange: '5' }, [150, 110]],
+            ['stored nothing at all', {}, [150, 110]],
+            ['has one from 5.0', { tempoMode: 'pattern', tempoPattern: '[140,100]' }, [140, 100]],
+        ])('stays what it was for somebody with the app who %s', async (_who, stored, tempos) => {
+            await Promise.all(Object.entries(stored).map(([key, value]) => AsyncStorage.setItem(key, value)));
+            jest.mocked(AsyncStorage.setItem).mockClear();
+            const { result } = await setup();
+            await loaded();
+            expect(result.current.patternSteps).toEqual(stepsFromTempos(tempos));
+            expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+        });
+
+        it('is what a new user chose before the settings had loaded', async () => {
+            mockedAge.mockReturnValue(120);
+            const { result } = await setup();
+            await act(async () => result.current.setPatternSteps(stepsFromTempos([95, 100])));
+            await loaded();
+            expect(result.current.patternSteps).toEqual(stepsFromTempos([95, 100]));
+            expect(JSON.parse(await AsyncStorage.getItem('patternSteps') ?? 'null')).toEqual(stepsFromTempos([95, 100]));
         });
     });
 
