@@ -97,9 +97,9 @@ const AUTH_SERVICE_UNKNOWN_ERROR = 'AUTHENTICATION_SERVICE_UNKNOWN_ERROR';
 /**
  * The Spotify app on the phone turned Tempofy away. It answers
  * AUTHENTICATION_SERVICE_UNKNOWN_ERROR when it does not accept the app that
- * asks: most often because the package name and signing fingerprint (SHA-1) of
- * the build are not in Spotify's developer dashboard. The SDK passes it on as
- * the message of a plain AUTH_ERROR, so it is found in the message.
+ * asks: the build has the wrong client ID, or its package name and signing
+ * fingerprint (SHA-1) are not in Spotify's developer dashboard. The SDK passes
+ * it on as the message of a plain AUTH_ERROR, so it is found in the message.
  */
 export function isRefusedBySpotifyApp(err: unknown): boolean {
     return messageOf(err).includes(AUTH_SERVICE_UNKNOWN_ERROR);

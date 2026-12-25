@@ -29,7 +29,7 @@ export function createAndroidAuth({ auth, signInWithBrowser, isSpotifyInstalled 
             };
             let refusal: unknown;
             // Without the Spotify app the SDK would open a browser itself, but
-            // its own way back is taken out (plugins/withSingleSpotifyCallback.js).
+            // its own way back is taken out (plugins/withSpotifyAndroidManifest.js).
             if (await isSpotifyInstalled()) {
                 try {
                     return await auth.authenticate(config);
