@@ -38,11 +38,8 @@ const setters = {
     setRestPattern: noop,
     setBpmRange: noop,
     setTempoMode: noop,
-    setTempoPattern: noop,
+    setPatternSteps: noop,
     setSignalMode: () => {}, setSoftTransitions: noop,
-    setDance: noop,
-    setDanceBars: noop,
-    setDanceHalfDouble: noop,
 };
 
 const NO_TEMPOS: TempoMap = {};

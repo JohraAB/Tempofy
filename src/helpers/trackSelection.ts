@@ -1,9 +1,9 @@
-import { TrackObject } from './types';
+import { PatternStep } from '../engine/patterns';
+import { TrackObject, TrackTags } from './types';
 
 // Which tracks of a playlist match the chosen tempo, and which follow a pick.
-// No React and no Spotify in here: the Tracks screen calls it, and a tempo
-// pattern (an ordered list of tempos, one track per step) can call
-// filterByTempo once per step.
+// No React and no Spotify in here: the screens call it, and so does the
+// pattern, for each of its steps.
 
 /** Shuffles the array in place (Fisher-Yates) and returns it. `random` stands in for Math.random. */
 export function shuffle<T>(array: T[], random: () => number = Math.random): T[] {
@@ -39,16 +39,19 @@ export function filterByTempo(tracks: readonly TrackObject[], tempo: number | nu
     return tracks.filter(track => matchesTempo(track, tempo, range));
 }
 
-/** Tempos from `min` to `max`, both ends included. */
-export interface TempoWindow {
-    min: number;
-    max: number;
+/** Whether a track fits a step of the pattern: its tempo window, and its tag. `trackTags` has the parents of sub tags too. */
+export function matchesStep(track: TrackObject, step: Pick<PatternStep, 'tempo' | 'tag'>, range: number, trackTags: TrackTags): boolean {
+    return matchesTempo(track, step.tempo, range) && (step.tag === null || (trackTags[track.id]?.includes(step.tag) ?? false));
 }
 
-/** The tracks in any of the windows, in the order they came in. One without a tempo is in none. */
-export function filterByWindows(tracks: readonly TrackObject[], windows: readonly TempoWindow[]): TrackObject[] {
-    return tracks.filter(({ tempo }) => tempo !== null && tempo !== undefined
-        && windows.some(({ min, max }) => tempo >= min && tempo <= max));
+/** The tracks that fit a step, in the order they came in. */
+export function filterByStep(
+    tracks: readonly TrackObject[],
+    step: Pick<PatternStep, 'tempo' | 'tag'>,
+    range: number,
+    trackTags: TrackTags,
+): TrackObject[] {
+    return tracks.filter(track => matchesStep(track, step, range, trackTags));
 }
 
 /** What plays after the track at `index` of a list: everything below it. */

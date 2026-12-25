@@ -2,9 +2,12 @@ import React, { useCallback, useContext, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
+import { TagChip } from '../components/pattern/TagName';
+import { usePatternNow } from '../components/pattern/usePattern';
 import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { useRetry } from '../components/player/useRetry';
+import { SpotifyLogo } from '../components/spotify/SpotifyLogo';
 import { BigButton } from '../components/teacher/BigButton';
 import { BigNumber } from '../components/teacher/BigNumber';
 import { TeacherPanel, TeacherProblem } from '../components/teacher/TeacherPanel';
@@ -12,13 +15,16 @@ import { TeacherTempo } from '../components/teacher/TeacherTempo';
 import { TimeButton, TimeChooser } from '../components/teacher/TimeChooser';
 import { useTeacherRoom } from '../components/teacher/useTeacherRoom';
 import { useTeacherState } from '../components/teacher/useTeacherState';
-import { TrackSpeed, useTrackSpeed } from '../components/teacher/useTrackSpeed';
-import { Icon, ScreenContainer, useJustMoved, useWindowControls } from '../components/ui';
+import { Artwork, Icon, ScreenContainer, useJustMoved, useWindowControls } from '../components/ui';
 import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
 import { AppContext } from '../context/SpotifyContext';
+import { TempoContext } from '../context/TempoContext';
+import { PatternPlace } from '../engine/engine';
 import { REST_PATTERN_LIMITS } from '../engine/patterns';
 import { TeacherLayout, teacherLayout } from '../helpers/teacherLayout';
+import { coverUrlOf } from '../helpers/playlists';
+import { tempoOf } from '../helpers/tempo';
 import { useTeacherTime } from '../helpers/useTeacherTime';
 import { colors, fonts, radii } from '../theme';
 import { PlayerScreen } from './Player';
@@ -37,10 +43,13 @@ export const TeacherScreen = ({ navigation }: any) => {
 const TeacherView = ({ navigation }: any) => {
     const view = useNowPlayingView();
     const state = useTeacherState(view);
+    const pattern = usePatternNow();
+    /** What the step asks for besides the tempo. */
+    const tagOf = (place: PatternPlace | undefined) => (place && place.step.tag !== null ? pattern?.names(place.step.tag) ?? null : null);
     const { nextTrack, restStartsTrack, skipToNext, skipRest, extendRest, cancelAutoResume, togglePlayPause } = useContext(NowPlayingContext);
     const { restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
-    const { inBars, speedOf, speedOfTrack } = useTrackSpeed();
+    const { allTempos } = useContext(TempoContext);
     const { remoteConnected } = useContext(AppContext);
     const { retry, retrying } = useRetry();
     const [time, chooseTime] = useTeacherTime();
@@ -65,6 +74,8 @@ const TeacherView = ({ navigation }: any) => {
     // dropped. The big button has its guard in the engine's context.
     const justMoved = useJustMoved(resting ? 'rest' : disconnected || status === 'none' ? 'other' : 'music');
 
+    const cover = Math.round(layout.tracks * 0.78);
+
     const body = () => {
         if (status === 'none') {
             return (
@@ -78,21 +89,24 @@ const TeacherView = ({ navigation }: any) => {
         return (
             <>
                 <View style={[styles.main, { columnGap: layout.gap, flexDirection: layout.landscape ? 'row' : 'column', rowGap: layout.gap }]}>
-                    <Tempo layout={layout} speed={speedOf(view.tempo)} unit={inBars ? 'bars' : 'BPM'} next={waiting} dimmed={disconnected || failed || status === 'paused'} />
+                    <Tempo layout={layout} tempo={view.tempo} tag={tagOf(pattern?.place)} next={waiting} dimmed={disconnected || failed || status === 'paused'} />
                     {disconnected ? <TeacherProblem layout={layout} title="Stopped" message="Lost the connection to Spotify." />
                         : failed ? <TeacherProblem layout={layout} title="Stopped" message={`Couldn't play ${title}.`} />
                             : <TeacherPanel layout={layout} status={status} state={state} />}
                 </View>
                 <View style={[styles.tracks, { columnGap: layout.gap, height: layout.tracks }]}>
-                    <View accessible style={layout.landscape && !waiting ? { width: layout.figure } : styles.share}>
-                        <Text allowFontScaling={false} numberOfLines={1} style={[styles.title, { fontSize: layout.font.title }]}>{title}</Text>
-                        <Text allowFontScaling={false} numberOfLines={1} style={[styles.artist, { fontSize: layout.font.line }, noContact && styles.warning]}>
-                            {noContact ? 'No contact with Spotify' : artist}
-                        </Text>
+                    <View style={[styles.now, { columnGap: layout.gap }, layout.landscape && !waiting ? { width: layout.figure } : styles.share]}>
+                        <Artwork title={title} uri={coverUrlOf(view, cover)} size={cover} radius={radii.artwork} />
+                        <View accessible style={styles.share}>
+                            <Text allowFontScaling={false} numberOfLines={1} style={[styles.title, { fontSize: layout.font.title }]}>{title}</Text>
+                            <Text allowFontScaling={false} numberOfLines={1} style={[styles.artist, { fontSize: layout.font.line }, noContact && styles.warning]}>
+                                {noContact ? 'No contact with Spotify' : artist}
+                            </Text>
+                        </View>
                     </View>
                     {/* While the next track waits for the rest to end, that one is named already. */}
                     {!waiting && !disconnected && view.track && nextTrack && (
-                        <NextTrack layout={layout} title={nextTrack.name} speed={speedOfTrack(nextTrack)} />
+                        <NextTrack layout={layout} title={nextTrack.name} tempo={tempoOf(nextTrack, allTempos)} tag={tagOf(pattern?.nextPlace)} />
                     )}
                 </View>
             </>
@@ -166,6 +180,7 @@ const TeacherView = ({ navigation }: any) => {
                         <Icon name="chevron-left" size={36} />
                         <Text allowFontScaling={false} style={styles.backText}>All controls</Text>
                     </Pressable>
+                    <View style={[styles.logo, { height: layout.header - 16 }]}><SpotifyLogo height={30} /></View>
                     <TimeButton layout={layout} time={time} open={choosing} onPress={() => setChoosing(true)} />
                 </View>
                 {body()}
@@ -178,38 +193,49 @@ const TeacherView = ({ navigation }: any) => {
 
 interface TempoProps {
     layout: TeacherLayout;
-    speed: TrackSpeed | null;
-    unit: 'BPM' | 'bars';
+    tempo: number | null;
+    /** The tag of the pattern's step. */
+    tag: string | null;
     /** Of the track that waits for the rest to end. */
     next: boolean;
     dimmed: boolean;
 }
 
 /** The largest thing there is: the tempo of the track. */
-const Tempo = ({ layout, speed, unit, next, dimmed }: TempoProps) => {
+const Tempo = ({ layout, tempo, tag, next, dimmed }: TempoProps) => {
     const { font, figure, landscape } = layout;
-    const caption = next ? `Next ${unit}` : unit === 'bars' ? 'Bars' : unit;
+    const caption = next ? 'Next BPM' : 'BPM';
+    // Smaller for a long tag, as far as it can be read across the room. The rest of it is cut.
+    const room = landscape ? figure : layout.width;
+    const tagSize = tag === null ? 0 : Math.round(Math.min(font.caption, Math.max(font.caption * 0.6, (room - (caption.length + 1.5) * font.caption * 0.62) / (tag.length * 0.56 + 1.1))));
     return (
         <View
             accessible
-            accessibilityLabel={speed === null ? 'No BPM yet' : `${next ? 'Next track, ' : ''}${speed.spoken}`}
+            accessibilityLabel={[...(next && tempo !== null ? ['Next track'] : []), tempo === null ? 'No BPM yet' : `${tempo} BPM`, ...(tag === null ? [] : [tag])].join(', ')}
             style={[styles.tempo, landscape ? { width: figure } : { height: figure }, dimmed && styles.dimmed]}
         >
-            <Text allowFontScaling={false} style={[styles.caption, { fontSize: font.caption, lineHeight: font.caption * 1.2 }]}>{caption}</Text>
-            <BigNumber size={font.tempo}>{speed === null ? '–' : String(speed.value)}</BigNumber>
+            {/* As high without a tag, so that the number stays where it is. */}
+            <View style={[styles.captions, { columnGap: font.caption * 0.5, height: font.caption * 1.35, marginBottom: font.caption * 0.05 }]}>
+                <Text allowFontScaling={false} style={[styles.caption, { fontSize: font.caption, lineHeight: font.caption * 1.2 }]}>{caption}</Text>
+                {tag !== null && <TagChip name={tag} size={tagSize} border={3} scales={false} />}
+            </View>
+            <BigNumber size={font.tempo}>{tempo === null ? '–' : String(tempo)}</BigNumber>
         </View>
     );
 };
 
-const NextTrack = ({ layout: { font, gap }, title, speed }: { layout: TeacherLayout; title: string; speed: TrackSpeed | null }) => (
-    <View accessible accessibilityLabel={`Next track: ${title}${speed === null ? '' : `, ${speed.spoken}`}`} style={[styles.share, styles.next, { columnGap: gap }]}>
-        {speed !== null && (
+const NextTrack = ({ layout: { font, gap, landscape }, title, tempo, tag }: { layout: TeacherLayout; title: string; tempo: number | null; tag: string | null }) => (
+    <View accessible accessibilityLabel={`Next track: ${title}${tempo === null ? '' : `, ${tempo} BPM`}${tag === null ? '' : `, ${tag}`}`} style={[styles.share, styles.next, { columnGap: gap }]}>
+        {tempo !== null && (
             <View style={styles.badge}>
-                <Text allowFontScaling={false} style={[styles.title, { fontSize: font.badge }]}>{speed.value}</Text>
+                <Text allowFontScaling={false} style={[styles.title, { fontSize: font.badge }]}>{tempo}</Text>
             </View>
         )}
         <View style={styles.share}>
-            <Text allowFontScaling={false} style={[styles.artist, { fontSize: font.line }]}>Next track</Text>
+            <View style={[styles.captions, { columnGap: font.line * 0.4, height: font.line * 1.35 }]}>
+                <Text allowFontScaling={false} numberOfLines={1} style={[styles.artist, { fontSize: font.line }]}>{tag !== null && !landscape ? 'Next' : 'Next track'}</Text>
+                {tag !== null && <TagChip name={tag} size={Math.round(font.line * 0.92)} scales={false} />}
+            </View>
             <Text allowFontScaling={false} numberOfLines={1} style={[styles.nextTitle, { fontSize: Math.round(font.title * 0.8) }]}>{title}</Text>
         </View>
     </View>
@@ -224,8 +250,11 @@ const styles = StyleSheet.create({
     main: { flex: 1, minHeight: 0 },
     tempo: { flexShrink: 0, justifyContent: 'center' },
     dimmed: { opacity: 0.4 },
+    captions: { alignItems: 'center', flexDirection: 'row' },
     caption: { color: colors.textMuted, fontFamily: fonts.headingBold },
     tracks: { alignItems: 'center', flexDirection: 'row' },
+    now: { alignItems: 'center', flexDirection: 'row' },
+    logo: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     share: { flex: 1, minWidth: 0 },
     title: { color: colors.text, fontFamily: fonts.headingBold },
     artist: { color: colors.textMuted, fontFamily: fonts.body },

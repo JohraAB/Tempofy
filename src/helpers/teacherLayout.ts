@@ -37,6 +37,8 @@ export interface TeacherLayout {
     icon: number;
     /** How wide the tempo is, or how high when they are under each other. */
     figure: number;
+    /** The window without the padding. */
+    width: number;
     /** The space inside the panel with the time. */
     inset: number;
     /** Font sizes. */
@@ -84,7 +86,7 @@ const layoutOf = (width: number, height: number, landscape: boolean): TeacherLay
     const panelHeight = (landscape ? main : main - gap - figureHeight) - 2 * inset;
 
     const caption = clamp(Math.min(figureWidth * 0.09, figureHeight * 0.17), 32, 64);
-    const tempo = Math.floor(Math.min(figureWidth / TEMPO_WIDTH, (figureHeight - caption * 1.2) / NUMBER_LINE));
+    const tempo = Math.floor(Math.min(figureWidth / TEMPO_WIDTH, (figureHeight - caption * 1.4) / NUMBER_LINE));
 
     // The state above the time, what follows under it, and a bar.
     const state = clamp(Math.min(panelWidth / 6.2, panelHeight * 0.21), 36, 104);
@@ -103,6 +105,7 @@ const layoutOf = (width: number, height: number, landscape: boolean): TeacherLay
         asked: clamp(content * 0.18, 108, 200),
         icon: clamp(Math.min(buttons * 0.42, content * 0.055), 28, 56),
         figure: landscape ? figureWidth : figureHeight,
+        width: content,
         inset,
         font: {
             tempo,

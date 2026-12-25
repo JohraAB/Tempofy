@@ -1,3 +1,9 @@
+/** One size of a cover, as Spotify lists it. */
+export interface CoverImage {
+    url: string;
+    width?: number | null;
+}
+
 // A playlist track as Tempofy uses it: the fields the Web API is asked for (see
 // helpers/data.ts) plus the tempo.
 export interface TrackObject {
@@ -5,6 +11,8 @@ export interface TrackObject {
     uri: string;
     name: string;
     artists: { name: string }[];
+    /** The cover of its album, in a few sizes. */
+    images?: CoverImage[];
     /** Track length in ms. The outro skip needs it. */
     duration_ms?: number;
     is_playable?: boolean;
@@ -38,6 +46,8 @@ export interface PlayerState {
         name: string;
         duration: number;
         artist: { name: string };
+        /** What `loadCover` of the Spotify context gets the cover by. */
+        imageIdentifier?: string;
     };
 }
 
@@ -57,6 +67,9 @@ export interface PlaybackControls {
     // playback otherwise leaves Spotify with nothing to skip to.
     queue: (uri: string) => Promise<unknown>;
 }
+
+/** The ids of the tags of each track, by Spotify track id. A track without one is not there. */
+export type TrackTags = Readonly<Record<string, readonly string[]>>;
 
 /** The tempo data in Firebase, by Spotify track id. */
 export type TempoMap = Record<string, TempoData>;

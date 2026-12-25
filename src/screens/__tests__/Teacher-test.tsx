@@ -2,10 +2,12 @@ import React, { useContext } from 'react';
 import { Dimensions, Platform, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
 import { colors } from '../../theme';
+import { NO_TAGS } from '../../helpers/tags';
 import { ScreenOptions, navigation, renderScreen } from '../testing/harness';
 import { PlayerScreen } from '../Player';
 import { TeacherScreen } from '../Teacher';
@@ -330,16 +332,46 @@ describe('the teacher view', () => {
         expect(screen.getByLabelText(/^No tracks at 134 to 139 BPM/)).toBeTruthy();
     });
 
-    it('says where a tempo pattern is, without buttons for it', async () => {
-        const { advance } = await teacher({ settings: { tempoMode: 'pattern', tempoPattern: [128, 150] } });
+    it('says where a pattern is, without buttons for it', async () => {
+        const { advance } = await teacher({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([128, 150]) } });
         await act(async () => {
             now.playShuffled(source, null);
             await jest.advanceTimersByTimeAsync(0);
         });
         await advance(1000);
-        expect(screen.getByText('Tempo 1 of 2')).toBeTruthy();
+        expect(screen.getByText('Step 1 of 2')).toBeTruthy();
         expect(screen.getByText('then 150–155')).toBeTruthy();
         expect(screen.queryByRole('button', { name: '2 BPM faster' })).toBeNull();
+    });
+
+    it('says the step that comes next, not one that is passed over', async () => {
+        const tags = { ...NO_TAGS, tags: [{ id: 'e', name: 'Easy' }], tracks: { a: ['e'] } };
+        const { advance } = await teacher({ tags, settings: { tempoMode: 'pattern', patternSteps: [{ count: 1, tempo: 128, tag: null }, { count: 1, tempo: null, tag: 'e' }] } });
+        await act(async () => {
+            now.playInOrder(source, null);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await advance(1000);
+        expect(screen.getByLabelText('Next track: Track b, 130 BPM')).toBeTruthy();
+        expect(screen.getByText('then 128–133')).toBeTruthy();
+    });
+
+    it('says the tag of the step, of the next track, and what comes after the step', async () => {
+        const tags = { ...NO_TAGS, tags: [{ id: 'e', name: 'Easy' }, { id: 'h', name: 'Hard' }], tracks: { a: ['e'], b: ['e'], fast: ['h'] } };
+        const { advance } = await teacher({ tags, settings: { tempoMode: 'pattern', patternSteps: [{ count: 2, tempo: 128, tag: 'e' }, { count: 1, tempo: 150, tag: 'h' }] } });
+        await act(async () => {
+            now.playInOrder(source, null);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await advance(1000);
+        expect(screen.getByLabelText('128 BPM, Easy')).toBeTruthy();
+        expect(screen.getByLabelText('Next track: Track b, 130 BPM, Easy')).toBeTruthy();
+        expect(screen.getByText('Step 1 of 2 · track 1 of 2')).toBeTruthy();
+        expect(screen.getByText('then 150 Hard')).toBeTruthy();
+        await act(async () => { now.skipToNext(); });
+        await advance(2000);
+        expect(screen.getByText('Step 1 of 2 · track 2 of 2')).toBeTruthy();
+        expect(screen.getByLabelText('Next track: Track fast, 150 BPM, Hard')).toBeTruthy();
     });
 
     it('says that the connection is lost, with one button to get it back', async () => {
@@ -389,4 +421,15 @@ describe('the time in the teacher view', () => {
         await press('Close');
         expect(screen.queryByRole('radio')).toBeNull();
     });
+});
+
+it("shows the cover and Spotify's logo in the teacher view", async () => {
+    await teacher();
+    const covered = { ...a, images: [{ url: 'https://i.scdn.co/a', width: 640 }] };
+    await act(async () => {
+        now.selectTrack(covered, { ...source, tracks: [covered, b] }, [b], 128, [covered, b]);
+        await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('artwork-image', { includeHiddenElements: true }).props.source).toEqual({ uri: 'https://i.scdn.co/a' });
+    expect(screen.getByTestId('spotify-logo')).toBeTruthy();
 });

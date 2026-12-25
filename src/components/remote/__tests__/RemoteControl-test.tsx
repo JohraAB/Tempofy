@@ -1,11 +1,13 @@
 import React, { useContext } from 'react';
 import { StyleSheet } from 'react-native';
 import { act, screen, userEvent } from '@testing-library/react-native';
+import { stepsFromTempos, temposOf } from '../../../engine/patterns';
 import type { RemoteKeyEvent } from '../../../../modules/expo-remote-keys';
 import { NowPlayingContext } from '../../../context/NowPlayingContext';
 import { QueueContext } from '../../../context/QueueContext';
 import { RemoteContextProvider } from '../../../context/RemoteContext';
 import { track } from '../../../engine/testing/harness';
+import { NO_TAGS } from '../../../helpers/tags';
 import { TEMPO_SETTLE_MS } from '../../../helpers/useTempoStepper';
 import { ScreenOptions, navigation, renderScreen, setWindow } from '../../../screens/testing/harness';
 import { RemoteScreen, SILENCE_MS } from '../../../screens/Remote';
@@ -171,23 +173,23 @@ describe('faster and slower', () => {
     });
 
     it('moves a whole tempo pattern, and stops where the playlist does', async () => {
-        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', tempoPattern: [140, 125] } });
+        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([140, 125]) } });
         await play();
         await act(async () => { emit('up', true); emit('up', false); emit('up', true); emit('up', false); });
         expect(screen.getByText('150')).toBeTruthy();
         expect(screen.getByText('135')).toBeTruthy();
-        expect(settings().tempoPattern).toEqual([140, 125]);
+        expect(temposOf(settings().patternSteps)).toEqual([140, 125]);
         await advance(TEMPO_SETTLE_MS);
-        expect(settings().tempoPattern).toEqual([150, 135]);
+        expect(temposOf(settings().patternSteps)).toEqual([150, 135]);
         await press('up');
         expect(screen.getByText('No faster tracks')).toBeTruthy();
         await advance(TEMPO_SETTLE_MS);
-        expect(settings().tempoPattern).toEqual([150, 135]);
+        expect(temposOf(settings().patternSteps)).toEqual([150, 135]);
     });
 
     it('has Next right after a press go to a track of the moved pattern', async () => {
         const all = [110, 115, 125, 130, 140, 145, 155].map(tempo => track(`p${tempo}`, tempo));
-        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', tempoPattern: [110, 125, 140], bpmRange: 4 } });
+        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([110, 125, 140]), bpmRange: 4 } });
         await act(async () => {
             now.selectTrack(all[0], { id: 'p2', name: 'Pattern', tracks: all }, [], null, all, 0);
             await jest.advanceTimersByTimeAsync(0);
@@ -199,18 +201,66 @@ describe('faster and slower', () => {
             await jest.advanceTimersByTimeAsync(0);
         });
         await advance(1000);
-        expect(settings().tempoPattern).toEqual([115, 130, 145]);
+        expect(temposOf(settings().patternSteps)).toEqual([115, 130, 145]);
         expect(current?.uri).toBe(all[3].uri);
+    });
+
+    it('moves the steps with a tempo, and leaves one with only a tag as it is', async () => {
+        const steps = [{ count: 2, tempo: 125, tag: null }, { count: 1, tempo: null, tag: 'blues' }];
+        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', patternSteps: steps } });
+        await play();
+        await press('up');
+        expect(screen.getByText('130')).toBeTruthy();
+        await advance(TEMPO_SETTLE_MS);
+        expect(settings().patternSteps).toEqual([{ ...steps[0], tempo: 130 }, steps[1]]);
+    });
+
+    it('says the tags, what stays as it is, and the tag of the next track', async () => {
+        const tags = { ...NO_TAGS, tags: [{ id: 'e', name: 'Easy' }, { id: 'b', name: 'Blues' }], tracks: { a: ['e'], b: ['e'], c: ['e'], slow: ['b'] } };
+        const steps = [{ count: 2, tempo: 125, tag: 'e' }, { count: 1, tempo: null, tag: 'b' }];
+        const { advance } = await open({ tags, settings: { tempoMode: 'pattern', patternSteps: steps } });
+        await play();
+        await press('up');
+        expect(screen.getByText('130')).toBeTruthy();
+        expect(screen.getByText('Easy')).toBeTruthy();
+        expect(screen.getByText('Blues as before')).toBeTruthy();
+        expect(screen.getByLabelText(/^Faster\. 130 BPM Easy\. Blues as before\. From the next track/)).toBeTruthy();
+        await advance(TEMPO_SETTLE_MS);
+        expect(screen.getByText(/^Next: 13\d BPM, Easy$/)).toBeTruthy();
+    });
+
+    it('goes up to 240 with a fast pattern', async () => {
+        const quick = [130, 170, 200, 245].map(tempo => track(`q${tempo}`, tempo));
+        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([130, 170, 235]) } });
+        await act(async () => {
+            now.playInOrder({ id: 'p3', name: 'Lindy', tracks: quick }, null);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await press('up');
+        await advance(TEMPO_SETTLE_MS);
+        expect(temposOf(settings().patternSteps)).toEqual([135, 175, 240]);
+        await press('up');
+        expect(screen.getByText('No faster tracks')).toBeTruthy();
+    });
+
+    it('says so when no step has a tempo', async () => {
+        const steps = [{ count: 2, tempo: null, tag: null }];
+        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', patternSteps: steps } });
+        await play();
+        await press('up');
+        expect(screen.getByText('No tempo in this pattern')).toBeTruthy();
+        await advance(TEMPO_SETTLE_MS);
+        expect(settings().patternSteps).toBe(steps);
     });
 
     it('leaves the pattern to its editor while that is open', async () => {
         mockRoute = 'TempoPattern';
-        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', tempoPattern: [140, 125] } });
+        const { advance, settings } = await open({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([140, 125]) } });
         await play();
         await press('up');
         expect(screen.getByText('Pattern is open')).toBeTruthy();
         await advance(TEMPO_SETTLE_MS);
-        expect(settings().tempoPattern).toEqual([140, 125]);
+        expect(temposOf(settings().patternSteps)).toEqual([140, 125]);
     });
 
     it('names no tempo at the fastest track when none is chosen', async () => {

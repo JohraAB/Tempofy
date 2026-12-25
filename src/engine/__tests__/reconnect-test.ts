@@ -90,3 +90,65 @@ it('lets a press on play win', async () => {
     expect(engine.getSnapshot().phase).toBe('playing');
     expect(player.state.isPaused).toBe(false);
 });
+
+describe('in a pattern with tags', () => {
+    const slow = track('s', 90);
+    const warm = track('w', 120);
+    const warm2 = track('x', 120);
+    const list = { id: 'p', name: 'List', tracks: [slow, warm, warm2] };
+    const inPattern = () => setup({ config: {
+        timerMode: 'off',
+        tempoMode: 'pattern',
+        patternSteps: [{ tempo: 90, tag: null, count: 1 }, { tempo: null, tag: 'warm', count: 2 }],
+        trackTags: { w: ['warm'], x: ['warm'] },
+    } });
+    const place = ({ engine }: ReturnType<typeof setup>) => {
+        const { index, turn, turns } = engine.getSnapshot().tempo.place ?? {};
+        return { uri: engine.getSnapshot().currentTrack?.uri, index, turn, turns };
+    };
+
+    it('tries the track again at its own place', async () => {
+        const context = inPattern();
+        const { engine, player, advance } = context;
+        engine.playInOrder(list, null);
+        await advance(5000);
+        const promised = engine.getSnapshot().nextTrack?.uri;
+        const lost = Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' });
+        player.fail('playUri', lost);
+        player.fail('skipToNext', lost);
+        engine.next();
+        await advance(20000);
+        expect(engine.getSnapshot().error?.connection).toBe(true);
+        player.succeed('playUri');
+        player.succeed('skipToNext');
+        engine.retry();
+        await advance(5000);
+        expect(engine.getSnapshot().phase).toBe('playing');
+        expect(place(context)).toEqual({ uri: promised, index: 1, turn: 1, turns: 2 });
+    });
+
+    it('stays paused at its place when Spotify is woken', async () => {
+        const context = inPattern();
+        const { engine, player, advance, report } = context;
+        engine.playInOrder(list, null);
+        await advance(5000);
+        engine.next();
+        await advance(5000);
+        engine.pause();
+        await advance(100);
+        const before = place(context);
+        const next = engine.getSnapshot().nextTrack?.uri;
+        expect(before).toMatchObject({ index: 1, turn: 1, turns: 2 });
+        engine.reconnect(() => new Promise((resolve) => {
+            setTimeout(() => {
+                report({ isPaused: false });
+                resolve('woken');
+            }, 2000);
+        }));
+        await advance(3000);
+        expect(engine.getSnapshot().phase).toBe('paused');
+        expect(player.state.isPaused).toBe(true);
+        expect(place(context)).toEqual(before);
+        expect(engine.getSnapshot().nextTrack?.uri).toBe(next);
+    });
+});

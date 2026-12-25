@@ -1,6 +1,8 @@
 import React from 'react';
-import { FlatList, StyleSheet } from 'react-native';
+import { FlatList, Linking, StyleSheet } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
 import { ScreenOptions, navigation, renderScreen, setWindow } from '../testing/harness';
@@ -31,8 +33,10 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const press = (name: string | RegExp) => userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(button(name));
 const rows = () => screen.queryAllByRole('button', { name: /(\d+|no) BPM$/ }).map(row => /Track (\w+)/.exec(row.props.accessibilityLabel)?.[1]);
 
-beforeEach(() => {
+beforeEach(async () => {
     jest.clearAllMocks();
+    // The tags of the test before.
+    await AsyncStorage.clear();
     jest.useFakeTimers();
     jest.spyOn(console, 'log').mockImplementation(() => {});
     mockedGet.mockResolvedValue(all);
@@ -83,6 +87,17 @@ it('moves by ten', async () => {
     expect(screen.getByLabelText('Only play tracks at 140 to 145 BPM')).toBeTruthy();
     await press('10 BPM slower');
     expect(screen.getByLabelText('Only play tracks at 130 to 135 BPM')).toBeTruthy();
+});
+
+it.each([[320, 1, 'row'], [390, 1, 'row'], [1024, 1, 'row'], [390, 1.8, 'column']])('has two ways to choose the tempo that share the whole width (%s wide, text %s)', async (width, fontScale, direction) => {
+    await open({ fontScale });
+    await act(async () => setWindow({ width, fontScale }));
+    const choice = screen.getByLabelText('Tempo mode');
+    const options = within(choice).getAllByRole('radio');
+    expect(options.map(option => option.props.accessibilityLabel)).toEqual(['One tempo', 'Pattern']);
+    expect(StyleSheet.flatten(choice.props.style).flexDirection).toBe(direction);
+    // Beside each other they are equally wide; under each other each has a line of its own.
+    expect(options.map(option => StyleSheet.flatten(option.props.style).flex)).toEqual(direction === 'row' ? [1, 1] : [0, 0]);
 });
 
 it('says where the nearest tracks are when none has the tempo, and goes there', async () => {
@@ -181,15 +196,54 @@ it('shuffles', async () => {
     expect(player.callsOf('play')).toHaveLength(1);
 });
 
-it('corrects the tempo of a row that is held, or by the action of a screen reader', async () => {
+it('opens the tags and the tempo of a row that is held, or by the action of a screen reader', async () => {
     await open();
     const row = button(/^Track mid,/);
     await fireEvent(row, 'longPress');
     expect(navigation.navigate).toHaveBeenLastCalledWith('Tempo', { parent: mid });
     navigation.navigate.mockClear();
-    expect(row.props.accessibilityActions).toContainEqual({ name: 'correctBpm', label: 'Correct BPM' });
-    await fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'correctBpm' } });
+    expect(row.props.accessibilityActions).toContainEqual({ name: 'tagsAndBpm', label: 'Tags and BPM' });
+    await fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'tagsAndBpm' } });
     expect(navigation.navigate).toHaveBeenLastCalledWith('Tempo', { parent: mid });
+});
+
+describe('tags', () => {
+    const tags = {
+        tags: [{ id: 'easy', name: 'Easy' }, { id: 'blues', name: 'Blues' }, { id: 'jazz', name: 'Jazz', parent: 'blues' }, { id: 'last', name: 'Last dance' }],
+        tracks: { mid: ['last', 'jazz', 'easy'], slow: ['jazz'] },
+        gone: {},
+    };
+
+    it('stand on the rows, two at most, and are all read out', async () => {
+        await open({ tags });
+        const row = within(button('Track mid, Artist, tagged Easy, Blues/Jazz, Last dance, 128 BPM'));
+        expect(row.getAllByTestId('tag-chip')).toHaveLength(2);
+        expect(row.getByText('Easy')).toBeTruthy();
+        expect(row.getByText('Blues')).toBeTruthy();
+        expect(row.getByText('/Jazz')).toBeTruthy();
+        expect(row.getByText('+1')).toBeTruthy();
+        expect(within(button('Track slow, Artist, tagged Blues/Jazz, 110 BPM')).queryByText(/^\+/)).toBeNull();
+        expect(within(button('Track fast, Artist, 150 BPM')).queryByTestId('tag-chip')).toBeNull();
+    });
+
+    it('are one and a number where two names would be cut', async () => {
+        await open({ tags, window: { width: 320 }, settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([128, 110]) } });
+        const row = within(button(/^Track mid,/));
+        expect(row.getAllByTestId('tag-chip')).toHaveLength(1);
+        expect(row.getByText('+2')).toBeTruthy();
+    });
+
+    it('come after the step in a pattern', async () => {
+        await open({ tags, settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } });
+        const row = button('Track slow, Step 2 · Artist, tagged Blues/Jazz, 110 BPM');
+        expect(within(row).getByText('Step 2 ·')).toBeTruthy();
+    });
+
+    it.each([[390, 1], [320, 1], [390, 2], [1376, 1]])('can be put on from beside the count, %i wide with text of %i', async (width, fontScale) => {
+        await open({ fontScale, window: { width } });
+        await press('Tag tracks');
+        expect(navigation.navigate).toHaveBeenLastCalledWith('TagTracks', { parent: { id: 'p1', name: 'Thursday spin class' }, tracks: all });
+    });
 });
 
 it('shows a tempo that was corrected since the list was loaded', async () => {
@@ -198,32 +252,51 @@ it('shows a tempo that was corrected since the list was loaded', async () => {
 });
 
 describe('with a tempo pattern', () => {
-    const settings = { tempoMode: 'pattern', tempoPattern: [150, 110] } as const;
+    const settings = { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } as const;
+
+    it('says the step in the mini-player', async () => {
+        const steps = [{ count: 2, tempo: 128, tag: null }, { count: 1, tempo: 150, tag: null }];
+        const { advance } = await renderScreen(<><TrackScreen route={route} navigation={navigation} /><NowPlayingBar /></>, { settings: { ...settings, patternSteps: steps } });
+        await press(/^Track mid,/);
+        await advance(500);
+        expect(screen.getByText(/ · Step 1, 1 of 2$/)).toBeTruthy();
+    });
 
     it('lists the tracks in the order they are played, with their step', async () => {
-        await open({ settings: { ...settings, tempoPattern: [150, 110] } });
+        await open({ settings: { ...settings, patternSteps: stepsFromTempos([150, 110]) } });
         expect(rows()).toEqual(['fast', 'slow']);
-        expect(button(/^Track slow, Tempo 2 · Artist/)).toBeTruthy();
+        expect(button(/^Track slow, Step 2 · Artist/)).toBeTruthy();
         expect(screen.getByText('2 of 5 tracks, in pattern order')).toBeTruthy();
-        await press('Edit the tempo pattern');
+        await press('Edit the pattern');
         expect(navigation.navigate).toHaveBeenCalledWith('TempoPattern', { tracks: expect.any(Array) });
     });
 
     it('goes on with the step after the row that was picked', async () => {
-        const { player, advance } = await open({ settings: { ...settings, tempoPattern: [150, 110] } });
+        const { player, advance } = await open({ settings: { ...settings, patternSteps: stepsFromTempos([150, 110]) } });
         await press(/^Track slow/);
         await advance(0);
         expect(player.calls).toEqual(['play slow', 'queue fast']);
     });
 
+    it('plays and lists by the tags of the user', async () => {
+        const { player, advance } = await open({
+            settings: { tempoMode: 'pattern', patternSteps: [{ count: 1, tempo: null, tag: 'easy' }, { count: 1, tempo: 110, tag: null }] },
+            tags: { tags: [{ id: 'easy', name: 'Easy' }, { id: 'sub', name: 'Sub', parent: 'easy' }], tracks: { mid: ['sub'] }, gone: {} },
+        });
+        expect(rows()).toEqual(['mid', 'slow']);
+        await press(/^Track slow/);
+        await advance(0);
+        expect(player.calls).toEqual(['play slow', 'queue mid']);
+    });
+
     it('says so when no track is at any of the tempos', async () => {
-        await open({ settings: { ...settings, tempoPattern: [90, 200] } });
-        expect(screen.getByText('No tracks at these tempos')).toBeTruthy();
+        await open({ settings: { ...settings, patternSteps: stepsFromTempos([90, 200]) } });
+        expect(screen.getByText('No tracks for this pattern')).toBeTruthy();
     });
 
     it('is switched on and off here', async () => {
         const { changed } = await open();
-        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByText('Tempo pattern'));
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('radio', { name: 'Pattern' }));
         expect(changed).toHaveBeenCalledWith('tempoMode', 'pattern');
     });
 });
@@ -334,9 +407,9 @@ describe('Play and Shuffle', () => {
     });
 
     it('make room for what to do when no track has the tempo', async () => {
-        await open({ settings: { tempoMode: 'pattern', tempoPattern: [70, 80] } });
+        await open({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([70, 80]) } });
         expect(screen.queryByRole('button', { name: 'Shuffle' })).toBeNull();
-        expect(button('Edit the pattern')).toBeTruthy();
+        expect(screen.getByText('Edit the pattern')).toBeTruthy();
     });
 });
 
@@ -566,4 +639,31 @@ describe('Undo', () => {
         await advance(600);
         expect(screen.queryByTestId('undo-gone')).toBeNull();
     });
+});
+
+it("shows Spotify's logo over the list, the covers in it, and ends with the way to the playlist", async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
+    mockedGet.mockResolvedValue([{ ...slow, images: [{ url: 'https://i.scdn.co/slow', width: 300 }] }]);
+    await open();
+    expect(within(screen.getByTestId('list-count')).getByTestId('spotify-logo')).toBeTruthy();
+    expect(screen.getByTestId('artwork-image', { includeHiddenElements: true }).props.source).toEqual({ uri: 'https://i.scdn.co/slow' });
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('link', { name: 'Open Spotify' }));
+    expect(openURL).toHaveBeenCalledWith('spotify:playlist:p1');
+});
+
+it('has only the symbol where the logo has no room, and leads to the playlist without a fitting track too', async () => {
+    mockedGet.mockResolvedValue(all);
+    await open();
+    const count = () => within(screen.getByTestId('list-count'));
+    // No track has this tempo.
+    await press('10 BPM faster');
+    await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+    expect(count().getByTestId('spotify-logo')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Spotify' })).toBeTruthy();
+    // "Any tempo" takes the room of the logo.
+    await press('10 BPM slower');
+    await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+    expect(count().queryByTestId('spotify-logo')).toBeNull();
+    expect(count().getByTestId('spotify-icon')).toBeTruthy();
 });

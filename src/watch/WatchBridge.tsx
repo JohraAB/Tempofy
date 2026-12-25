@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { isWatchLinkAvailable, listenToWatch, publishToWatch } from '../../modules/watch-link';
+import { useStepTagNames } from '../components/pattern/usePattern';
 import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
@@ -33,7 +34,7 @@ const Bridge = () => {
     const now = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
-    const { timerMode, autoSkipTime, bpmRange, tempoMode } = useContext(SettingsContext);
+    const { timerMode, autoSkipTime, bpmRange } = useContext(SettingsContext);
     const { remoteConnected } = useContext(AppContext);
     const { status, title, uri, tempo: bpm } = useNowPlayingView();
     const noContact = useNoContact(status === 'playing' && !remoteConnected);
@@ -41,14 +42,16 @@ const Bridge = () => {
 
     const { tracks, sourceId } = now.selection;
     const choices = useMemo(() => watchTempoChoices(tracks, bpmRange, tempoLimits(tracks)), [tracks, bpmRange]);
-    // Only the one tempo. A tempo pattern has several and a dance goes by bars a minute: those are for the phone.
-    const oneTempo = tempoMode !== 'dance' && now.tempo.mode === 'single' && sourceId !== null && choices.length > 0;
+    // Only the one tempo. A pattern has several: that is for the phone.
+    const oneTempo = now.tempo.mode === 'single' && sourceId !== null && choices.length > 0;
     const chosen = now.tempo.current;
     const tempo = useMemo<WatchTempo | null>(
         () => (oneTempo ? { chosen, range: bpmRange, choices } : null),
         [oneTempo, chosen, bpmRange, choices],
     );
 
+    const names = useStepTagNames();
+    const { place } = now.tempo;
     const state = watchState({
         inFront,
         status,
@@ -62,6 +65,7 @@ const Bridge = () => {
         rest: { endsAt: now.pauseEndsAt, left: restTimeLeft, total: now.pauseTotal, startsTrack: now.restStartsTrack },
         canSkipNext,
         tempo,
+        pattern: place && { place, stepCount: now.tempo.stepCount, tag: place.step.tag === null ? null : names(place.step.tag) },
     });
 
     // While the time runs, the watch counts by itself towards `endsAt`: nothing

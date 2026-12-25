@@ -7,7 +7,6 @@ import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { ScreenOptions, blur, navigation, renderScreen } from '../testing/harness';
 import { RestPatternScreen } from '../RestPattern';
 import { SettingScreen } from '../Settings';
-import { TempoPatternScreen } from '../TempoPattern';
 
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
@@ -108,53 +107,6 @@ describe('Settings', () => {
         await setApp({ isConnected: false });
         await press('Connect Spotify');
         expect(authenticate).toHaveBeenCalled();
-    });
-});
-
-describe('the tempo pattern', () => {
-    const open = (tempoPattern: number[], params?: object) => renderScreen(
-        <TempoPatternScreen navigation={navigation} route={{ params }} />,
-        { settings: { tempoPattern } },
-    );
-
-    it('changes, adds and removes tempos, and keeps them once, when it closes', async () => {
-        const { changed, unmount } = await open([150, 110]);
-        await press('Tempo 1 5 BPM more');
-        await press('Add a tempo');
-        await press('Remove tempo 2');
-        expect(screen.getByText('155 → 110, then again from the start.')).toBeTruthy();
-        expect(changed).not.toHaveBeenCalled();
-        await press('Done');
-        expect(navigation.goBack).toHaveBeenCalled();
-        await unmount();
-        expect(changed.mock.calls).toEqual([['tempoPattern', [155, 110]]]);
-    });
-
-    it('keeps nothing when nothing was changed', async () => {
-        const { changed, unmount } = await open([150, 110]);
-        await unmount();
-        expect(changed).not.toHaveBeenCalled();
-    });
-
-    it('has two tempos at least and six at most', async () => {
-        await open([150, 110]);
-        expect(button(/^Remove tempo 1\. A pattern needs at least 2/)).toBeDisabled();
-        for (let count = 2; count < 6; count++) await press('Add a tempo');
-        expect(screen.queryByRole('button', { name: 'Add a tempo' })).toBeNull();
-        expect(screen.getByText('A pattern has at most 6.')).toBeTruthy();
-    });
-
-    it('takes a ready-made pattern', async () => {
-        const { changed, unmount } = await open([150, 110]);
-        await userEvent.press(screen.getByText('Pyramid · 110, 130, 150, 130'));
-        await unmount();
-        expect(changed).toHaveBeenCalledWith('tempoPattern', [110, 130, 150, 130]);
-    });
-
-    it('says how many tracks each tempo has', async () => {
-        await open([150, 110], { tracks: [track('a', 150), track('b', 152)] });
-        expect(screen.getByText('150 to 155 · 2 tracks')).toBeTruthy();
-        expect(screen.getByText('No tracks, skipped')).toBeTruthy();
     });
 });
 

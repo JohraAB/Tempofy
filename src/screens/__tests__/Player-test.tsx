@@ -1,10 +1,12 @@
 import React, { useContext } from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, Linking, StyleSheet } from 'react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { colors } from '../../theme';
 import { act, screen, userEvent, within } from '@testing-library/react-native';
 import { NowPlayingBar } from '../../components/NowPlayingBar';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
+import { NO_TAGS } from '../../helpers/tags';
 import { ScreenOptions, navigation, renderScreen, setWindow } from '../testing/harness';
 import { PlayerScreen } from '../Player';
 
@@ -89,7 +91,7 @@ describe('the player', () => {
         expect(screen.getByLabelText(/^Starts at 0:/)).toBeTruthy();
         // "Start now" is what Next would do, and nobody has heard this track.
         expect(screen.queryByRole('button', { name: 'Next track' })).toBeNull();
-        expect(screen.queryByRole('button', { name: /^Correct BPM/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /^Tags and BPM/ })).toBeNull();
     });
 
     it('makes a rest 15 seconds longer, and ends it', async () => {
@@ -428,20 +430,62 @@ describe('the player', () => {
         await player({ tempos: { a: { tempo: 126 } } as never });
         await play();
         expect(screen.getByLabelText('This track: 126 BPM')).toBeTruthy();
-        await press('Correct BPM of Track a');
+        await press('Tags and BPM of Track a');
         expect(navigation.push).toHaveBeenCalledWith('Tempo', { parent: a });
     });
 
-    it('shows the step of a tempo pattern, and the tempo of the next track', async () => {
-        await player({ settings: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+    it('shows the step of a pattern of tempos, and the tempo of the next track', async () => {
+        await player({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } });
         await act(async () => {
             now.playShuffled(source, null);
             await jest.advanceTimersByTimeAsync(0);
         });
-        expect(screen.getByLabelText('Tempo pattern, 1 of 2: 150 then 110')).toBeTruthy();
-        expect(screen.getByLabelText('Next up, tempo 2: 110 to 115: Track slow')).toBeTruthy();
-        await press('Edit the tempo pattern');
+        expect(screen.getByLabelText('Step 1 of 2: 150 BPM, then 110')).toBeTruthy();
+        expect(screen.getByLabelText('Next up · step 2: 110 to 115: Track slow')).toBeTruthy();
+        await press('Edit the pattern');
         expect(navigation.push).toHaveBeenCalledWith('TempoPattern', { tracks: source.tracks });
+    });
+
+    describe('with tags in the pattern', () => {
+        const tags = { ...NO_TAGS, tags: [{ id: 'e', name: 'Easy' }, { id: 'l', name: 'Slow blues for later' }, { id: 'j', name: 'Jazz', parent: 'l' }], tracks: { a: ['e'], b: ['e'], slow: ['j'] } };
+        const patternSteps = [{ count: 2, tempo: 128, tag: 'e' }, { count: 1, tempo: null, tag: 'j' }];
+        const start = () => act(async () => {
+            now.playInOrder(source, null);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        const next = () => act(async () => {
+            now.skipToNext();
+            await jest.advanceTimersByTimeAsync(2000);
+        });
+
+        it('says the step, the track of it, and what comes next', async () => {
+            await player({ tags, settings: { tempoMode: 'pattern', patternSteps } });
+            await start();
+            expect(screen.getByLabelText('Step 1 of 2 · track 1 of 2: 128 BPM, Easy, then 1 Slow blues for later/Jazz')).toBeTruthy();
+            // The part before the slash gives way where the line is short.
+            expect(screen.getByText('then 1 Slow blues f…/Jazz')).toBeTruthy();
+            expect(screen.getByLabelText('Next up · step 1: 128 to 133, Easy: Track b')).toBeTruthy();
+            await next();
+            expect(screen.getByLabelText(/^Step 1 of 2 · track 2 of 2: 128 BPM, Easy/)).toBeTruthy();
+            expect(screen.getByLabelText('Next up · step 2: Slow blues for later/Jazz: Track slow')).toBeTruthy();
+            await next();
+            expect(screen.getByLabelText('Step 2 of 2 · track 1 of 1: Slow blues for later/Jazz, then 2 at 128, Easy')).toBeTruthy();
+            expect(screen.getByLabelText('This track: 110 BPM')).toBeTruthy();
+        });
+
+        it('says the same step after "then" as after "Next up"', async () => {
+            // The one track of the second step is the one that plays, so that step is passed over.
+            await player({ tags: { ...tags, tracks: { a: ['e'] } }, settings: { tempoMode: 'pattern', patternSteps: [{ count: 1, tempo: 128, tag: null }, { count: 1, tempo: null, tag: 'e' }] } });
+            await start();
+            expect(screen.getByLabelText('Next up · step 1: 128 to 133: Track b')).toBeTruthy();
+            expect(screen.getByLabelText('Step 1 of 2: 128 BPM, then 128')).toBeTruthy();
+        });
+
+        it('leaves a step without tracks out of what comes next', async () => {
+            await player({ tags, settings: { tempoMode: 'pattern', patternSteps: [patternSteps[0], { count: 1, tempo: 200, tag: null }, patternSteps[1]] } });
+            await start();
+            expect(screen.getByLabelText(/^Step 1 of 3 .* then 1 Slow blues for later\/Jazz$/)).toBeTruthy();
+        });
     });
 
     it('waits while a track starts', async () => {
@@ -601,11 +645,11 @@ describe('the player', () => {
         expect(screen.getByLabelText('After the next track 148 to 153 BPM')).toBeTruthy();
     });
 
-    it('says when no track is at the tempos of the pattern', async () => {
-        const { setSetting } = await player({ settings: { tempoPattern: [60, 70] } });
+    it('says when no track fits the pattern', async () => {
+        const { setSetting } = await player({ settings: { patternSteps: stepsFromTempos([60, 70]) } });
         await play();
         await setSetting('tempoMode', 'pattern');
-        expect(screen.getByText('No tracks at these tempos. The tracks from before play on.')).toBeTruthy();
+        expect(screen.getByText('No track fits the pattern. The tracks from before play on.')).toBeTruthy();
     });
 
     it('says when it has no contact with the Spotify app', async () => {
@@ -624,8 +668,31 @@ describe('the player', () => {
         expect(screen.getByText('Radio song')).toBeTruthy();
         expect(screen.getByText('Spotify')).toBeTruthy();
         expect(screen.queryByText('Only play tracks at')).toBeNull();
-        expect(screen.queryByRole('button', { name: /Correct BPM/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Tags and BPM/ })).toBeNull();
         expect(screen.getByText(/The timer starts with the next track/)).toBeTruthy();
+    });
+
+    it("shows the cover, Spotify's logo and the way to the track there", async () => {
+        const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+        jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
+        await player();
+        const covered = { ...a, uri: 'spotify:track:a1', images: [{ url: 'https://i.scdn.co/a', width: 300 }] };
+        await act(async () => {
+            now.selectTrack(covered, { ...source, tracks: [covered, b] }, [b], 128, [covered, b]);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        expect(screen.getAllByTestId('artwork-image', { includeHiddenElements: true })[0].props.source).toEqual({ uri: 'https://i.scdn.co/a' });
+        expect(screen.getByTestId('spotify-logo')).toBeTruthy();
+        await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('link', { name: 'Open Spotify' }));
+        expect(openURL).toHaveBeenCalledWith('spotify:track:a1');
+    });
+
+    it('asks the Spotify app for the cover of a track that Spotify plays by itself', async () => {
+        const loadCover = jest.fn(async () => 'file:cover.jpg');
+        const { report } = await player({ app: { loadCover } });
+        await report({ isPaused: false, playbackPosition: 0, track: { uri: 'spotify:track:x', name: 'Radio song', duration: 1000, artist: { name: 'Someone' }, imageIdentifier: 'spotify:image:x' } });
+        expect(loadCover).toHaveBeenCalledWith('spotify:image:x');
+        expect(screen.getByTestId('artwork-image', { includeHiddenElements: true }).props.source).toEqual({ uri: 'file:cover.jpg' });
     });
 
     it.each([1, 2])('shows the time left once, also with large text (%s)', async (fontScale) => {
@@ -637,6 +704,12 @@ describe('the player', () => {
 
 describe('the mini-player', () => {
     const bar = (options?: ScreenOptions) => open(<NowPlayingBar />, options);
+
+    it("has Spotify's symbol", async () => {
+        await bar();
+        await play();
+        expect(screen.getByTestId('spotify-icon')).toBeTruthy();
+    });
 
     it('is not there when nothing plays, on the player, or when signed out', async () => {
         const { setApp } = await bar();

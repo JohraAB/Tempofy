@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { Edge, SafeAreaView } from 'react-native-safe-area-context';
 import { MAX_CONTENT_WIDTH, colors, spacing } from '../../theme';
 
@@ -16,6 +16,8 @@ export interface ScreenContainerProps {
     scroll?: boolean;
     /** Space at the sides, and a widest width. False for a list, whose rows go edge to edge. */
     padded?: boolean;
+    /** For a screen with a field further down: it stays in sight above the keyboard. */
+    clearsKeyboard?: boolean;
     edges?: readonly Edge[];
     contentStyle?: StyleProp<ViewStyle>;
 }
@@ -29,15 +31,22 @@ export const ScreenContainer = ({
     footer,
     scroll = true,
     padded = true,
+    clearsKeyboard = false,
     edges = ALL_EDGES,
     contentStyle,
 }: ScreenContainerProps) => {
     const content = [styles.content, padded && styles.padded, contentStyle];
-    return (
+    const screen = (
         <SafeAreaView edges={edges} style={styles.screen}>
             {header}
             {scroll ? (
-                <ScrollView contentContainerStyle={content} keyboardShouldPersistTaps="handled" alwaysBounceVertical={false}>
+                <ScrollView
+                    contentContainerStyle={content}
+                    keyboardShouldPersistTaps="handled"
+                    alwaysBounceVertical={false}
+                    // iOS makes the room itself, and scrolls to the field.
+                    automaticallyAdjustKeyboardInsets={clearsKeyboard}
+                >
                     {children}
                 </ScrollView>
             ) : (
@@ -46,6 +55,10 @@ export const ScreenContainer = ({
             {footer}
         </SafeAreaView>
     );
+    // Android draws the keyboard over the app. In a lower list it scrolls to the field.
+    return clearsKeyboard && Platform.OS === 'android'
+        ? <KeyboardAvoidingView behavior="padding" style={styles.screen}>{screen}</KeyboardAvoidingView>
+        : screen;
 };
 
 const styles = StyleSheet.create({

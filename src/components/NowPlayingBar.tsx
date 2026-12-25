@@ -4,11 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { NowPlayingContext, TimeLeftContext } from '../context/NowPlayingContext';
 import { QueueContext } from '../context/QueueContext';
+import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { formatClock } from '../helpers/format';
+import { shortPlaceText } from '../helpers/patternTexts';
+import { coverUrlOf } from '../helpers/playlists';
 import { navigationRef, useCurrentRoute } from '../navigation';
 import { colors, radii, spacing } from '../theme';
 import { PauseProgressBar } from './PauseProgressBar';
+import { SpotifyLogo } from './spotify/SpotifyLogo';
 import { PlayPauseButton } from './player/PlayPauseButton';
 import { useNowPlayingView } from './player/useNowPlayingView';
 import { useRetry } from './player/useRetry';
@@ -17,7 +21,7 @@ import { AppText, Artwork, Button, IconButton, Reserved, Toast, useFits, useJust
 /** The mini-player, under every screen but the player itself and the teacher view. */
 export const NowPlayingBar = () => {
     const { isConnected } = useContext(AppContext);
-    const { countdownEndsWith, restStartsTrack, skipToNext, skipRest } = useContext(NowPlayingContext);
+    const { countdownEndsWith, restStartsTrack, skipToNext, skipRest, tempo } = useContext(NowPlayingContext);
     const { timeLeft, restTimeLeft } = useContext(TimeLeftContext);
     const { canSkipNext } = useContext(QueueContext);
     const { retry, retrying } = useRetry();
@@ -25,6 +29,7 @@ export const NowPlayingBar = () => {
     const route = useCurrentRoute();
     // Android, on its side: App only clears the bottom there.
     const { left, right } = useSafeAreaInsets();
+    const { patternSteps } = useContext(SettingsContext);
     // "No connection" and "Reconnect" on one line, also while that turns.
     const beside = useFits(170, 147);
     // It comes up where something else was pressed.
@@ -56,10 +61,12 @@ export const NowPlayingBar = () => {
     const timeLeftText = resting ? `Resting ${formatClock(restTimeLeft ?? 0)}` : status === 'playing' ? timer() : null;
     const firstLine = timeLeftText ?? title;
     const waiting = resting && restStartsTrack;
+    // Last on its line: a long title may cut it off, never the other way round.
+    const place = tempo.place ? ` · ${shortPlaceText(tempo.place, patternSteps.every(({ count }) => count === 1))}` : '';
     const secondLine = {
         none: '',
         starting: `Starting · ${artist}`,
-        playing: timeLeftText === null ? artist : title,
+        playing: `${timeLeftText === null ? artist : title}${place}`,
         paused: `Paused · ${artist}`,
         resting: restStartsTrack ? `Next: ${title}` : `Then on with ${title}`,
         failed: `Couldn't play it · ${artist}`,
@@ -85,9 +92,7 @@ export const NowPlayingBar = () => {
                         accessibilityLabel={`Open the player. ${firstLine}. ${secondLine}`}
                         style={({ pressed }) => [styles.track, pressed && styles.pressed]}
                     >
-                        <View style={(resting || disconnected) && styles.dimmed}>
-                            <Artwork title={title} size={44} />
-                        </View>
+                        <Artwork title={title} uri={coverUrlOf(view, 44)} size={44} />
                         <View style={styles.text}>
                             {/* Beside the buttons there is no room for very large text, and the
                                 time left must never be what is cut off. */}
@@ -97,12 +102,13 @@ export const NowPlayingBar = () => {
                                 numberOfLines={1}
                                 maxFontSizeMultiplier={1.5}
                                 adjustsFontSizeToFit={timeLeftText !== null}
-                                minimumFontScale={0.6}
+                                minimumFontScale={0.45}
                             >
                                 {firstLine}
                             </AppText>
                             <AppText variant="secondary" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={1.5}>{secondLine}</AppText>
                         </View>
+                        <SpotifyLogo icon style={styles.logo} />
                     </Pressable>
                     {beside && reconnect}
                     {!disconnected && (
@@ -131,7 +137,7 @@ const styles = StyleSheet.create({
     row: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, minHeight: 64, paddingHorizontal: 10 },
     track: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.md, minHeight: 64, paddingVertical: spacing.xs },
     text: { flex: 1, minWidth: 0 },
-    dimmed: { opacity: 0.45 },
+    logo: { marginRight: 6 },
     pressed: { opacity: 0.7 },
     // Beside it, large text would leave no room for what happened.
     reconnectUnder: { marginBottom: 10, marginHorizontal: 10 },

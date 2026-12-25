@@ -48,7 +48,6 @@ jest.mock('../../../modules/expo-audio-activity', () => ({ isDuckingAvailable: t
 
 const IPAD = { width: 1376, height: 1032 };
 const PHONE = { width: 390, height: 844 };
-/** A waltz is 84 to 90 BPM. */
 const waltz = track('waltz', 87);
 const slower = track('slower', 81);
 const other = track('other', 128);
@@ -91,60 +90,6 @@ beforeEach(async () => {
 afterEach(() => {
     jest.useRealTimers();
     setPad(false);
-});
-
-describe('a dance', () => {
-    const dance: Partial<Settings> = { tempoMode: 'dance', dance: 'waltz', danceBars: 28 };
-
-    it('is what the teacher view says and changes, not a tempo that plays nothing', async () => {
-        const { advance, settings } = await teacher(dance);
-        await play(120);
-        expect(screen.getByLabelText('Waltz, 28 to 30 bars a minute')).toBeTruthy();
-        expect(screen.queryByText(/120/)).toBeNull();
-        await advance(600);
-        await press('1 bar a minute slower');
-        await advance(TEMPO_SETTLE_MS);
-        expect(settings().danceBars).toBe(27);
-        expect(now.selection.tempo).toBe(120);
-        expect(now.selection.listed.map(({ id }) => id)).toEqual(['waltz', 'slower']);
-    });
-
-    it('has its tracks in bars a minute in the teacher view, as in the player', async () => {
-        const { advance, settle } = await teacher({ ...dance, timerMode: 'rest', autoSkipTime: 60000, restPattern: [20000] });
-        await play(null);
-        // 87 and 81 BPM, three beats to a bar.
-        expect(screen.getByLabelText('29 bars a minute')).toBeTruthy();
-        expect(screen.getByLabelText('Next track: Track slower, 27 bars a minute')).toBeTruthy();
-        await advance(60000);
-        await settle();
-        expect(screen.getByLabelText('Next track, 27 bars a minute')).toBeTruthy();
-        expect(screen.getByText('Next bars')).toBeTruthy();
-        await advance(16000);
-        expect(screen.getByText('27 bars')).toBeTruthy();
-        expect(screen.queryByText(/BPM/)).toBeNull();
-    });
-
-    it('that no track has is said in the teacher view', async () => {
-        await teacher({ ...dance, dance: 'jive', danceBars: 42 });
-        await play(null);
-        expect(screen.getByLabelText('No tracks for Jive, 42 to 44 bars a minute. The tracks from before play on')).toBeTruthy();
-    });
-
-    it('is changed with the remote by a bar a minute, and the large display says so', async () => {
-        const { advance, settings } = await teacher(dance);
-        await play(120);
-        await remote('down');
-        expect(screen.getByRole('button', { name: /^Slower\. 27 to 29 bars\. From the next track/ })).toBeTruthy();
-        await advance(TEMPO_SETTLE_MS);
-        expect(settings().danceBars).toBe(27);
-        expect(now.selection.tempo).toBe(120);
-        expect(now.nextTrack?.id).toBe('slower');
-        // 60 BPM: nothing is that slow here.
-        for (let bars = 27; bars > 20; bars--) await remote('down');
-        await advance(TEMPO_SETTLE_MS);
-        expect(screen.getByRole('button', { name: /^No tracks\. 20 to 22 bars\. The tracks from before play on/ })).toBeTruthy();
-        expect(now.phase).toBe('playing');
-    });
 });
 
 describe('the large display of the remote', () => {

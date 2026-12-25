@@ -4,6 +4,8 @@ import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { TrackFilterHeader } from '../components/TrackFilterHeader';
 import { TrackListItem } from '../components/TrackListItem';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
+import { SpotifyLink } from '../components/spotify/SpotifyLink';
+import { SpotifyLogo } from '../components/spotify/SpotifyLogo';
 import { UndoToast } from '../components/UndoToast';
 import { useRetry } from '../components/player/useRetry';
 import {
@@ -26,30 +28,33 @@ import {
 import { NowPlayingContext } from '../context/NowPlayingContext';
 import { SettingsContext } from '../context/SettingsContext';
 import { SetupsContext } from '../context/SetupsContext';
+import { TagsContext } from '../context/TagsContext';
+import { TempoMode } from '../engine/patterns';
 import { planOrder } from '../engine/tempoPlan';
-import { DanceChoice, danceOf, danceWindow, trackBars, windowText } from '../helpers/dances';
 import { countOf } from '../helpers/format';
-import { TempoChoice } from '../helpers/settings';
-import { setupInUse, unbroken } from '../helpers/setups';
+import { setupInUse } from '../helpers/setups';
+import { playlistPlace } from '../helpers/spotifyLinks';
 import { closestTempo, middleTempo, tempoLimits } from '../helpers/tempo';
-import { filterByTempo, filterByWindows, queueAfter } from '../helpers/trackSelection';
+import { filterByTempo, queueAfter } from '../helpers/trackSelection';
 import { TrackObject } from '../helpers/types';
 import { useCurrentRoute } from '../navigation';
-import { useDanceTempo } from '../helpers/useDanceTempo';
 import { usePlaylistTracks } from '../helpers/usePlaylistTracks';
 import { useSettingsNow } from '../helpers/useSettingsNow';
 import { useTempoStepper } from '../helpers/useTempoStepper';
 import { MIN_TOUCH_SIZE, colors, radii, spacing } from '../theme';
 
+/** The screens over this one that close with a tap where something can be pressed here. */
+const ENDED_BY_A_TAP = ['Setups', 'TagTracks', 'Tempo', 'TempoPattern', 'YourTags'];
+
 const SKELETON_WIDTHS = [160, 120, 180, 140, 170, 130, 150, 110];
 
 interface Row {
     track: TrackObject;
-    /** The step of the tempo pattern it is played for; null under one tempo. */
+    /** The step of the pattern it is played for; null under one tempo. */
     step: number | null;
 }
 
-/** The list's first item: how many tracks there are, and "Any tempo". It stays in view while the rest scrolls. */
+/** The list's first item: how many tracks there are, "Any tempo" and "Tag tracks". It stays in view while the rest scrolls. */
 const COUNT = 'count';
 
 /** The most rows to draw before the list is shown. Past these the way to the playing track takes a few steps. */
@@ -58,9 +63,9 @@ const MOST_AT_ONCE = 100;
 export const TrackScreen = ({ route, navigation }: any) => {
     const { id: playlistId, name }: { id: string; name: string } = route.params.parent;
     const { status, message, tracks, reload } = usePlaylistTracks(playlistId);
-    const { selectTrack, playShuffled, playInOrder, chooseTempo, applySettings, selection } = useContext(NowPlayingContext);
-    const settings = useContext(SettingsContext);
-    const { bpmRange, tempoMode, setTempoMode, tempoPattern, setDanceHalfDouble } = settings;
+    const { selectTrack, playShuffled, playInOrder, chooseTempo, selection } = useContext(NowPlayingContext);
+    const { bpmRange, tempoMode, setTempoMode, patternSteps } = useContext(SettingsContext);
+    const { trackTags, tagsOf } = useContext(TagsContext);
     const nowPlaying = useNowPlayingView();
     const { retry, retrying } = useRetry();
     const connectionLost = nowPlaying.status === 'disconnected';
@@ -73,7 +78,6 @@ export const TrackScreen = ({ route, navigation }: any) => {
     // not this screen is still open.
     const source = useMemo(() => ({ id: playlistId, name, tracks }), [playlistId, name, tracks]);
     const pattern = tempoMode === 'pattern';
-    const isDance = tempoMode === 'dance';
 
     // While the queue comes from this playlist, its tempo and its list are the
     // engine's, also when they were changed in the player or in Settings.
@@ -87,25 +91,20 @@ export const TrackScreen = ({ route, navigation }: any) => {
         ...limits,
         onChoose: tempo => chooseTempo(tempo, source),
     });
-    const { shown: tempo, cancel, choose, flush } = stepper;
-    const { stepper: bars, choice: danceChoice, windows } = useDanceTempo();
-    const { flush: flushBars } = bars;
-    const pending = isDance ? bars.pending : stepper.pending;
-    /** The tracks at the tempo that is on screen: the dance's, or the one that is chosen. */
-    const atTempo = useCallback((list: readonly TrackObject[]) => (
-        windows ? filterByWindows(list, windows) : filterByTempo(list, tempo, bpmRange)
-    ), [windows, tempo, bpmRange]);
+    const { shown: tempo, pending, cancel, choose, flush } = stepper;
 
     // The saved setup these settings are, until one of them is changed.
     const { setups, lastUsed } = useContext(SetupsContext);
-    const inUse = setupInUse(setups, useSettingsNow(tempo, danceChoice.bars), lastUsed[playlistId]);
+    const inUse = setupInUse(setups, useSettingsNow(tempo), lastUsed[playlistId]);
     const setupName = setups.length === 0 ? undefined : inUse ? `Setup: ${inUse.name}` : null;
     useAnnouncement(setupName ?? '');
-    // A double tap on a setup comes back here with its second tap.
-    const justBack = useJustMoved(inFront === 'Setups' ? 'setups' : 'tracks');
+    // A double tap on a setup, or on the button that ends a screen, comes back here with its second tap.
+    const justBack = useJustMoved(inFront !== undefined && ENDED_BY_A_TAP.includes(inFront) ? 'there' : 'tracks');
 
     // Both buttons with their longest names on one line, in points at normal text size.
     const oneLine = useFits(326, 2 * spacing.lg);
+    // The count, "Any tempo" and "Tag tracks" beside each other.
+    const roomForTagTracks = useFits(300, 2 * spacing.lg);
     const largeText = useLargeText();
     const lowWindow = useLowWindow();
 
@@ -122,16 +121,16 @@ export const TrackScreen = ({ route, navigation }: any) => {
 
     const rows = useMemo<Row[]>(() => {
         if (pattern) {
-            return planOrder(tracks, tempoPattern, bpmRange);
+            return planOrder(tracks, patternSteps, bpmRange, trackTags);
         }
         if (!own || pending) {
-            return atTempo(inOrder).map(track => ({ track, step: null }));
+            return filterByTempo(inOrder, tempo, bpmRange).map(track => ({ track, step: null }));
         }
         // A track whose tempo was corrected out of the window stays while it is in the queue.
         const listed = new Set(selection.listed.map(track => track.id));
-        const fitting = new Set(atTempo(inOrder));
+        const fitting = new Set(filterByTempo(inOrder, tempo, bpmRange));
         return inOrder.filter(track => fitting.has(track) || listed.has(track.id)).map(track => ({ track, step: null }));
-    }, [pattern, tracks, inOrder, tempoPattern, bpmRange, own, pending, atTempo, selection.listed]);
+    }, [pattern, tracks, inOrder, patternSteps, bpmRange, trackTags, own, pending, tempo, selection.listed]);
 
     const none = rows.length === 0;
     // With no step of the pattern or no track in the window, the slider being
@@ -180,37 +179,34 @@ export const TrackScreen = ({ route, navigation }: any) => {
         // A tempo that was pressed a moment ago is what these rows show; the
         // pick takes it along.
         cancel();
-        flushBars();
         const listed = rows.map(row => row.track);
         if (pattern) {
             selectTrack(picked.track, source, [], own ? selection.tempo : null, listed, picked.step);
         } else {
             // A track whose tempo was corrected out of the window is still in the
             // list while it is in the queue. It is not played from here again.
-            const fitting = new Set(atTempo(listed).concat(picked.track).map(track => track.id));
+            const fitting = new Set(filterByTempo(listed, tempo, bpmRange).concat(picked.track).map(track => track.id));
             const queue = queueAfter(listed, index).filter(track => fitting.has(track.id));
-            selectTrack(picked.track, source, queue, isDance && !own ? null : tempo, listed.filter(track => fitting.has(track.id)));
+            selectTrack(picked.track, source, queue, tempo, listed.filter(track => fitting.has(track.id)));
         }
-    }, [rows, cancel, flushBars, pattern, isDance, selectTrack, source, own, selection.tempo, tempo, atTempo]);
+    }, [rows, cancel, pattern, selectTrack, source, own, selection.tempo, tempo, bpmRange]);
 
     const onPressTrack = useCallback((_track: TrackObject, index: number) => {
         playFrom(index);
         logEvent(getAnalytics(), 'click_track');
     }, [playFrom]);
 
-    const onCorrectBpm = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
+    const onEdit = useCallback((track: TrackObject) => navigation.navigate('Tempo', { parent: track }), [navigation]);
 
     const onPlay = () => {
         // A tempo that was pressed a moment ago counts.
         cancel();
-        flushBars();
         playInOrder(source, tempo);
         logEvent(getAnalytics(), 'play');
     };
 
     const onShuffle = () => {
         cancel();
-        flushBars();
         playShuffled(source, tempo);
         logEvent(getAnalytics(), 'shuffle');
     };
@@ -220,36 +216,23 @@ export const TrackScreen = ({ route, navigation }: any) => {
         logEvent(getAnalytics(), 'set_tempo', { value });
     };
 
-    const onChangeMode = (mode: TempoChoice) => {
+    const onChangeMode = (mode: TempoMode) => {
         flush();
-        flushBars();
         setTempoMode(mode);
         logEvent(getAnalytics(), 'set_tempo_mode', { mode });
     };
 
     const onAnyTempo = () => {
         cancel();
-        if (isDance) {
-            bars.cancel();
-            setTempoMode('single');
-            // What another playlist plays, and its tempo, is not changed from here.
-            if (own) applySettings({ ...settings, tempoMode: 'single' }, { tempo: null, source });
-            return;
-        }
         chooseTempo(null, source);
     };
 
     const editTempos = () => navigation.navigate('TempoPattern', { tracks });
-    const chooseDance = () => {
-        // Bars that wait to be stored belong to the dance of now, not to the next one.
-        flushBars();
-        navigation.navigate('Dances', { tracks });
-    };
     const editRests = () => navigation.navigate('RestPattern');
+    const openTagTracks = () => navigation.navigate('TagTracks', { parent: { id: playlistId, name }, tracks });
     const openSetups = () => {
         // A tempo that was pressed a moment ago counts.
         flush();
-        flushBars();
         navigation.navigate('Setups', { parent: { id: playlistId, name }, tracks });
     };
 
@@ -322,13 +305,14 @@ export const TrackScreen = ({ route, navigation }: any) => {
         if (pattern) {
             return `${rows.length} of ${total}, ${shuffled && nowPlaying.track !== undefined ? 'shuffled' : 'in pattern order'}`;
         }
-        const of = tempo === null && !isDance ? total : `${rows.length} of ${total}`;
-        if (connectionLost && isDance) return `${of} · ${danceOf(danceChoice.dance).name}`;
+        const of = tempo === null ? total : `${rows.length} of ${total}`;
         if (connectionLost && tempo !== null) return `${of} · ${tempo} to ${tempo + bpmRange} BPM`;
         return shuffled && rows.length > 1 ? `${of}, shuffled` : of;
     };
 
-    const showsAny = !connectionLost && !pattern && (isDance || tempo !== null) && !none;
+    const showsAny = !connectionLost && !pattern && tempo !== null && !none;
+    // Beside the other two, or a longer count, only the symbol has room.
+    const roomForLogo = !showsAny && !pattern && roomForTagTracks;
     const count = (
         <View
             testID="list-count"
@@ -338,7 +322,11 @@ export const TrackScreen = ({ route, navigation }: any) => {
             style={styles.count}
         >
             <AppText variant="secondary" color="textMuted" accessibilityLiveRegion="polite" style={styles.fill}>{countText()}</AppText>
+            <SpotifyLogo icon={!roomForLogo} style={styles.logo} />
             {showsAny && <Button title="Any tempo" variant="quiet" size="compact" onPress={onAnyTempo} style={styles.any} />}
+            {roomForTagTracks
+                ? <Button title="Tag tracks" icon="tag-outline" variant="tonal" size="compact" onPress={openTagTracks} />
+                : <IconButton icon="tag-outline" iconSize={20} label="Tag tracks" variant="filled" onPress={openTagTracks} />}
         </View>
     );
 
@@ -387,8 +375,6 @@ export const TrackScreen = ({ route, navigation }: any) => {
                         <TrackFilterHeader
                             stepper={stepper}
                             limits={limits}
-                            bars={bars}
-                            onChooseDance={chooseDance}
                             onChangeMode={onChangeMode}
                             onSlideEnd={onSlideEnd}
                             onEditTempos={editTempos}
@@ -402,36 +388,36 @@ export const TrackScreen = ({ route, navigation }: any) => {
                         item={item.track}
                         index={index - 1}
                         step={item.step}
-                        bars={isDance ? trackBars(item.track.tempo, danceChoice) : null}
+                        tags={tagsOf(item.track.id)}
                         playing={nowPlaying.uri === item.track.uri && moving}
                         paused={nowPlaying.uri === item.track.uri && standing}
                         onPress={onPressTrack}
-                        onCorrectBpm={onCorrectBpm}
+                        onEdit={onEdit}
                     />
                 ))}
-                ListFooterComponent={none && isDance ? (
-                    <NoDanceTracks
-                        tracks={tracks}
-                        choice={danceChoice}
-                        carriesOn={active}
-                        onHalfDouble={() => setDanceHalfDouble(true)}
-                        onChooseDance={chooseDance}
-                        onAny={onAnyTempo}
-                    />
-                ) : none ? (
-                    <NoTracks
-                        tracks={tracks}
-                        tempo={pattern ? null : tempo}
-                        range={bpmRange}
-                        carriesOn={active}
-                        onGoTo={choose}
-                        onAny={onAnyTempo}
-                        onEditTempos={editTempos}
-                    />
-                ) : (
-                    <AppText variant="secondary" color="textMuted" align="center" style={styles.tip}>
-                        Wrong BPM on a track? Hold its row to correct it.
-                    </AppText>
+                ListFooterComponent={(
+                    <>
+                        {none ? (
+                            <NoTracks
+                                tracks={tracks}
+                                tempo={pattern ? null : tempo}
+                                range={bpmRange}
+                                carriesOn={active}
+                                onGoTo={choose}
+                                onAny={onAnyTempo}
+                                onEditTempos={editTempos}
+                            />
+                        ) : (
+                            <AppText variant="secondary" color="textMuted" align="center" style={styles.tip}>
+                                Hold a track for its tags, or to correct its BPM.
+                            </AppText>
+                        )}
+                        <View style={styles.end}>
+                            {/* All of it: the header cuts a long name. */}
+                            <AppText variant="rowTitle" style={styles.fill}>{name}</AppText>
+                            <SpotifyLink place={playlistPlace(playlistId)} what="this playlist" />
+                        </View>
+                    </>
                 )}
             />
             {/* A tempo that was pressed a moment ago went with the choice that is undone. */}
@@ -459,9 +445,9 @@ const NoTracks = ({ tracks, tempo, range, carriesOn, onGoTo, onAny, onEditTempos
     if (tempo === null) {
         return (
             <View style={styles.none}>
-                <AppText variant="trackTitle" heading align="center">No tracks at these tempos</AppText>
+                <AppText variant="trackTitle" heading align="center">No tracks for this pattern</AppText>
                 <AppText variant="line" color="textMuted" align="center" style={styles.noneText}>
-                    {`No track in this playlist is at any tempo of the pattern.${goesOn}`}
+                    {`No track in this playlist fits a step of the pattern.${goesOn}`}
                 </AppText>
                 <Button title="Edit the pattern" size="medium" onPress={onEditTempos} style={styles.noneAction} />
             </View>
@@ -485,45 +471,6 @@ const NoTracks = ({ tracks, tempo, range, carriesOn, onGoTo, onAny, onEditTempos
     );
 };
 
-interface NoDanceTracksProps {
-    tracks: TrackObject[];
-    choice: DanceChoice;
-    carriesOn: boolean;
-    onHalfDouble: () => void;
-    onChooseDance: () => void;
-    onAny: () => void;
-}
-
-/** No track has the tempo of the dance. It may be saved at half or double that. */
-const NoDanceTracks = ({ tracks, choice, carriesOn, onHalfDouble, onChooseDance, onAny }: NoDanceTracksProps) => {
-    const others = choice.halfDouble ? [] : [
-        { factor: 0.5, name: 'half that' },
-        { factor: 2, name: 'double that' },
-    ].flatMap(({ factor, name }) => {
-        const window = danceWindow(choice, factor);
-        const count = filterByWindows(tracks, [window]).length;
-        return count > 0 ? [`${countOf(count, 'track')} ${count === 1 ? 'is' : 'are'} saved at ${name}, ${windowText(window)}.`] : [];
-    });
-    const { min, max } = danceWindow(choice);
-    const closest = closestTempo(tracks, min, max - min);
-    const texts = [
-        ...(others.length > 0 ? others : [closest === null ? 'No track in this playlist has a BPM yet.' : `The closest tempo in this playlist is ${closest} BPM, ${trackBars(closest, choice)} bars a minute.`]),
-        ...(carriesOn ? ['What is playing now carries on.'] : []),
-    ];
-    return (
-        <View style={styles.none}>
-            <AppText variant="trackTitle" heading align="center" accessibilityLiveRegion="polite">
-                {`No tracks at ${windowText(danceWindow(choice))}`}
-            </AppText>
-            <AppText variant="line" color="textMuted" align="center" style={styles.noneText}>{unbroken(texts.join(' '))}</AppText>
-            {others.length > 0
-                ? <Button title="Include those too" size="medium" onPress={onHalfDouble} style={styles.noneAction} />
-                : <Button title="Choose another dance" size="medium" onPress={onChooseDance} style={styles.noneAction} />}
-            <Button title={`Any tempo, all ${countOf(tracks.length, 'track')}`} variant="quiet" onPress={onAny} style={styles.noneSecond} />
-        </View>
-    );
-};
-
 const styles = StyleSheet.create({
     list: { paddingBottom: spacing.sm },
     skeleton: { flex: 1, overflow: 'hidden' },
@@ -532,11 +479,15 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         backgroundColor: colors.ground,
         flexDirection: 'row',
+        gap: spacing.xs,
         // As high as with "Any tempo" in it.
         minHeight: MIN_TOUCH_SIZE,
         paddingHorizontal: spacing.lg,
+        paddingVertical: 2,
     },
     fill: { flex: 1 },
+    logo: { marginHorizontal: spacing.sm },
+    end: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, marginBottom: spacing.sm, paddingHorizontal: spacing.lg },
     setups: {
         alignItems: 'center',
         backgroundColor: colors.border,

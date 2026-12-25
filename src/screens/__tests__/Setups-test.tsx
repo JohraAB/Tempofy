@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import { track } from '../../engine/testing/harness';
 import { getPlaylistTracks } from '../../helpers/data';
 import { useCurrentRoute } from '../../navigation';
@@ -58,7 +59,7 @@ const rows = () => screen.queryAllByRole('button', { name: /(\d+|no) BPM$/ }).ma
 
 const base = { ...defaultSettings, autoSkipTime: 60000, restPattern: [20000] };
 const children = { id: '1', name: 'Children 17:00', ...captureSetup({ ...base, timerMode: 'skip', autoSkipTime: 45000, bpmRange: 3 }, 128) };
-const finals = { id: '2', name: 'Final rounds', ...captureSetup({ ...base, timerMode: 'rest', tempoMode: 'pattern', tempoPattern: [150, 110], restPattern: [20000, 60000], afterRest: 'sameTrack' }, null) };
+const finals = { id: '2', name: 'Final rounds', ...captureSetup({ ...base, timerMode: 'rest', tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]), restPattern: [20000, 60000], afterRest: 'sameTrack' }, null) };
 const evening = { id: '3', name: 'Practice evening', ...captureSetup({ ...base, timerMode: 'off' }, null) };
 
 const open = async (setups: object[] = [children, finals, evening], options: ScreenOptions = {}, lastUsed = {}) => {
@@ -110,9 +111,19 @@ it('loads a tempo pattern with its rests', async () => {
     const { settings } = await open();
     await press('Setups');
     await press(/^Final rounds/);
-    expect(settings()).toMatchObject({ tempoMode: 'pattern', tempoPattern: [150, 110], timerMode: 'rest', restPattern: [20000, 60000], afterRest: 'sameTrack' });
+    expect(settings()).toMatchObject({ tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]), timerMode: 'rest', restPattern: [20000, 60000], afterRest: 'sameTrack' });
     expect(screen.getByText('Setup: Final rounds')).toBeTruthy();
     expect(rows()).toEqual(['fast', 'slow']);
+});
+
+it('says the steps of a pattern with their tags, and that one is deleted', async () => {
+    const steps = [{ count: 2, tempo: 128, tag: 'e' }, { count: 1, tempo: null, tag: 'x' }];
+    const tagged = { id: '4', name: 'Tagged', ...captureSetup({ ...base, timerMode: 'off', tempoMode: 'pattern', patternSteps: steps }, null) };
+    await open([tagged], { tags: { tags: [{ id: 'e', name: 'Easy' }], tracks: {}, gone: { x: 'Swing' } } });
+    await press('Setups');
+    expect(button(/^Tagged, Pattern 2 × 128 BPM Easy, then 1 × Swing \(deleted\), Timer off/)).toBeTruthy();
+    await press('Change Tagged');
+    expect(screen.getByText('2 × 128 BPM Easy, then 1 × Swing (deleted)')).toBeTruthy();
 });
 
 it('goes back to any tempo with a setup that has none', async () => {
@@ -287,6 +298,34 @@ it('keeps what was queued when no track fits the setup', async () => {
     await press(/^Final rounds/);
     expect(screen.getByText('No tracks between 148 and 149 BPM')).toBeTruthy();
     expect(next.queue).toEqual(before);
+});
+
+describe('a setup that was saved with a dance in 5.0', () => {
+    const old = (dance: string, bars: number) => ({ ...evening, id: '4', name: 'Old class', tempo: { mode: 'dance', dance, bars, halfDouble: true } });
+
+    it('opens as one tempo with the same tracks, beside the other setups', async () => {
+        const { settings } = await open([children, old('chaChaCha', 30), evening]);
+        await press('Setups');
+        expect(screen.getByRole('button', { name: /^Old class.*120 to 128 BPM/ })).toBeTruthy();
+        expect(screen.getByRole('button', { name: /^Children 17:00/ })).toBeTruthy();
+        await press(/^Old class/);
+        expect(settings()).toMatchObject({ tempoMode: 'single', bpmRange: 8, timerMode: 'off' });
+        expect(rows()).toEqual(['mid']);
+        expect(screen.getByText('Setup: Old class')).toBeTruthy();
+        expect(screen.getByLabelText('Only play tracks at 120 to 128 BPM')).toBeTruthy();
+        // It is stored as what it is now.
+        expect(JSON.parse((await AsyncStorage.getItem('setups'))!).setups.map(({ tempo }: { tempo: object }) => tempo))
+            .toEqual([children.tempo, { mode: 'single', tempo: 120, range: 8 }, evening.tempo]);
+    });
+
+    it('says where the nearest tracks are when the playlist has none at that tempo', async () => {
+        await open([old('waltz', 28)]);
+        await press('Setups');
+        await press(/^Old class/);
+        expect(screen.getByText('No tracks between 84 and 90 BPM')).toBeTruthy();
+        await press('Go to 110 BPM');
+        expect(rows()).toEqual(['slow']);
+    });
 });
 
 it('is quiet about it when only the mark of the last one used could not be saved', async () => {

@@ -1,3 +1,4 @@
+import { stepsFromTempos } from '../patterns';
 import { EngineConfig, PlaybackEngine } from '../engine';
 import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 import { PlayingSpotify, numbers } from '../testing/spotify';
@@ -83,8 +84,8 @@ it('no fade and no signal comes while it catches up, and the sound never stays d
     const changes: Partial<EngineConfig>[] = [
         { timerMode: 'off' }, { timerMode: 'skip' }, { timerMode: 'rest' }, { timerMode: 'rest', autoSkipTime: 20000 }, { autoSkipTime: 15000 },
         { timerMode: 'skip', autoSkipTime: 90000 }, { restPattern: [5000] }, { restPattern: [10000, 40000] }, { afterRest: 'sameTrack' },
-        { softTransitions: false }, { softTransitions: true }, { windows: [{ min: 110, max: 130 }] }, { windows: null },
-        { tempoMode: 'pattern' }, { tempoMode: 'single' }, { tempoPattern: [150, 110] }, { tempoPattern: [140, 100] },
+        { softTransitions: false }, { softTransitions: true }, { bpmRange: 20 }, { bpmRange: baseConfig.bpmRange },
+        { tempoMode: 'pattern' }, { tempoMode: 'single' }, { patternSteps: stepsFromTempos([150, 110]) }, { patternSteps: stepsFromTempos([140, 100]) },
     ];
     const faults: string[] = [];
     let caughtUp = 0;
@@ -168,8 +169,6 @@ describe('Undo', () => {
     it.each<[string, (engine: PlaybackEngine) => void]>([
         ['a setup with a tempo', engine => engine.configure(baseConfig, { tempo: 110, source: sourceOf(many) })],
         ['a setup with a tempo that no track has', engine => engine.configure(baseConfig, { tempo: 300, source: sourceOf(many) })],
-        ['a dance', engine => engine.configure({ ...baseConfig, windows: [{ min: 110, max: 116 }] })],
-        ['a setup with a dance', engine => engine.configure({ ...baseConfig, windows: [{ min: 110, max: 116 }] }, { tempo: null, source: sourceOf(many) })],
     ])('ends when %s is chosen: the queue from before is not brought back', async (_name, choose) => {
         const { engine, snapshot, advance, player } = await tapped();
         choose(engine);
@@ -183,15 +182,14 @@ describe('Undo', () => {
     });
 
     it('ends when the remote moves the tempo pattern', async () => {
-        const { engine, snapshot } = await tapped({ tempoMode: 'pattern', tempoPattern: [150, 110] });
-        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [145, 105] });
+        const { engine, snapshot } = await tapped({ tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', patternSteps: stepsFromTempos([145, 105]) });
         expect(snapshot().undo).toBeNull();
     });
 
     it('stays when the same settings come once more, as after each choice', async () => {
-        const windows = [{ min: 100, max: 116 }];
-        const { engine, snapshot } = await tapped({ windows });
-        engine.configure({ ...baseConfig, windows: windows.map(window => ({ ...window })) });
+        const { engine, snapshot } = await tapped();
+        engine.configure({ ...baseConfig, restPattern: [...baseConfig.restPattern], patternSteps: [...baseConfig.patternSteps] });
         expect(snapshot().undo?.track.id).toBe('t0');
     });
 });

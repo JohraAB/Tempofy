@@ -1,9 +1,11 @@
 import React, { useContext } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { act } from '@testing-library/react-native';
+import { stepsFromTempos } from '../../engine/patterns';
 import * as link from '../../../modules/watch-link';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
 import { track } from '../../engine/testing/harness';
+import { NO_TAGS } from '../../helpers/tags';
 import { ScreenOptions, renderScreen } from '../../screens/testing/harness';
 import { WatchBridge } from '../WatchBridge';
 import { WatchCommand, WatchState } from '../protocol';
@@ -157,8 +159,36 @@ it('chooses one of the tempos that has tracks', async () => {
     expect(await press('tempo', { bpm: 90 })).toBe('late');
 });
 
-it('offers no tempo under a tempo pattern', async () => {
-    await start({ settings: { tempoMode: 'pattern', tempoPattern: [128, 150] } });
+it('says the step, its tag and which track of it, and what comes next in a rest', async () => {
+    const tags = { ...NO_TAGS, tags: [{ id: 'e', name: 'Easy' }, { id: 'l', name: 'Slow blues for later' }, { id: 'j', name: 'Jazz', parent: 'l' }], tracks: { a: ['e'], b: ['e'], fast: ['j'] } };
+    const steps = [{ count: 2, tempo: 128, tag: 'e' }, { count: 1, tempo: null, tag: 'j' }];
+    const view = await renderScreen(<><Spy /><WatchBridge /></>, { tags, settings: { tempoMode: 'pattern', patternSteps: steps } });
+    await act(async () => {
+        now.playInOrder(source, null);
+        await jest.advanceTimersByTimeAsync(0);
+    });
+    await view.settle();
+    expect(shown()).toMatchObject({ title: 'Track a', step: 'Step 1 of 2 · Easy', turn: '1 of 2', tempo: null });
+    await view.advance(60000);
+    await view.settle();
+    expect(shown()).toMatchObject({ status: 'resting', title: 'Track b', step: 'Step 1 of 2 · Easy', turn: '2 of 2' });
+    await view.advance(22000);
+    expect(shown()).toMatchObject({ status: 'playing', title: 'Track b' });
+    await view.advance(60000);
+    await view.settle();
+    expect(shown()).toMatchObject({ title: 'Track fast', step: 'Step 2 of 2 · Slow blues…/Jazz', turn: null });
+});
+
+it('says the tempo of a step without a tag, and no step with one tempo', async () => {
+    await start({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([128, 150]) } });
+    expect(shown()).toMatchObject({ step: 'Step 1 of 2 · 128 BPM', turn: null });
+    jest.clearAllMocks();
+    await start();
+    expect(shown()).toMatchObject({ step: null, turn: null });
+});
+
+it('offers no tempo under a pattern', async () => {
+    await start({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([128, 150]) } });
     expect(shown().tempo).toBeNull();
 });
 
@@ -193,12 +223,4 @@ it('answers what it does not know', async () => {
     await act(async () => { answer = mockSend?.('{"name":"explode"}'); });
     expect(answer).toBe('unknown');
     expect(link.isWatchLinkAvailable).toBe(true);
-});
-
-it('offers no tempo while a dance is played: the dance decides what comes', async () => {
-    const view = await start({ settings: { tempoMode: 'dance', dance: 'waltz', danceBars: 28 } });
-    expect(shown().tempo).toBeNull();
-    expect(await press('tempo', { bpm: 128 })).not.toBe('done');
-    await view.setSetting('tempoMode', 'single');
-    expect(shown().tempo).not.toBeNull();
 });

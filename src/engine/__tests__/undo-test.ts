@@ -1,3 +1,4 @@
+import { stepsFromTempos } from '../patterns';
 import { UNDO_MS } from '../engine';
 import { baseConfig, setup, sourceOf, track } from '../testing/harness';
 
@@ -188,7 +189,7 @@ describe('after an undo it is as if the wrong choice had never been made', () =>
             ctx.engine.playInOrder(many, 100);
         }],
         ['shuffled', {}, ctx => ctx.engine.playShuffled(many, null)],
-        ['under a tempo pattern', { config: { tempoMode: 'pattern', tempoPattern: [120, 100] } }, ctx => ctx.engine.playInOrder(many, null)],
+        ['under a tempo pattern', { config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([120, 100]) } }, ctx => ctx.engine.playInOrder(many, null)],
         ['with soft transitions', { leadMs: 1200 }, ctx => ctx.engine.playInOrder(many, null)],
         ['with the timer off', { config: { timerMode: 'off' } }, ctx => ctx.engine.playInOrder(many, null)],
     ];

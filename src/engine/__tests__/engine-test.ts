@@ -1,3 +1,4 @@
+import { stepsFromTempos } from '../patterns';
 import { AfterRest, TimerMode } from '../../helpers/types';
 import { CALL_ABANDON_MS, EngineConfig, QUEUE_AHEAD, QUEUE_AHEAD_MS, TRACK_CHANGE_GUARD_MS } from '../engine';
 import { baseConfig, setup, sourceOf, track } from '../testing/harness';
@@ -481,7 +482,7 @@ describe('with the timer off', () => {
     it('goes on in the order of the steps of a tempo pattern', async () => {
         const fast = [track('f1', 150), track('f2', 151)];
         const slow = [track('s1', 110), track('s2', 111)];
-        const ctx = await started(sourceOf([...fast, ...slow]), 0, { config: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+        const ctx = await started(sourceOf([...fast, ...slow]), 0, { config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } });
         const seen = [onNow(ctx)];
         for (let count = 0; count < 4; count++) {
             await playOn(ctx, LENGTH);
@@ -2359,21 +2360,9 @@ describe('the queue follows the tempo filter from anywhere', () => {
         expect(snapshot().queue).toEqual([slow2, mid, fast1, fast2]);
     });
 
-    it('a new range leaves the queue of a dance alone', async () => {
-        const windows = [{ min: 150, max: 152 }];
-        const { engine, snapshot } = await started({ config: { windows } });
-        engine.setTempo(100);
-        const { queue, selection } = snapshot();
-        expect(queue).toEqual([fast1, fast2]);
-
-        engine.configure({ ...baseConfig, windows, bpmRange: 1 });
-
-        expect(snapshot().selection.revision).toBe(selection.revision);
-    });
-
     it('settings that come with a tempo rebuild the queue once, from both', async () => {
         const other = sourceOf([track('x', 150), track('y', 158)], 'playlist-2');
-        const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', tempoPattern: [150, 100] } });
+        const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 100]) } });
 
         engine.configure({ ...baseConfig, tempoMode: 'single', bpmRange: 1 }, { tempo: 150, source: other });
 
@@ -2382,7 +2371,7 @@ describe('the queue follows the tempo filter from anywhere', () => {
     });
 
     it('settings that come with a tempo no track has leave the queue as it was, not half changed', async () => {
-        const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', tempoPattern: [150, 100] } });
+        const { engine, snapshot } = await started({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 100]) } });
         const before = snapshot().queue;
 
         engine.configure({ ...baseConfig, tempoMode: 'single' }, { tempo: 300, source: playlist });
@@ -2470,7 +2459,7 @@ describe('the queue follows the tempo filter from anywhere', () => {
         });
 
         it('is still known after a pick in a tempo pattern', async () => {
-            const { engine, flush, snapshot } = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+            const { engine, flush, snapshot } = setup({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } });
             engine.selectTrack(list.tracks[3], list, [], null, [1, 0, 3, 2, 5, 4].map(index => list.tracks[index]), 0);
             await flush();
             // The rows below it.
@@ -2489,7 +2478,7 @@ describe('the tempo pattern', () => {
     const s2 = track('s2', 112);
     const other = track('other', 130);
     const playlist = sourceOf([s1, s2, other, f1, f2]);
-    const patternMode = { tempoMode: 'pattern' as const, tempoPattern: [150, 110] };
+    const patternMode = { tempoMode: 'pattern' as const, patternSteps: stepsFromTempos([150, 110]) };
 
     /** Plays `count` tracks by pressing Next, and gives the ids in the order they came. */
     const playThrough = async (ctx: ReturnType<typeof setup>, count: number) => {
@@ -2547,7 +2536,7 @@ describe('the tempo pattern', () => {
     });
 
     it('passes over a step with no matching tracks', async () => {
-        const ctx = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 200, 110] } });
+        const ctx = setup({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 200, 110]) } });
         ctx.engine.playShuffled(playlist, null);
         await ctx.flush();
 
@@ -2557,7 +2546,7 @@ describe('the tempo pattern', () => {
 
     it('plays a three-step pattern with a repeated tempo: fast, slow, fast', async () => {
         const f3 = track('f3', 154);
-        const ctx = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 110, 150] } });
+        const ctx = setup({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110, 150]) } });
         ctx.engine.playShuffled(sourceOf([s1, s2, f1, f2, f3]), null);
         await ctx.flush();
         const played = await playThrough(ctx, 6);
@@ -2566,7 +2555,7 @@ describe('the tempo pattern', () => {
     });
 
     it('has nothing to play when no step matches any track', async () => {
-        const ctx = setup({ config: { tempoMode: 'pattern', tempoPattern: [200, 210] } });
+        const ctx = setup({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([200, 210]) } });
         ctx.engine.playShuffled(playlist, null);
         await ctx.flush();
 
@@ -2682,10 +2671,10 @@ describe('the tempo pattern', () => {
         ctx.engine.playShuffled(playlist, null);
         await ctx.flush();
 
-        ctx.engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150, 130] });
+        ctx.engine.configure({ ...baseConfig, tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 130]) });
         expect(ctx.snapshot().queue).toEqual([other, f2]);
 
-        ctx.engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150, 130], bpmRange: 1 });
+        ctx.engine.configure({ ...baseConfig, tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 130]), bpmRange: 1 });
         expect(ctx.snapshot().selection.listed).toEqual([other, f1]);
     });
 
@@ -2855,9 +2844,9 @@ describe('awkward orders found in review', () => {
         engine.chooseTempo(300, playlist);
         engine.selectTrack(f1, playlist, [f2], 300, []);
         await flush();
-        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150, 110] });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) });
         const patternQueue = snapshot().queue.length;
-        engine.configure({ ...baseConfig, tempoMode: 'single', tempoPattern: [150, 110] });
+        engine.configure({ ...baseConfig, tempoMode: 'single', patternSteps: stepsFromTempos([150, 110]) });
         expect(snapshot().queue.length).toBe(patternQueue);
         engine.next();
         await settleCue();
@@ -2875,7 +2864,7 @@ describe('awkward orders found in review', () => {
         const f3 = track('f3', 154);
         const s1 = track('s1', 110);
         const s2 = track('s2', 112);
-        const ctx = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 110, 150] } });
+        const ctx = setup({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110, 150]) } });
         ctx.engine.playShuffled(sourceOf([s1, s2, f1, f2, f3]), null);
         await ctx.flush();
         const played = [ctx.snapshot().currentTrack?.id];
@@ -2975,13 +2964,13 @@ describe('awkward orders found in review', () => {
     it('a pattern that no track fits keeps the queue but shows no step for it', async () => {
         const f1 = track('f1', 150);
         const s1 = track('s1', 110);
-        const pattern = { ...baseConfig, tempoMode: 'pattern' as const, tempoPattern: [150, 110] };
+        const pattern = { ...baseConfig, tempoMode: 'pattern' as const, patternSteps: stepsFromTempos([150, 110]) };
         const { engine, flush, snapshot } = setup({ config: pattern });
         engine.playShuffled(sourceOf([f1, s1]), null);
         await flush();
         const queue = snapshot().queue;
 
-        engine.configure({ ...pattern, tempoPattern: [60, 65] });
+        engine.configure({ ...pattern, patternSteps: stepsFromTempos([60, 65]) });
 
         expect(snapshot().queue).toEqual(queue);
         expect(snapshot().tempo).toMatchObject({ step: null, current: null, nextStep: null, next: null });
@@ -3540,7 +3529,7 @@ describe("keeping track of Spotify's queue", () => {
     }
 
     it('ordinary play for many rounds leaves one track in it', async () => {
-        const ctx = setup({ config: { tempoMode: 'pattern', tempoPattern: [120, 120] } });
+        const ctx = setup({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([120, 120]) } });
         ctx.engine.playShuffled(all, null);
         await ctx.flush();
         for (let round = 0; round < 12; round++) {
@@ -3824,7 +3813,7 @@ describe.each(RESTS)('Auto-rest after an absence in which Spotify went on by its
         it('goes on with the next step of a tempo pattern', async () => {
             const fast = ['f1', 'f2', 'f3'].map(id => track(id, 150, 100000));
             const slow = ['s1', 's2', 's3'].map(id => track(id, 110, 100000));
-            const pattern = { tempoMode: 'pattern' as const, tempoPattern: [150, 110] };
+            const pattern = { tempoMode: 'pattern' as const, patternSteps: stepsFromTempos([150, 110]) };
             const tracks = [fast[0], slow[0], fast[1], slow[1], fast[2], slow[2]];
             // On the second fast one, and Spotify on the slow one before it.
             const { advance, currentTrack, settleCue, snapshot } = await back(2, slow[0].uri, reportFirst, pattern, tracks);
@@ -4417,15 +4406,15 @@ describe('what the screens show', () => {
         const low = track('low', 109);
         const high = track('high', 115);
         const source = sourceOf([both, low, high]);
-        const config = { tempoMode: 'pattern', tempoPattern: [108, 112] } as const;
+        const config = { tempoMode: 'pattern', patternSteps: stepsFromTempos([108, 112]) } as const;
 
-        const first = setup({ config: { ...config, tempoPattern: [108, 112] } });
+        const first = setup({ config: { ...config, patternSteps: stepsFromTempos([108, 112]) } });
         first.engine.selectTrack(both, source, [], null, source.tracks, 0);
         await first.flush();
         expect(first.snapshot().tempo.step).toBe(0);
         expect(first.snapshot().nextTrack).toBe(high);
 
-        const second = setup({ config: { ...config, tempoPattern: [108, 112] } });
+        const second = setup({ config: { ...config, patternSteps: stepsFromTempos([108, 112]) } });
         second.engine.selectTrack(both, source, [], null, source.tracks, 1);
         await second.flush();
         expect(second.snapshot().tempo.step).toBe(1);
@@ -4468,7 +4457,7 @@ describe('a queued track that could not be played', () => {
     it('shows its own step of the tempo pattern', async () => {
         const quick = track('quick', 150);
         const slow = track('slow', 110);
-        const { engine, player, flush, snapshot } = setup({ config: { tempoMode: 'pattern', tempoPattern: [150, 110] } });
+        const { engine, player, flush, snapshot } = setup({ config: { tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } });
         engine.selectTrack(quick, sourceOf([quick, slow]), []);
         await flush();
         expect(snapshot().tempo).toMatchObject({ step: 0, current: 150, next: 110 });
@@ -4483,7 +4472,7 @@ describe('a queued track that could not be played', () => {
 describe('what comes next, for the screens', () => {
     const quick = track('quick', 150);
     const slow = track('slow', 110);
-    const patternOf = (tempoPattern: number[]) => ({ config: { tempoMode: 'pattern' as const, tempoPattern } });
+    const patternOf = (tempos: number[]) => ({ config: { tempoMode: 'pattern' as const, patternSteps: stepsFromTempos(tempos) } });
 
     it('is the same track again when a pattern comes back to it', async () => {
         const { engine, player, flush, snapshot } = setup(patternOf([150, 110, 110]));
@@ -4532,9 +4521,9 @@ describe('what comes next, for the screens', () => {
         engine.next();
         await flush();
         expect(snapshot().tempo).toMatchObject({ step: 2, current: 110 });
-        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150, 110] });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) });
         expect(snapshot().tempo).toMatchObject({ stepCount: 2, step: 1, current: 110 });
-        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [150] });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', patternSteps: stepsFromTempos([150]) });
         expect(snapshot().tempo).toMatchObject({ stepCount: 1, step: null, current: null });
     });
 
@@ -4546,7 +4535,7 @@ describe('what comes next, for the screens', () => {
         engine.next();
         await flush();
         expect(snapshot().tempo.step).toBe(1);
-        engine.configure({ ...baseConfig, tempoMode: 'pattern', tempoPattern: [60, 70] });
+        engine.configure({ ...baseConfig, tempoMode: 'pattern', patternSteps: stepsFromTempos([60, 70]) });
         expect(snapshot().tempo).toMatchObject({ step: null, current: null });
     });
 });
@@ -4886,7 +4875,7 @@ describe('Auto-skip: the next track, without a rest', () => {
 
     it('takes one step of a tempo pattern per track', async () => {
         const tracks = [track('f1', 150), track('s1', 110), track('f2', 151), track('s2', 111)];
-        const { engine, advance, flush, settleCue, snapshot } = setup({ config: { timerMode: 'skip', tempoMode: 'pattern', tempoPattern: [150, 110] } });
+        const { engine, advance, flush, settleCue, snapshot } = setup({ config: { timerMode: 'skip', tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } });
         engine.playShuffled(sourceOf(tracks), null);
         await flush();
         const steps = [snapshot().tempo.step];
@@ -4902,7 +4891,7 @@ describe('Auto-skip: the next track, without a rest', () => {
 describe('a tempo pattern with Auto-rest', () => {
     it.each([['nextTrack', [0, 1, 0]], ['sameTrack', [0, 0, 0]]] as const)('%s: a step moves on with the track', async (afterRest, expected) => {
         const tracks = [track('f1', 150), track('s1', 110), track('f2', 151), track('s2', 111)];
-        const { engine, advance, flush, player, settleCue, snapshot } = setup({ config: { afterRest, tempoMode: 'pattern', tempoPattern: [150, 110] } });
+        const { engine, advance, flush, player, settleCue, snapshot } = setup({ config: { afterRest, tempoMode: 'pattern', patternSteps: stepsFromTempos([150, 110]) } });
         engine.playShuffled(sourceOf(tracks), null);
         await flush();
         const steps = [snapshot().tempo.step];

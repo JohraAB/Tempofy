@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Linking, Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { logEvent } from '@react-native-firebase/analytics';
 import { NowPlayingContext } from '../../context/NowPlayingContext';
@@ -136,16 +136,15 @@ describe('WelcomeScreen, signed out', () => {
 });
 
 describe('WelcomeScreen, signed in', () => {
-    it('leads to the playlists, and to supporting Tempofy', async () => {
-        jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    it('leads to the playlists, and asks for no money', async () => {
         await render(
             <Spotify isConnected user={{ display_name: 'Alex' }}><WelcomeScreen navigation={navigation} /></Spotify>,
         );
         expect(screen.getByText('Welcome, Alex')).toBeTruthy();
         await userEvent.press(button('Show my playlists'));
         expect(navigation.navigate).toHaveBeenCalledWith('Playlist');
-        await userEvent.press(button('Read more'));
-        expect(logEvent).toHaveBeenCalledWith(undefined, 'read_more');
+        expect(screen.queryByRole('button', { name: 'Read more' })).toBeNull();
+        expect(screen.queryByText(/community|cause/)).toBeNull();
     });
 });
 
