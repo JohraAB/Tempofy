@@ -68,6 +68,8 @@ interface Pool {
     order: TrackObject[];
     /** When this round began: a track that was played since then has had its turn. */
     since: number;
+    /** The orders of rounds that were drawn and then taken back, the first one first. The next rounds are played in these. */
+    drawn: TrackObject[][];
 }
 
 interface Step extends PatternStep {
@@ -122,7 +124,7 @@ export class TempoPlan {
         steps.forEach((step) => {
             const twin = this.steps.find(({ tempo, tag }) => tempo === step.tempo && tag === step.tag);
             const all = twin?.pool.all ?? this.fitting(step);
-            this.steps.push({ ...step, pool: twin?.pool ?? { all, order: this.inOrder(all), since: 0 } });
+            this.steps.push({ ...step, pool: twin?.pool ?? { all, order: this.inOrder(all), since: 0, drawn: [] } });
         });
     }
 
@@ -210,9 +212,11 @@ export class TempoPlan {
      * The next track of the pattern, or null when no step has any. A step with
      * no tracks is passed over, and one that has played them all starts over.
      * `avoidUri` is the track played just before. It does not come again when
-     * there is another: in the step, or else in the pattern.
+     * there is another: in the step, or else in the pattern. `announcedUri` is
+     * the track that was said to be next before tags changed. Under Shuffle it
+     * goes before others of its step.
      */
-    take(avoidUri?: string): PlanEntry | null {
+    take(avoidUri?: string, announcedUri?: string): PlanEntry | null {
         const next = this.nextStep(avoidUri);
         if (!next) {
             return null;
@@ -221,11 +225,16 @@ export class TempoPlan {
         const { visit } = this;
         const rounds = this.steps.map(step => ({ pool: step.pool, order: step.pool.order, since: step.pool.since }));
         const isFree = ({ uri }: TrackObject) => uri !== avoidUri && !next.uris.includes(uri);
-        let track = pool.order.find(each => isFree(each) && (this.played.get(each.uri) ?? -1) < pool.since);
+        const isToCome = ({ uri }: TrackObject) => (this.played.get(uri) ?? -1) < pool.since;
+        const announced = this.options.shuffle ? pool.order.find(each => each.uri === announcedUri && isFree(each)) : undefined;
+        // It can have been the first of a round that was taken back.
+        const beginsRound = announced !== undefined && !isToCome(announced) && pool.drawn.length > 0;
+        let track = beginsRound ? undefined : pool.order.find(each => each === announced && isToCome(each))
+            ?? pool.order.find(each => isFree(each) && isToCome(each));
         if (!track) {
-            pool.order = this.inOrder(pool.all);
+            pool.order = pool.drawn.shift() ?? this.inOrder(pool.all);
             pool.since = this.clock;
-            track = pool.order.find(isFree) ?? pool.order[0];
+            track = (beginsRound ? announced : pool.order.find(isFree)) ?? pool.order[0];
         }
         this.visit = { step: next.step, uris: [...next.uris, track.uri] };
         const entry: PlanEntry = { track, ...this.at(next.step, this.visit.uris) };
@@ -243,8 +252,11 @@ export class TempoPlan {
         this.taken.splice(at).reverse().forEach(({ entry: { track }, visit, rounds, played }) => {
             this.visit = visit;
             rounds.forEach(({ pool, order, since }) => {
-                pool.order = order;
-                pool.since = since;
+                if (pool.since !== since) {
+                    pool.drawn.unshift(pool.order);
+                    pool.order = order;
+                    pool.since = since;
+                }
             });
             if (played === undefined) {
                 this.played.delete(track.uri);
@@ -254,27 +266,28 @@ export class TempoPlan {
         });
     }
 
-    /** Fills the steps again after tags were put on or taken off. What has been played, and the place, stay. */
-    refill(tracks: readonly TrackObject[], trackTags: TrackTags): void {
+    /**
+     * Takes in tags that were put on or taken off, and corrected tempos. What
+     * has been played, and the place, stay. When that changes which tracks fit
+     * a step, `toCome` and what was taken after it are put back.
+     *
+     * @returns whether it does
+     */
+    refill(tracks: readonly TrackObject[], trackTags: TrackTags, toCome?: PlanEntry): boolean {
         const place = new Map(this.tracks.map(({ id }, index) => [id, index]));
         this.tracks = [...tracks].sort((a, b) => (place.get(a.id) ?? place.size) - (place.get(b.id) ?? place.size));
         this.trackTags = trackTags;
-        new Map(this.steps.map(step => [step.pool, step])).forEach((step, pool) => {
-            const all = this.fitting(step);
-            if (this.options.shuffle) {
-                // Those that were there keep their order, so that the next one does not change for nothing.
-                const byUri = new Map(all.map(track => [track.uri, track]));
-                const order = pool.order.flatMap(({ uri }) => byUri.get(uri) ?? []);
-                const known = new Set(order.map(({ uri }) => uri));
-                all.filter(({ uri }) => !known.has(uri)).forEach((track) => {
-                    order.splice(Math.floor((this.options.random ?? Math.random)() * (order.length + 1)), 0, track);
-                });
-                pool.order = order;
-            } else {
-                pool.order = all;
-            }
-            pool.all = all;
+        const pools = [...new Map(this.steps.map(step => [step.pool, this.fitting(step)]))];
+        const isChanged = pools.some(([{ all }, fitting]) => all.length !== fitting.length || all.some(({ uri }, index) => uri !== fitting[index].uri));
+        if (isChanged && toCome) {
+            this.putBack(toCome);
+        }
+        pools.forEach(([pool, fitting]) => {
+            pool.all = fitting;
+            pool.order = this.renewed(pool.order, fitting);
+            pool.drawn = pool.drawn.map(order => this.renewed(order, fitting));
         });
+        return isChanged;
     }
 
     /** How many tracks the visit that is going on has now, for those of its tracks that are among `entries`. */
@@ -320,6 +333,20 @@ export class TempoPlan {
             onlyOne ??= { step, uris: [] };
         }
         return onlyOne;
+    }
+
+    /** The order of a round with the tracks that fit now. Under Shuffle those that were in it keep their order, and the others get a place. */
+    private renewed(before: readonly TrackObject[], fitting: TrackObject[]): TrackObject[] {
+        if (!this.options.shuffle) {
+            return fitting;
+        }
+        const byUri = new Map(fitting.map(track => [track.uri, track]));
+        const order = before.flatMap(({ uri }) => byUri.get(uri) ?? []);
+        const known = new Set(order.map(({ uri }) => uri));
+        fitting.filter(({ uri }) => !known.has(uri)).forEach((track) => {
+            order.splice(Math.floor((this.options.random ?? Math.random)() * (order.length + 1)), 0, track);
+        });
+        return order;
     }
 
     private fitting(step: PatternStep): TrackObject[] {

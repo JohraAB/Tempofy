@@ -14,10 +14,10 @@ jest.mock('../SpotifyContext', () => ({ AppContext: jest.requireActual<typeof im
 const saved = (name: string, tracks: object = {}) => JSON.stringify({ tags: [{ id: `id-${name}`, name }], tracks, gone: {} });
 const stored = async (user: string) => parseTags(await AsyncStorage.getItem(tagsKey(user)));
 
-const setup = async (first: { userId?: string; isConnected?: boolean } = { userId: 'anna' }) => {
-    const app = { isConnected: true, ...first };
+const setup = async (first: { userId?: string; isConnected?: boolean; restoring?: boolean } = { userId: 'anna' }) => {
+    const app = { isConnected: true, restoring: false, ...first };
     const wrapper = ({ children }: { children: React.ReactNode }) => (
-        <AppContext.Provider value={{ isConnected: app.isConnected, user: { id: app.userId } } as never}>
+        <AppContext.Provider value={{ isConnected: app.isConnected, restoring: app.restoring, user: { id: app.userId } } as never}>
             <TagsContextProvider>{children}</TagsContextProvider>
         </AppContext.Provider>
     );
@@ -93,9 +93,11 @@ it('is still there the next time, before the profile has come', async () => {
     await first.run(() => { first.now().addTag('Easy'); });
     await first.unmount();
 
-    const { now, names, run, update } = await setup({ isConnected: false });
-    await update({ isConnected: true });
+    const { now, names, run, update } = await setup({ isConnected: false, restoring: true });
     expect(names()).toEqual(['Easy']);
+    await update({ isConnected: true, restoring: false });
+    expect(names()).toEqual(['Easy']);
+    expect(await AsyncStorage.getItem(LAST_USER_KEY)).toBe('anna');
     await run(() => { now().addTag('Hard'); });
     jest.mocked(AsyncStorage.getItem).mockClear();
     await update({ userId: 'anna' });
@@ -158,6 +160,28 @@ it('forgets who it was when they sign out', async () => {
     expect(now().status).toBe('loading');
     await update({ userId: 'anna' });
     expect(names()).toEqual(['Annas']);
+});
+
+it.each([
+    ['before the phone says who was last', true],
+    ['after it', false],
+])('forgets who it was when their session turns out to be over at launch, %s', async (_, isLate) => {
+    await AsyncStorage.setItem(tagsKey('anna'), saved('Annas'));
+    await AsyncStorage.setItem(tagsKey('bob'), saved('Bobs'));
+    await AsyncStorage.setItem(LAST_USER_KEY, 'anna');
+    let answer = () => {};
+    if (isLate) jest.mocked(AsyncStorage.getItem).mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve('anna'); }));
+    const { now, run, update, names } = await setup({ isConnected: false, restoring: true });
+    await update({ restoring: false });
+    // Somebody else signs in, and the profile is on its way.
+    await update({ isConnected: true });
+    await run(answer);
+    expect([now().status, names()]).toEqual(['loading', []]);
+    expect(await AsyncStorage.getItem(LAST_USER_KEY)).toBeNull();
+    await run(() => { expect(now().addTag('Lost')).toBeNull(); });
+    await update({ userId: 'bob' });
+    expect(names()).toEqual(['Bobs']);
+    expect((await stored('anna'))?.tags).toHaveLength(1);
 });
 
 it.each([

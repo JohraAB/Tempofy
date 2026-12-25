@@ -480,6 +480,7 @@ interface Replaced {
     shuffled: boolean;
     order: readonly TrackObject[];
     plan: TempoPlan | null;
+    shelvedPlan: TempoPlan | null;
     upcoming: PlanEntry[];
     history: PlanEntry[];
     listed: TrackObject[];
@@ -1207,6 +1208,7 @@ export class PlaybackEngine {
             shuffled: this.shuffled,
             order: this.order,
             plan: this.plan,
+            shelvedPlan: this.shelvedPlan,
             upcoming: this.upcoming,
             history: this.history,
             listed: this.listed,
@@ -1284,7 +1286,7 @@ export class PlaybackEngine {
         this.shuffled = before.shuffled;
         this.order = before.order;
         this.plan = before.plan;
-        this.shelvedPlan = null;
+        this.shelvedPlan = before.shelvedPlan;
         this.upcoming = before.upcoming;
         this.history = before.history;
         this.listed = before.listed;
@@ -1296,8 +1298,8 @@ export class PlaybackEngine {
         this.startsFresh = true;
         this.steppedTo = null;
         this.target = before.entry;
-        if (this.plan && this.plan.trackTags !== this.config.trackTags && hasTags(this.config.patternSteps)) {
-            // Tags were put on or taken off since.
+        if ((this.plan ?? this.shelvedPlan)?.trackTags !== this.config.trackTags && hasTags(this.config.patternSteps)) {
+            // Tags were put on or taken off since. Without a plan, no track had them until now.
             this.refreshPlan();
         }
         this.announce('introSkip', before.entry);
@@ -3452,8 +3454,8 @@ export class PlaybackEngine {
     /**
      * Tags were put on or taken off, perhaps in the middle of a class, or
      * tempos were corrected. The music, the way back, the place in the pattern
-     * and what has been played all stay: only what is still to come is worked
-     * out again.
+     * and what has been played all stay. What is still to come is worked out
+     * again only when other tracks fit the steps now.
      */
     private refreshPlan(): void {
         const { source, history, target } = this;
@@ -3464,18 +3466,21 @@ export class PlaybackEngine {
         if (!plan?.isOf(source.tracks)) {
             // No track had the tags until now.
             this.rebuildQueue();
+            // Their places were those of a pattern from before.
+            history.forEach(entry => Object.assign(entry, { step: null, place: null, visit: undefined, turns: undefined }));
             this.history = history;
             return;
         }
         // One that is on its way, or that failed and may be tried again, stays the next one.
         const isDue = (entry: PlanEntry) => entry === target || entry === this.failedEntry || entry === this.failedOnScreen;
         const toCome = this.upcoming.find(entry => !entry.heard && !isDue(entry));
-        if (toCome) {
-            plan.putBack(toCome);
-        }
-        plan.refill(source.tracks, this.config.trackTags);
-        this.revision++;
+        const isChanged = plan.refill(source.tracks, this.config.trackTags, toCome);
         this.listed = plan.matching(source.tracks);
+        if (!isChanged) {
+            this.round = this.plan ? this.listed : this.round;
+            return;
+        }
+        this.revision++;
         if (this.listed.length === 0) {
             this.keepQueue(true);
             this.shelvedPlan = plan;
@@ -3500,6 +3505,10 @@ export class PlaybackEngine {
             plan.goOnFrom(on);
         }
         plan.recount([...history, this.current, target, this.arrived, ...this.upcoming]);
+        const next = plan.take(on?.track.uri, toCome?.track.uri);
+        if (next) {
+            this.upcoming = [...this.upcoming, next];
+        }
         this.fillQueue(on ?? undefined);
     }
 

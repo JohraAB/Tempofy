@@ -308,6 +308,101 @@ describe('tags put on and taken off in class', () => {
         expect(await nexts(2)).toEqual(['e3 1.2/2', 'h1 2.1/2']);
     });
 
+    it('starts the pattern with undo when tracks got their tag since', async () => {
+        const { engine, flush, advance, retag, place, nexts } = await start();
+        const wanted = [step(2, 'new'), step(1, 'other')];
+        engine.configure(configOf(wanted));
+        engine.selectTrack(none, sourceOf(all), [], null, all, null);
+        await flush();
+        retag({ e2: ['new'], e3: ['new'], h1: ['other'] }, wanted);
+        engine.undo();
+        await advance(1000);
+        expect(place()).toBe('e1 -');
+        expect(await nexts(3)).toEqual(['e2 1.1/2', 'e3 1.2/2', 'h1 2.1/1']);
+    });
+
+    it('goes on in its place with undo when the tags came back since', async () => {
+        const { engine, flush, advance, retag, place, nexts } = await start();
+        await nexts(1);
+        retag({});
+        engine.selectTrack(none, sourceOf(all), [], null, all, null);
+        await flush();
+        retag(tags);
+        engine.undo();
+        await advance(1000);
+        expect(place()).toBe('e2 1.2/2');
+        expect(await nexts(4)).toEqual(['h1 2.1/2', 'h2 2.2/2', 'b1 3.1/1', 'e3 1.1/2']);
+    });
+
+    it('goes back without the places of a pattern from before', async () => {
+        const { engine, retag, nexts, previous, next } = await start();
+        await nexts(3);
+        const other = [step(1, 'new'), step(2, 'other')];
+        engine.configure(configOf(other));
+        retag({ b1: ['new'], b2: ['other'], h1: ['other'] }, other);
+        expect([await previous(), await previous()]).toEqual(['h1 2.1/2', 'e2 -']);
+        expect((await next()).split(' ')[0]).toBe('h1');
+    });
+
+    describe('under Shuffle', () => {
+        const pairs = [e1, h1, e2, h2, e3, b1];
+        const xy: TrackTags = { e1: ['x'], e2: ['x'], e3: ['x'], h1: ['y'], h2: ['y'], b1: ['y'] };
+        const each = [step(1, 'x'), step(1, 'y')];
+        const shuffled = async (seed: number) => {
+            const random = () => {
+                seed = (seed * 16807) % 2147483647;
+                return (seed - 1) / 2147483646;
+            };
+            random();
+            const ctx = setup({ config: configOf(each, xy), random });
+            ctx.engine.playShuffled(sourceOf(pairs), null);
+            await ctx.flush();
+            const queue = () => ctx.snapshot().queue.map(({ id }) => id);
+            const next = async () => {
+                ctx.engine.next();
+                await ctx.settleCue();
+            };
+            return { ...ctx, queue, next };
+        };
+
+        it('changes nothing for a tag that is not in the pattern', async () => {
+            const { engine, queue, next, snapshot } = await shuffled(7919);
+            for (let index = 0; index < 40; index++) {
+                const [before, { revision }] = [queue(), snapshot().selection];
+                engine.configure(configOf(each, { ...xy, none: ['z'], e1: ['x', `z${index}`] }));
+                expect(queue()).toEqual(before);
+                expect(snapshot().selection.revision).toBe(revision);
+                await next();
+            }
+        });
+
+        it('keeps the next track while that fits, also the first of a new round', async () => {
+            for (let seed = 1; seed <= 20; seed++) {
+                const { engine, queue, next, snapshot } = await shuffled(seed * 7919);
+                for (let index = 0; index < 12; index++) {
+                    const [before] = queue();
+                    // Another track comes in, and goes again.
+                    engine.configure(configOf(each, index % 2 === 0 ? { ...xy, e2: ['x', 'y'], h2: ['x', 'y'] } : xy));
+                    const isOut = index % 2 === 1 && !xy[before].includes(each[snapshot().tempo.place?.index === 0 ? 1 : 0].tag ?? '');
+                    if (!isOut) expect(queue()[0]).toBe(before);
+                    await next();
+                }
+            }
+        });
+
+        it('keeps the order that was drawn when a track loses its tag', async () => {
+            for (let seed = 1; seed <= 20; seed++) {
+                const { engine, queue, next } = await shuffled(seed * 7919);
+                for (let index = 0; index < seed % 6; index++) await next();
+                const before = queue();
+                // None of those to come.
+                const other = pairs.find(({ id }) => !before.includes(id));
+                engine.configure(configOf(each, { ...xy, [other?.id ?? '']: [] }));
+                expect(queue()).toEqual(before);
+            }
+        });
+    });
+
     it('takes a deleted tag away: its step is passed over', async () => {
         const { retag, nexts } = await start();
         retag({ ...tags, h1: [], h2: [] });

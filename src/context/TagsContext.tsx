@@ -91,38 +91,38 @@ const NOT_LOADED: Loaded = { owner: null, status: 'loading', saved: NO_TAGS, vie
 
 /** Whose tags to use: the user who is signed in, and until that is known the one who was last. */
 const useOwner = (): string | null => {
-    const { user, isConnected } = useContext(AppContext);
+    const { user, isConnected, restoring } = useContext(AppContext);
     const userId = user?.id || null;
+    // At launch it takes a moment to know that somebody still is signed in, also without a network.
+    const isSignedOut = !isConnected && !restoring;
     const [owner, setOwner] = useState<string | null>(null);
-    const [wasConnected, setWasConnected] = useState(isConnected);
-    if (wasConnected !== isConnected) {
-        setWasConnected(isConnected);
-        // Signed out: the next one to sign in may be somebody else.
-        if (!isConnected) setOwner(null);
+    if (isSignedOut) {
+        // The next one to sign in may be somebody else.
+        if (owner !== null) setOwner(null);
     } else if (isConnected && userId !== null && userId !== owner) {
         setOwner(userId);
     }
 
+    // What is stored follows, once it is known who is signed in, or that nobody is.
+    const storedRef = useRef<string | null | undefined>(undefined);
+    useEffect(() => {
+        if ((owner === null && !isSignedOut) || owner === storedRef.current) return;
+        storedRef.current = owner;
+        const store = async () => (owner === null ? AsyncStorage.removeItem(LAST_USER_KEY) : AsyncStorage.setItem(LAST_USER_KEY, owner));
+        // Not stored: the tags come with the profile then, as for a new user.
+        store().catch(noop);
+    }, [owner, isSignedOut]);
+
     useEffect(() => {
         let mounted = true;
         AsyncStorage.getItem(LAST_USER_KEY).then((last) => {
-            if (mounted && last) setOwner(known => known ?? last);
+            // Not when it turned out meanwhile that nobody is signed in.
+            if (mounted && last && storedRef.current === undefined) setOwner(last);
         }, noop);
         return () => {
             mounted = false;
         };
     }, []);
-
-    // What is stored follows, but nothing is removed at the start of the app: it is not known yet who is signed in.
-    const storedRef = useRef<string | null>(null);
-    useEffect(() => {
-        const before = storedRef.current;
-        if (owner === before) return;
-        storedRef.current = owner;
-        const store = async () => (owner === null ? AsyncStorage.removeItem(LAST_USER_KEY) : AsyncStorage.setItem(LAST_USER_KEY, owner));
-        // Not stored: the tags come with the profile then, as for a new user.
-        store().catch(noop);
-    }, [owner]);
     return owner;
 };
 
