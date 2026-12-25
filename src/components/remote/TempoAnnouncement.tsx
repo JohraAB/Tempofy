@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TagName } from '../pattern/TagName';
+import { SpotifyLogo } from '../spotify/SpotifyLogo';
 import { AppText, Icon, IconName, useAnnouncement } from '../ui';
 import { cutTag } from '../../helpers/patternTexts';
 import { listOf } from '../../helpers/tagTexts';
@@ -111,7 +112,10 @@ export const TempoAnnouncement = ({ icon, headline, tempos, tags = [], unit, sti
                 {next && (
                     <View>
                         <AppText maxFontSizeMultiplier={1} color="textMuted" style={text(fonts.bodyMedium, small)}>{nextText}</AppText>
-                        <AppText maxFontSizeMultiplier={1} color="textMuted" numberOfLines={beside && height < 480 ? 1 : 2} style={text(fonts.bodyMedium, small)}>{next.title}</AppText>
+                        <View style={styles.next}>
+                            <AppText maxFontSizeMultiplier={1} color="textMuted" numberOfLines={beside && height < 480 ? 1 : 2} style={[text(fonts.bodyMedium, small), styles.shrink]}>{next.title}</AppText>
+                            <SpotifyLogo icon height={small} />
+                        </View>
                     </View>
                 )}
             </View>
@@ -127,5 +131,6 @@ const styles = StyleSheet.create({
     numbers: { maxWidth: '55%' },
     tempo: { alignItems: 'center', flexDirection: 'row' },
     title: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
+    next: { alignItems: 'center', columnGap: spacing.md, flexDirection: 'row' },
     shrink: { flexShrink: 1 },
 });

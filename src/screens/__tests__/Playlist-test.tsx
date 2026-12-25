@@ -1,6 +1,6 @@
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useWindowDimensions } from 'react-native';
+import { Linking, useWindowDimensions } from 'react-native';
 import { act, fireEvent, render, screen, userEvent, within } from '@testing-library/react-native';
 import { AppContext } from '../../context/SpotifyContext';
 import { getUserPlaylists } from '../../helpers/data';
@@ -11,6 +11,7 @@ jest.mock('@react-native-async-storage/async-storage', () => (
 ));
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('../../context/SpotifyContext', () => ({ AppContext: jest.requireActual<typeof import('react')>('react').createContext({}) }));
+jest.mock('@react-native-firebase/analytics', () => ({ getAnalytics: jest.fn(), logEvent: jest.fn() }));
 jest.mock('../../helpers/data', () => ({ getUserPlaylists: jest.fn() }));
 
 const mockedGet = getUserPlaylists as jest.Mock;
@@ -175,4 +176,15 @@ describe('the search field and the sort buttons', () => {
         await fireEvent.changeText(list().getByLabelText('Search playlists'), 'un');
         expect(rows()).toEqual(['Sunday long run']);
     });
+});
+
+it("shows Spotify's logo, and ends with the way to Spotify", async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
+    await render(tree());
+
+    // In the header, and with the link.
+    expect(await screen.findAllByTestId('spotify-logo')).toHaveLength(2);
+    await userEvent.press(screen.getByRole('link', { name: 'Open Spotify' }));
+    expect(openURL).toHaveBeenCalledWith('spotify:');
 });

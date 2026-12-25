@@ -1,8 +1,6 @@
 import React, { useContext } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 import Constants from 'expo-constants';
-import * as Linking from 'expo-linking';
-import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import {
     AppText, Artwork, Button, Card, Icon, ScreenContainer, ScreenHeader, SectionHeading, SegmentOption, SegmentedControl, Stepper, useFits, useLargeText,
@@ -141,19 +139,7 @@ export const SettingScreen = ({ navigation }: any) => {
 
             <SectionHeading title="About" style={styles.heading} />
             <Card style={styles.card}>
-                <Pressable
-                    onPress={() => {
-                        Linking.openURL('https://www.patreon.com/tempofy').catch(() => {});
-                        logEvent(getAnalytics(), 'read_more');
-                    }}
-                    accessibilityRole="link"
-                    accessibilityLabel="Support Tempofy on Patreon"
-                    style={({ pressed }) => [styles.line, pressed && styles.pressed]}
-                >
-                    <AppText variant="rowTitle" style={styles.linkText}>Support Tempofy on Patreon</AppText>
-                    <Icon name="chevron-right" size={20} />
-                </Pressable>
-                <View accessible style={[styles.line, styles.divided]}>
+                <View accessible style={styles.line}>
                     <AppText variant="rowTitle" style={styles.linkText}>Version</AppText>
                     <AppText variant="line" color="textMuted">{Constants.expoConfig?.version ?? '–'}</AppText>
                 </View>

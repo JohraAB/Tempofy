@@ -34,6 +34,7 @@ export interface SdkPlayerState {
         name: string;
         duration: number;
         artist: { name: string };
+        imageIdentifier?: string;
     };
 }
 
@@ -54,6 +55,7 @@ export const mapSdkPlayerState = (s: SdkPlayerState): PlayerState => ({
         name: s.track.name,
         duration: s.track.duration,
         artist: { name: s.track.artist.name },
+        ...(s.track.imageIdentifier && { imageIdentifier: s.track.imageIdentifier }),
     },
 });
 

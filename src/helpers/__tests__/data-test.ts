@@ -11,6 +11,7 @@ const entry = (id: string, extra: Record<string, unknown> = {}) => ({
         is_playable: true,
         duration_ms: 180000,
         artists: [{ name: 'Artist' }],
+        album: { images: [{ url: 'cover', width: 300 }] },
         ...extra,
     },
 });
@@ -64,10 +65,21 @@ describe('getPlaylistTracks', () => {
             uri: 'spotify:track:a',
             name: 'Track a',
             artists: [{ name: 'Artist' }],
+            images: [{ url: 'cover', width: 300 }],
             duration_ms: 180000,
             is_playable: true,
             tempo: 120,
         }]);
+    });
+
+    it('asks for the covers, and does without them where there are none', async () => {
+        const api = setup();
+        api.getPlaylistTracks.mockResolvedValue(tracksPage([entry('a', { album: undefined }), entry('b', { album: { images: null } })]));
+
+        const tracks = await getPlaylistTracks(api, {}, 'playlist');
+
+        expect(api.getPlaylistTracks.mock.calls[0][1].fields).toContain('album(images(url,width))');
+        expect(tracks.map(({ images }) => images)).toEqual([[], []]);
     });
 
     it("prefers Tempofy's own tempo over Spotify's, and asks Spotify only for the rest", async () => {

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppRemote, Player, SpotifyURI } from '@wwdrew/expo-spotify-sdk';
+import { AppRemote, Images, Player, SpotifyURI } from '@wwdrew/expo-spotify-sdk';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SpotifyWebApi from 'spotify-web-api-node';
@@ -61,6 +61,9 @@ const playerFacade = createPlayerFacade({
     getAccessToken,
 });
 
+/** The cover of a track that Tempofy did not start, as a file on the phone. The Spotify app has to be connected. */
+const loadCover = async (imageIdentifier: string): Promise<string> => (await Images.load({ imageIdentifier }, 'medium')).uri;
+
 interface AuthOptions {
     showDialog?: boolean;
 }
@@ -93,6 +96,7 @@ interface SpotifyContextValue {
     reconnect: () => Promise<void>;
     disconnect: () => Promise<void>;
     playerState?: PlayerState;
+    loadCover?: (imageIdentifier: string) => Promise<string>;
     api: SpotifyDataApi;
     user: SpotifyApi.UserObjectPrivate;
     // undefined = not yet known (profile pending).
@@ -204,6 +208,7 @@ export const AppContextProvider = (props: Props) => {
         userPressedConnected,
         setUserPressedConnected,
         playerState: connection.playerState,
+        loadCover,
         error: error?.message,
         errorKind: error?.kind,
         clearError,

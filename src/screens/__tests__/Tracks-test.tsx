@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, StyleSheet } from 'react-native';
+import { FlatList, Linking, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
 import { stepsFromTempos } from '../../engine/patterns';
@@ -639,4 +639,31 @@ describe('Undo', () => {
         await advance(600);
         expect(screen.queryByTestId('undo-gone')).toBeNull();
     });
+});
+
+it("shows Spotify's logo over the list, the covers in it, and ends with the way to the playlist", async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
+    mockedGet.mockResolvedValue([{ ...slow, images: [{ url: 'https://i.scdn.co/slow', width: 300 }] }]);
+    await open();
+    expect(within(screen.getByTestId('list-count')).getByTestId('spotify-logo')).toBeTruthy();
+    expect(screen.getByTestId('artwork-image', { includeHiddenElements: true }).props.source).toEqual({ uri: 'https://i.scdn.co/slow' });
+    await userEvent.setup({ advanceTimers: jest.advanceTimersByTimeAsync }).press(screen.getByRole('link', { name: 'Open Spotify' }));
+    expect(openURL).toHaveBeenCalledWith('spotify:playlist:p1');
+});
+
+it('has only the symbol where the logo has no room, and leads to the playlist without a fitting track too', async () => {
+    mockedGet.mockResolvedValue(all);
+    await open();
+    const count = () => within(screen.getByTestId('list-count'));
+    // No track has this tempo.
+    await press('10 BPM faster');
+    await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+    expect(count().getByTestId('spotify-logo')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Spotify' })).toBeTruthy();
+    // "Any tempo" takes the room of the logo.
+    await press('10 BPM slower');
+    await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+    expect(count().queryByTestId('spotify-logo')).toBeNull();
+    expect(count().getByTestId('spotify-icon')).toBeTruthy();
 });

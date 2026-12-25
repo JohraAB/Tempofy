@@ -28,7 +28,7 @@ const colorOf = (title: string): string => {
 };
 
 /** A cover. Without a picture, or when it fails to load, a coloured tile with a letter. */
-export const Artwork = ({ title, uri, size = 48, radius = radii.artwork }: ArtworkProps) => {
+export const Artwork = ({ title, uri, size = 48, radius = radii.cover }: ArtworkProps) => {
     const [failedUri, setFailedUri] = useState<string | undefined>(undefined);
     const box = { width: size, height: size, borderRadius: radius };
     const showImage = uri !== undefined && uri !== failedUri;
@@ -40,7 +40,7 @@ export const Artwork = ({ title, uri, size = 48, radius = radii.artwork }: Artwo
             style={[styles.tile, box, { backgroundColor: colorOf(title) }]}
         >
             {showImage ? (
-                <Image testID="artwork-image" source={{ uri }} style={box} onError={() => setFailedUri(uri)} />
+                <Image testID="artwork-image" source={{ uri }} resizeMode="contain" style={box} onError={() => setFailedUri(uri)} />
             ) : (
                 <AppText
                     allowFontScaling={false}

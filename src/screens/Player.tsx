@@ -10,6 +10,8 @@ import { TrackPosition } from '../components/player/TrackPosition';
 import { useNoContact } from '../components/player/useNoContact';
 import { useNowPlayingView } from '../components/player/useNowPlayingView';
 import { useRetry } from '../components/player/useRetry';
+import { SpotifyLink } from '../components/spotify/SpotifyLink';
+import { SpotifyLogo } from '../components/spotify/SpotifyLogo';
 import { useTeacherRoom } from '../components/teacher/useTeacherRoom';
 import { AppText, Artwork, Banner, Button, Card, Icon, IconButton, Message, Reserved, ScreenContainer, useJustMoved, useLargeText, useLowWindow, useWindowControls } from '../components/ui';
 import { NowPlayingContext } from '../context/NowPlayingContext';
@@ -19,6 +21,8 @@ import { AppContext } from '../context/SpotifyContext';
 import { TempoContext } from '../context/TempoContext';
 import { formatSeconds } from '../helpers/format';
 import { stepWindow } from '../helpers/patternTexts';
+import { coverUrlOf } from '../helpers/playlists';
+import { trackPlace } from '../helpers/spotifyLinks';
 import { tempoOf } from '../helpers/tempo';
 import { useCurrentRoute } from '../navigation';
 import { ColorName, MAX_CONTENT_WIDTH, colors, radii, spacing } from '../theme';
@@ -162,15 +166,19 @@ export const PlayerScreen = ({ navigation }: any) => {
 
             <View style={styles.track}>
                 {!largeText && (
-                    <View style={(resting || disconnected) && styles.dimmed}>
-                        <Artwork title={title} size={72} radius={radii.control} />
-                    </View>
+                    <Artwork title={title} uri={coverUrlOf(view, 72)} size={72} />
                 )}
-                <View accessible style={styles.trackText}>
-                    <AppText variant="label" color={state.color}>{state.label}</AppText>
+                <View style={styles.trackText}>
+                    <View style={styles.trackLine}>
+                        <AppText variant="label" color={state.color} numberOfLines={1} style={styles.fill}>{state.label}</AppText>
+                        <SpotifyLogo />
+                    </View>
                     {/* One line each, whatever their length: the buttons under them must not move with the track. */}
                     <AppText variant="trackTitle" numberOfLines={1} maxFontSizeMultiplier={1.5}>{title}</AppText>
-                    <AppText variant="line" color="textMuted" numberOfLines={1}>{artist}</AppText>
+                    <View style={styles.trackLine}>
+                        <AppText variant="line" color="textMuted" numberOfLines={1} style={styles.fill}>{artist}</AppText>
+                        <SpotifyLink variant="words" place={trackPlace(view.uri)} what="this track" />
+                    </View>
                 </View>
             </View>
 
@@ -211,7 +219,7 @@ export const PlayerScreen = ({ navigation }: any) => {
                     accessibilityLabel={`${nextCaption}: ${nextTrack.name}`}
                     style={styles.next}
                 >
-                    <Artwork title={nextTrack.name} size={44} />
+                    <Artwork title={nextTrack.name} uri={coverUrlOf(nextTrack, 44)} size={44} />
                     <View style={styles.trackText}>
                         <AppText variant="secondary" color="textMuted">{nextCaption}</AppText>
                         <AppText variant="rowTitle" numberOfLines={2}>{nextTrack.name}</AppText>
@@ -231,7 +239,8 @@ const styles = StyleSheet.create({
     problem: { marginBottom: spacing.lg },
     track: { alignItems: 'center', flexDirection: 'row', gap: spacing.md },
     trackText: { flex: 1, minWidth: 0 },
-    dimmed: { opacity: 0.45 },
+    trackLine: { alignItems: 'center', columnGap: spacing.md, flexDirection: 'row' },
+    fill: { flex: 1 },
     section: { marginTop: spacing.md },
     timer: { paddingBottom: spacing.xs, paddingTop: spacing.sm },
     stoppedTimer: { marginTop: spacing.xs },

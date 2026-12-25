@@ -8,9 +8,11 @@ import { SettingsContext } from '../context/SettingsContext';
 import { AppContext } from '../context/SpotifyContext';
 import { formatClock } from '../helpers/format';
 import { shortPlaceText } from '../helpers/patternTexts';
+import { coverUrlOf } from '../helpers/playlists';
 import { navigationRef, useCurrentRoute } from '../navigation';
 import { colors, radii, spacing } from '../theme';
 import { PauseProgressBar } from './PauseProgressBar';
+import { SpotifyLogo } from './spotify/SpotifyLogo';
 import { PlayPauseButton } from './player/PlayPauseButton';
 import { useNowPlayingView } from './player/useNowPlayingView';
 import { useRetry } from './player/useRetry';
@@ -90,9 +92,7 @@ export const NowPlayingBar = () => {
                         accessibilityLabel={`Open the player. ${firstLine}. ${secondLine}`}
                         style={({ pressed }) => [styles.track, pressed && styles.pressed]}
                     >
-                        <View style={(resting || disconnected) && styles.dimmed}>
-                            <Artwork title={title} size={44} />
-                        </View>
+                        <Artwork title={title} uri={coverUrlOf(view, 44)} size={44} />
                         <View style={styles.text}>
                             {/* Beside the buttons there is no room for very large text, and the
                                 time left must never be what is cut off. */}
@@ -102,12 +102,13 @@ export const NowPlayingBar = () => {
                                 numberOfLines={1}
                                 maxFontSizeMultiplier={1.5}
                                 adjustsFontSizeToFit={timeLeftText !== null}
-                                minimumFontScale={0.6}
+                                minimumFontScale={0.45}
                             >
                                 {firstLine}
                             </AppText>
                             <AppText variant="secondary" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={1.5}>{secondLine}</AppText>
                         </View>
+                        <SpotifyLogo icon style={styles.logo} />
                     </Pressable>
                     {beside && reconnect}
                     {!disconnected && (
@@ -136,7 +137,7 @@ const styles = StyleSheet.create({
     row: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, minHeight: 64, paddingHorizontal: 10 },
     track: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.md, minHeight: 64, paddingVertical: spacing.xs },
     text: { flex: 1, minWidth: 0 },
-    dimmed: { opacity: 0.45 },
+    logo: { marginRight: 6 },
     pressed: { opacity: 0.7 },
     // Beside it, large text would leave no room for what happened.
     reconnectUnder: { marginBottom: 10, marginHorizontal: 10 },
