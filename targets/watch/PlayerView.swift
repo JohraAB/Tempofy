@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The time left, the tempo and the title, and the two buttons that a teacher
-/// needs at that moment.
+/// The time left, the tempo and the step of the pattern, and the two buttons
+/// that a teacher needs at that moment. Not the title: Spotify asks for its
+/// logo wherever one is shown.
 struct PlayerView: View {
   let state: PlayerState
   /// A command is on its way.
@@ -44,13 +45,13 @@ struct PlayerView: View {
             .padding(.top, 4)
             .accessibilityLabel(state.turn.map { "\(step), track \($0)" } ?? step)
         }
-        // A small watch has no room for both.
-        if state.step == nil || !small {
-          Text(titleLine)
+        // A small watch has no room for both. Read out with the step.
+        if let turn = state.turn, !small {
+          Text("Track \(turn)")
             .font(Theme.body())
-            .foregroundStyle(state.step == nil ? Theme.text : Theme.muted)
+            .foregroundStyle(Theme.muted)
             .lineLimit(1)
-            .padding(.top, state.step == nil ? 4 : 0)
+            .accessibilityHidden(true)
         }
         Spacer(minLength: 4)
         if !wristDown {
@@ -60,9 +61,6 @@ struct PlayerView: View {
       .frame(width: space.size.width, height: space.size.height, alignment: .topLeading)
     }
   }
-
-  /// The title, after which track of the step it is.
-  private var titleLine: String { state.turn.map { "\($0) · \(state.title)" } ?? state.title }
 
   private var hasTime: Bool { state.endsAt != nil || state.left != nil }
 

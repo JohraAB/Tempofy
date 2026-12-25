@@ -2,7 +2,7 @@
   "expo": {
     "name": "Tempofy",
     "slug": "Tempofy",
-    "version": "5.0",
+    "version": "5.1",
     "scheme": "tempofy-login",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -38,7 +38,12 @@
         "monochromeImage": "./assets/adaptive-icon-monochrome.png",
         "backgroundColor": "#1e1e2f"
       },
-      "package": "com.tempofy"
+      "package": "com.tempofy",
+      "blockedPermissions": [
+        "com.google.android.gms.permission.AD_ID",
+        "android.permission.ACCESS_ADSERVICES_AD_ID",
+        "android.permission.ACCESS_ADSERVICES_ATTRIBUTION"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"

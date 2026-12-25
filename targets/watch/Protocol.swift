@@ -24,7 +24,6 @@ struct PlayerState: Codable, Equatable {
   var at: Double
   var inFront: Bool
   var status: PlayerStatus
-  var title: String
   var track: String
   var bpm: Double?
   var label: String
