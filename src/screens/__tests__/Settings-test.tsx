@@ -98,9 +98,12 @@ describe('Settings', () => {
     it('wakes Spotify when it is asleep, and connects when nobody is signed in', async () => {
         const reconnect = jest.fn();
         const authenticate = jest.fn();
-        const { setApp } = await open({ app: { remoteConnected: false, reconnect, authenticate } });
+        const { setApp, advance } = await open({ app: { remoteConnected: false, reconnect, authenticate } });
         await press('Reconnect');
         expect(reconnect).toHaveBeenCalled();
+        expect(button('Reconnect')).toBeBusy();
+        await advance(1000);
+        expect(button('Reconnect')).toBeEnabled();
         await setApp({ isConnected: false });
         await press('Connect Spotify');
         expect(authenticate).toHaveBeenCalled();

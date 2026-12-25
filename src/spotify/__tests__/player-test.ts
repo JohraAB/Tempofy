@@ -167,7 +167,7 @@ describe('player facade', () => {
             await facade.playUri('spotify:track:a');
 
             expect(remote.authorizeAndPlay).toHaveBeenCalledTimes(1);
-            expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', 'spotify:track:a');
+            expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', 'spotify:track:a', expect.any(Function));
             expect(player.play).not.toHaveBeenCalled();
         });
 
@@ -176,7 +176,7 @@ describe('player facade', () => {
 
             await facade.resume();
 
-            expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', undefined);
+            expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', undefined, expect.any(Function));
             expect(player.resume).not.toHaveBeenCalled();
         });
 
@@ -185,7 +185,7 @@ describe('player facade', () => {
 
             await facade.skipToNext();
 
-            expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', undefined);
+            expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', undefined, expect.any(Function));
             expect(player.skipNext).toHaveBeenCalledTimes(1);
             expect(remote.authorizeAndPlay.mock.invocationCallOrder[0]).toBeLessThan(player.skipNext.mock.invocationCallOrder[0]);
         });
@@ -267,7 +267,7 @@ describe('player facade', () => {
 
             await facade.playUri('spotify:track:a');
 
-            expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', 'spotify:track:a');
+            expect(remote.authorizeAndPlay).toHaveBeenCalledWith('fresh-token', 'spotify:track:a', expect.any(Function));
         });
     });
 

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { AppRemote, Player } from '@wwdrew/expo-spotify-sdk';
 import { PlayerState } from '../helpers/types';
 import { isAudioPlaying, isAudioActivityAvailable } from '../../modules/expo-audio-activity';
 import { codeOf, describeTokenError, messageOf } from './errors';
 import { mapSdkPlayerState } from './player';
+import { spotifyRemote } from './remote';
 
 // The connection to the Spotify app on the phone (the App Remote): connecting
 // when a session starts, noticing drops, reconnecting, and passing on the
@@ -24,11 +25,18 @@ interface ConnectionOptions {
     clearError: () => void;
 }
 
+/** `woken`: the music was started, as there is no other way to wake Spotify. */
+export type ReconnectOutcome = 'connected' | 'woken' | 'failed';
+
 export interface SpotifyConnection {
     remoteConnected: boolean;
     playerState?: PlayerState;
-    /** Wakes Spotify and reconnects, on the user's request. Starts playback. */
-    reconnect: () => Promise<void>;
+    /**
+     * Reconnects on the user's request. A Spotify that is asleep is woken,
+     * which starts the music. A failure has been reported. While one is under
+     * way, another press waits for that one.
+     */
+    reconnect: () => Promise<ReconnectOutcome>;
     disconnectRemote: () => Promise<void>;
 }
 
@@ -55,7 +63,7 @@ export function useSpotifyConnection(options: ConnectionOptions): SpotifyConnect
     useEffect(() => {
         if (!hasToken) return;
         getAccessToken()
-            .then(token => AppRemote.connect(token))
+            .then(token => spotifyRemote.connect(token))
             .catch((err) => {
                 // Only surface connection errors when the user actively asked to connect.
                 // Silent background reconnects (e.g. on app reload while Spotify isn't
@@ -108,13 +116,13 @@ export function useSpotifyConnection(options: ConnectionOptions): SpotifyConnect
 
     useEffect(() => {
         return () => {
-            AppRemote.disconnect().catch(() => {});
+            spotifyRemote.disconnect().catch(() => {});
         };
     }, []);
 
     // User-initiated recovery from a CONNECTION_FAILED: wake Spotify and
     // reconnect. authorizeAndPlay revives a suspended Spotify in one step.
-    const reconnect = useCallback(async () => {
+    const startReconnect = useCallback(async (): Promise<ReconnectOutcome> => {
         let token: string;
         try {
             // Also the moment a session that started offline gets its token,
@@ -127,18 +135,38 @@ export function useSpotifyConnection(options: ConnectionOptions): SpotifyConnect
             if (codeOf(err) !== 'NOT_SIGNED_IN') {
                 reportTokenError(describeTokenError(err));
             }
-            return;
+            return 'failed';
         }
         clearError();
+        if (Platform.OS === 'ios') {
+            try {
+                // When Spotify is awake this does: it is not opened, and no
+                // music is started. When it is asleep this fails at once.
+                await spotifyRemote.connect(token);
+                return 'connected';
+            } catch (err) {
+                console.log('could not reach Spotify, waking it', err);
+            }
+        }
         try {
-            await AppRemote.authorizeAndPlay(token);
+            await spotifyRemote.authorizeAndPlay(token);
+            return 'woken';
         } catch (err) {
             reportConnectionError(messageOf(err) || "Failed to reconnect to Spotify");
+            return 'failed';
         }
     }, [getAccessToken, clearError, reportConnectionError, reportTokenError]);
 
+    const reconnecting = useRef<Promise<ReconnectOutcome> | null>(null);
+    const reconnect = useCallback(() => {
+        reconnecting.current ??= startReconnect().finally(() => {
+            reconnecting.current = null;
+        });
+        return reconnecting.current;
+    }, [startReconnect]);
+
     const disconnectRemote = useCallback(async () => {
-        try { await AppRemote.disconnect(); } catch {}
+        try { await spotifyRemote.disconnect(); } catch {}
     }, []);
 
     // Silent reconnect when Tempofy returns to the foreground. Common flow:
@@ -152,7 +180,7 @@ export function useSpotifyConnection(options: ConnectionOptions): SpotifyConnect
             if (state !== "active") return;
             if (!tokenRef.current || AppRemote.isConnected()) return;
             getAccessToken()
-                .then(token => AppRemote.connect(token))
+                .then(token => spotifyRemote.connect(token))
                 .catch(() => {});
         });
         return () => sub.remove();
@@ -187,11 +215,14 @@ export function useSpotifyConnection(options: ConnectionOptions): SpotifyConnect
             if (!currentToken || AppState.currentState !== "active" || AppRemote.isConnected()) {
                 return;
             }
+            // On iOS this opens the Spotify app. When that did not help, only
+            // the user's own press opens it again.
+            if (spotifyRemote.hasFailedToWake()) return;
             playingStreak = isAudioPlaying() ? playingStreak + 1 : 0;
             if (playingStreak < REQUIRED_STREAK) return;
             attempting = true;
             try {
-                await AppRemote.authorizeAndPlay(currentToken);
+                await spotifyRemote.authorizeAndPlay(currentToken);
             } catch {
                 // Wake failed — try again on a later tick.
             } finally {

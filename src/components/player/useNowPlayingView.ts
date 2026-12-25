@@ -38,7 +38,7 @@ export interface NowPlayingView {
  * During a rest it is the track that plays when the rest is over.
  */
 export const useNowPlayingView = (): NowPlayingView => {
-    const { phase, error, connectionLost, targetTrack, trackAfterRest, spotifyState } = useContext(NowPlayingContext);
+    const { phase, error, connectionLost, reconnecting, targetTrack, trackAfterRest, spotifyState } = useContext(NowPlayingContext);
     const { remoteConnected } = useContext(AppContext);
     const { currentTrack } = useContext(QueueContext);
     const { allTempos } = useContext(TempoContext);
@@ -61,10 +61,11 @@ export const useNowPlayingView = (): NowPlayingView => {
     switch (phase) {
         case 'error':
             // Once Spotify is there again it is only this track that did not play.
-            return of(connectionLost && !remoteConnected ? 'disconnected' : 'failed', error?.track);
+            return of(connectionLost && (!remoteConnected || reconnecting) ? 'disconnected' : 'failed', error?.track);
         case 'starting':
         case 'introSkip':
-            return of('starting', targetTrack ?? currentTrack);
+            // Until Spotify is there, what was lost is still lost.
+            return of(reconnecting && !remoteConnected ? 'disconnected' : 'starting', targetTrack ?? currentTrack);
         case 'resting':
             return of('resting', trackAfterRest ?? currentTrack);
         case 'playing':

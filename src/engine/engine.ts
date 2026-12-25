@@ -260,6 +260,8 @@ export interface EngineError {
     track: TrackObject;
     message: string;
     connection: boolean;
+    /** It is the internet that is missing, not the Spotify app. */
+    offline?: boolean;
 }
 
 export interface EngineDeps {
@@ -1535,6 +1537,30 @@ export class PlaybackEngine {
             return;
         }
         this.run(body);
+    }
+
+    /**
+     * The user asked for the connection back, which `connect` sees to. A
+     * Spotify that had to be woken plays. When the music was not on it is
+     * paused again: what was paused stays paused, and a rest goes on.
+     */
+    async reconnect(connect: () => Promise<'connected' | 'woken' | 'failed'>): Promise<void> {
+        const connecting = connect();
+        const wasQuiet = this.phase === 'paused' || this.phase === 'resting'
+            || ((this.phase === 'idle' || this.phase === 'error') && (this.observed?.isPaused ?? true));
+        if (wasQuiet) {
+            // As a command, so that the music it starts is not taken for a play
+            // pressed on a remote. Any button pressed meanwhile takes over.
+            this.run(async (flow) => {
+                if (await flow.call(() => connecting) === 'woken') {
+                    await this.silence(flow, 'pause after waking Spotify');
+                }
+                if (this.phase === 'resting') {
+                    await this.finishRest(flow);
+                }
+            });
+        }
+        await connecting;
     }
 
     /**
@@ -3150,6 +3176,9 @@ export class PlaybackEngine {
         this.log(`could not play ${track.name}`, err);
         this.phase = 'error';
         this.error = { track, message: describeError(err), connection: isUnreachable(err) };
+        if (codeOf(err) === 'NETWORK_ERROR') {
+            this.error.offline = true;
+        }
         this.retryBody = retry;
         this.failedEntry = passOver ? entry : null;
         this.failedOnScreen = entry;

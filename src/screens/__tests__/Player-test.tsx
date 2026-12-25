@@ -849,8 +849,30 @@ describe('the mini-player', () => {
         await press('Reconnect');
         expect(button('Reconnect')).toBeBusy();
         await act(async () => { release(); });
+        // Also when it fails at once it does not just blink.
+        await advance(500);
+        expect(button('Reconnect')).toBeBusy();
+        await advance(500);
+        expect(button('Reconnect')).toBeEnabled();
+    });
+
+    it('keeps saying that Spotify is lost while the track is tried again, and tells what to do when that fails', async () => {
+        const reportUnreachable = jest.fn();
+        const { player: spotify, advance, setApp } = await bar({ app: { reportUnreachable } });
+        spotify.fail('playUri', Object.assign(new Error('gone'), { code: 'CONNECTION_FAILED' }));
+        await play();
+        await setApp({ remoteConnected: false });
+        await advance(500);
+        const release = spotify.hold('playUri');
+        await press('Reconnect');
+        await advance(2000);
+        expect(screen.getByText(/^No connection/)).toBeTruthy();
+        expect(button('Reconnect')).toBeBusy();
+        expect(reportUnreachable).not.toHaveBeenCalled();
+        await act(async () => { release(); });
         await advance(0);
         expect(button('Reconnect')).toBeEnabled();
+        expect(reportUnreachable).toHaveBeenCalledTimes(1);
     });
 
     it('says that it is trying again', async () => {
