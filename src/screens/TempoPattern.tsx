@@ -16,9 +16,9 @@ import { useKeptDraft } from '../helpers/useKeptDraft';
 import { MIN_TOUCH_SIZE, colors, spacing } from '../theme';
 
 const READY_MADE = [
-    { name: 'West Coast Swing', tempos: [85, 105] },
-    { name: 'Bugg', tempos: [145, 155, 160] },
-    { name: 'Lindy Hop', tempos: [130, 170, 200] },
+    { name: 'Slow', tempos: [85, 105] },
+    { name: 'Medium', tempos: [145, 155, 160] },
+    { name: 'Slow to fast', tempos: [130, 170, 200] },
 ];
 
 const NEW_STEP: PatternStep = { count: 1, tempo: null, tag: null };

@@ -29,7 +29,7 @@ export const TEMPO_PATTERN_LIMITS = {
     /** What the store accepts for a step, in BPM. */
     minTempo: 1,
     maxTempo: 300,
-    /** What the pattern editor on the canvas offers: 60 to 240 in steps of 5, for the fastest Lindy Hop. */
+    /** What the pattern editor on the canvas offers: 60 to 240 in steps of 5. 240 is also the highest that can be saved for a track. */
     editorMinTempo: 60,
     editorMaxTempo: 240,
     editorStep: 5,

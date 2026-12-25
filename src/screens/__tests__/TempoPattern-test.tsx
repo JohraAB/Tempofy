@@ -85,9 +85,9 @@ describe('the list of steps', () => {
     it('takes a ready-made pattern for each of three dances', async () => {
         const { settings } = await open(three);
         const group = screen.getAllByRole('radio').map(option => option.props.accessibilityLabel);
-        expect(group).toEqual(['West Coast Swing · 85, 105', 'Bugg · 145, 155, 160', 'Lindy Hop · 130, 170, 200']);
-        await choose('Lindy Hop · 130, 170, 200');
-        expect(screen.getByRole('radio', { name: 'Lindy Hop · 130, 170, 200' })).toBeChecked();
+        expect(group).toEqual(['Slow · 85, 105', 'Medium · 145, 155, 160', 'Slow to fast · 130, 170, 200']);
+        await choose('Slow to fast · 130, 170, 200');
+        expect(screen.getByRole('radio', { name: 'Slow to fast · 130, 170, 200' })).toBeChecked();
         await press('Done');
         expect(settings().patternSteps).toEqual(stepsFromTempos([130, 170, 200]));
     });
@@ -251,7 +251,7 @@ describe('the way back', () => {
         await act(async () => nav.goBack());
         await settle();
         expect(screen.getByRole('header', { name: 'Pattern' })).toBeTruthy();
-        await choose('Bugg · 145, 155, 160');
+        await choose('Medium · 145, 155, 160');
         await settle();
         expect(screen.queryByText('Step 3 of 3')).toBeNull();
     });

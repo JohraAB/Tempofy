@@ -229,7 +229,7 @@ describe('faster and slower', () => {
         expect(screen.getByText(/^Next: 13\d BPM, Easy$/)).toBeTruthy();
     });
 
-    it('goes up to 240 with a pattern for Lindy Hop', async () => {
+    it('goes up to 240 with a fast pattern', async () => {
         const quick = [130, 170, 200, 245].map(tempo => track(`q${tempo}`, tempo));
         const { advance, settings } = await open({ settings: { tempoMode: 'pattern', patternSteps: stepsFromTempos([130, 170, 235]) } });
         await act(async () => {
