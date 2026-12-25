@@ -73,7 +73,9 @@
             "deploymentTarget": "16.4"
           },
           "android": {
-            "enableMinifyInReleaseBuilds": false
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "# Spotify App Remote reads and writes its messages as JSON by class and field name\n-keep class com.spotify.protocol.types.** { *; }\n# Its other JSON library, which the app does not have\n-dontwarn com.fasterxml.jackson.**"
           }
         }
       ],
