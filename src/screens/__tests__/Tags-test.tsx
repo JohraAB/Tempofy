@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, screen, userEvent, within } from '@testing-library/react-native';
 import { logEvent } from '@react-native-firebase/analytics';
@@ -268,6 +268,17 @@ describe('Tag tracks', () => {
 
 describe('Your tags', () => {
     const open = (options: ScreenOptions = { tags: TAGS }) => renderScreen(<YourTagsScreen route={{}} navigation={navigation} />, options);
+
+    it('says that the tags stay on an iPhone, and that a backup can bring them back on Android', async () => {
+        const { unmount } = await open();
+        expect(screen.getByText(/ They do not come along to another phone, and are gone if you delete Tempofy\.$/)).toBeTruthy();
+        await unmount();
+
+        jest.replaceProperty(Platform, 'OS', 'android');
+        await open();
+        expect(screen.getByText(/ They can come along to a new phone if this phone is backed up to Google\. Without a backup, they are gone if you delete Tempofy\.$/)).toBeTruthy();
+        expect(screen.queryByText(/do not come along/)).toBeNull();
+    });
 
     it('lists each sub tag under its tag, with the numbers', async () => {
         await open();

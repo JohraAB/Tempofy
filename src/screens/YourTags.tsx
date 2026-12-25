@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { BottomButton } from '../components/tags/BottomButton';
 import { NewTagField } from '../components/tags/NewTagField';
 import { TagRows } from '../components/tags/TagRows';
@@ -7,6 +7,11 @@ import { NO_TAGS_YET, TagsNotReady } from '../components/tags/TagsNotReady';
 import { AppText, Icon, ScreenContainer, ScreenHeader } from '../components/ui';
 import { TagsContext } from '../context/TagsContext';
 import { spacing } from '../theme';
+
+/** Android's own backup takes the app's storage along when the user has it on. iOS leaves it out of its backup. */
+const howLongTheyLast = () => (Platform.OS === 'android'
+    ? 'They can come along to a new phone if this phone is backed up to Google. Without a backup, they are gone if you delete Tempofy.'
+    : 'They do not come along to another phone, and are gone if you delete Tempofy.');
 
 /** All of the user's tags, to open one or make another. */
 export const YourTagsScreen = ({ navigation }: any) => {
@@ -26,7 +31,7 @@ export const YourTagsScreen = ({ navigation }: any) => {
             <View style={styles.about}>
                 <Icon name="information-outline" size={20} color="textMuted" />
                 <AppText variant="secondary" color="textMuted" style={styles.aboutText}>
-                    Your tags are kept on this phone, for your Spotify account. They work in all your playlists. They do not come along to another phone, and are gone if you delete Tempofy.
+                    Your tags are kept on this phone, for your Spotify account. They work in all your playlists. {howLongTheyLast()}
                 </AppText>
             </View>
         </ScreenContainer>
