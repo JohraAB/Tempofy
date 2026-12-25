@@ -48,6 +48,10 @@ export class PlayingSpotify {
     onReport: (state: PlayerState) => void = () => {};
     /** The next so many calls of a kind fail. */
     readonly failing: Record<string, number> = {};
+    /** Calls of a kind do their work as always, but are answered this much later. */
+    readonly answersLate: Record<string, number> = {};
+    /** That late answer is this error. */
+    lateError: unknown = null;
     /** The next so many reports do not arrive. */
     losing = 0;
     private readonly durations = new Map<string, number>();
@@ -296,7 +300,9 @@ export class PlayingSpotify {
                     result = effect();
                 }
             }, false);
-            this.after(takes, () => (isFailing ? reject(new Error(`No ${kind}`)) : resolve(result)), true);
+            const late = this.answersLate[kind] ?? 0;
+            const error = isFailing ? new Error(`No ${kind}`) : late > 0 ? this.lateError : null;
+            this.after(takes + late, () => (error ? reject(error) : resolve(result)), true);
         });
     }
 }

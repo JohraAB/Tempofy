@@ -57,6 +57,16 @@ export const mapSdkPlayerState = (s: SdkPlayerState): PlayerState => ({
     },
 });
 
+type IsWanted = () => boolean;
+
+const always: IsWanted = () => true;
+
+const stopUnless = (isWanted: IsWanted) => {
+    if (!isWanted()) {
+        throw new Error('Not wanted any more');
+    }
+};
+
 export function createPlayerFacade<Uri>(deps: PlayerFacadeDeps<Uri>): PlaybackControls {
     const { player, remote, toUri, getAccessToken } = deps;
 
@@ -71,18 +81,23 @@ export function createPlayerFacade<Uri>(deps: PlayerFacadeDeps<Uri>): PlaybackCo
     // it (CONNECTION_FAILED). authorizeAndPlay launches Spotify, starts
     // playback (of `uri`, or of what it last played) and connects. It always
     // starts audio; there is no silent wake.
-    const wake = async (uri?: string) => {
-        await remote.authorizeAndPlay(await getAccessToken(), uri);
+    const wake = async (isWanted: IsWanted, uri?: string) => {
+        const token = await getAccessToken();
+        stopUnless(isWanted);
+        await remote.authorizeAndPlay(token, uri);
     };
 
     // Runs a command. When Spotify cannot be reached, runs `recover` in its
-    // place; any other failure is the caller's to handle.
-    const withRecovery = async (command: () => Promise<void>, recover: () => Promise<void>) => {
+    // place; any other failure is the caller's to handle. Each step can take
+    // long, and on Android the connection error may come long after the
+    // command did its work: nothing is started that is not wanted any more.
+    const withRecovery = async (isWanted: IsWanted, command: () => Promise<void>, recover: () => Promise<void>) => {
         try {
             await ensureConnected();
+            stopUnless(isWanted);
             await command();
         } catch (err) {
-            if (!isConnectionError(err)) {
+            if (!isConnectionError(err) || !isWanted()) {
                 throw err;
             }
             await recover();
@@ -92,20 +107,21 @@ export function createPlayerFacade<Uri>(deps: PlayerFacadeDeps<Uri>): PlaybackCo
     // For commands that waking does not carry out by itself: wake, then run
     // the command again, once. Because waking starts playback, a skip, seek or
     // queue that had to wake Spotify leaves it playing.
-    const withWakeAndRetry = (command: () => Promise<void>) => withRecovery(command, async () => {
-        await wake();
+    const withWakeAndRetry = (isWanted: IsWanted, command: () => Promise<void>) => withRecovery(isWanted, command, async () => {
+        await wake(isWanted);
+        stopUnless(isWanted);
         await command();
     });
 
     return {
         // Waking with the uri is the play: one step.
-        playUri: (uri) => withRecovery(() => player.play(toUri(uri)), () => wake(uri)),
+        playUri: (uri, isWanted = always) => withRecovery(isWanted, () => player.play(toUri(uri)), () => wake(isWanted, uri)),
         // Waking with no uri resumes the current track: one step. This is the
         // case of a long rest that outlasted the connection.
-        resume: () => withRecovery(() => player.resume(), () => wake()),
-        skipToNext: () => withWakeAndRetry(() => player.skipNext()),
-        skipToPrevious: () => withWakeAndRetry(() => player.skipPrevious()),
-        seek: (positionMs) => withWakeAndRetry(() => player.seekTo(positionMs)),
+        resume: (isWanted = always) => withRecovery(isWanted, () => player.resume(), () => wake(isWanted)),
+        skipToNext: (isWanted = always) => withWakeAndRetry(isWanted, () => player.skipNext()),
+        skipToPrevious: () => withWakeAndRetry(always, () => player.skipPrevious()),
+        seek: (positionMs, isWanted = always) => withWakeAndRetry(isWanted, () => player.seekTo(positionMs)),
         // Only of use while music plays, and then Spotify is awake. Waking it
         // would put it on the screen just to tell it what comes later.
         queue: async (uri) => {

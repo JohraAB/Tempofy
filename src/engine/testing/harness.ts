@@ -46,6 +46,7 @@ export const makePlayer = () => {
     const queued: string[] = [];
     const held = new Map<CallName, { promise: Promise<void>; release: () => void }>();
     const failing = new Map<CallName, unknown>();
+    const late = new Map<CallName, Promise<void>>();
     let inFlight = 0;
     let maxInFlight = 0;
 
@@ -59,6 +60,7 @@ export const makePlayer = () => {
                 throw failing.get(name);
             }
             effect();
+            await late.get(name);
         } finally {
             inFlight--;
         }
@@ -116,6 +118,21 @@ export const makePlayer = () => {
                 held.delete(name);
                 release();
             };
+        },
+        /** Calls of this kind do their work at once, but are not answered until `answer()`, or `answer(error)` for one that fails. */
+        answerLate: (name: CallName) => {
+            let answer: (error?: unknown) => void = () => {};
+            late.set(name, new Promise<void>((resolve, reject) => {
+                answer = (error) => {
+                    late.delete(name);
+                    if (error === undefined) {
+                        resolve();
+                    } else {
+                        reject(error);
+                    }
+                };
+            }));
+            return (error?: unknown) => answer(error);
         },
         /** Makes every call of this kind fail until `succeed`. */
         fail: (name: CallName, error: unknown) => {

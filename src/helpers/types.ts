@@ -42,12 +42,15 @@ export interface PlayerState {
 }
 
 export interface PlaybackControls {
-    playUri: (uri: string) => Promise<unknown>;
+    // `isWanted` tells whether a command still has work to do. Once it does
+    // not, nothing more is started for it: it was replaced by another, or
+    // Spotify was seen to have done it before it answered.
+    playUri: (uri: string, isWanted?: () => boolean) => Promise<unknown>;
     pause: () => Promise<unknown>;
-    resume: () => Promise<unknown>;
-    skipToNext: () => Promise<unknown>;
+    resume: (isWanted?: () => boolean) => Promise<unknown>;
+    skipToNext: (isWanted?: () => boolean) => Promise<unknown>;
     skipToPrevious: () => Promise<unknown>;
-    seek: (positionMs: number) => Promise<unknown>;
+    seek: (positionMs: number, isWanted?: () => boolean) => Promise<unknown>;
     getPlayerState: () => Promise<PlayerState | undefined>;
     // Add a track to Spotify's own playback queue. Experiment: seeding the next
     // track gives a hardware/remote skip-next a real target, since bare-URI
