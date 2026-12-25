@@ -1,6 +1,7 @@
 import {
     codeOf,
     describeAuthError,
+    describeRemoteRefusal,
     describeTokenError,
     isConnectionError,
     isNothingToPause,
@@ -96,6 +97,22 @@ describe('describeAuthError', () => {
     it('passes any other message through', () => {
         expect(describeAuthError(sdkError('NETWORK_ERROR', 'The network is down', 'Auth'))).toBe('The network is down');
         expect(describeAuthError('plain text')).toBe('plain text');
+    });
+});
+
+describe('describeRemoteRefusal', () => {
+    it.each([
+        '{"message":"Client authentication failed: AUTHENTICATION_SERVICE_UNKNOWN_ERROR"}',
+        '{"message":"Explicit user authorization is required to use Spotify. The user has to complete the auth-flow"}',
+    ])('says that Spotify does not let Tempofy control the music, with its answer: %s', (message) => {
+        const text = describeRemoteRefusal(message);
+
+        expect(text).toContain("doesn't let Tempofy control the music");
+        expect(text).toContain(message);
+    });
+
+    it('has nothing to say about a connection that failed for another reason', () => {
+        expect(describeRemoteRefusal('Connection attempt failed.')).toBeUndefined();
     });
 });
 

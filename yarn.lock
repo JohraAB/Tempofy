@@ -5132,6 +5132,11 @@ expo-updates@~58.0.25:
     nullthrows "^1.1.1"
     resolve-from "^5.0.0"
 
+expo-web-browser@~58.1.0:
+  version "58.1.0"
+  resolved "https://registry.yarnpkg.com/expo-web-browser/-/expo-web-browser-58.1.0.tgz#8241c9d0486858df5386c9cb45d5bd327f81731c"
+  integrity sha512-WNMMTyrXkKQt6Id7u4GnwrWO8UFw/cVl7oSUUwyo1X14lKdc7uE+1poW9VCuXzOog7QOjmQytBclWdeDW75K1A==
+
 expo@~58.1.5:
   version "58.1.5"
   resolved "https://registry.yarnpkg.com/expo/-/expo-58.1.5.tgz#8d4a169ed6676d8b0e32ed48b191e099161dbbe6"

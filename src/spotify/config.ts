@@ -1,5 +1,10 @@
 import type { SpotifyScope } from '@wwdrew/expo-spotify-sdk';
 
+// The same as the Spotify plugin's settings in app.json. The SDK reads those
+// from the native app; the browser sign-in on Android needs them here.
+export const SPOTIFY_CLIENT_ID = "af12e293266d43f98e6cef548cd67197";
+export const SPOTIFY_REDIRECT_URI = "tempofy-login://callback";
+
 export const SPOTIFY_TOKEN_REFRESH_URL = "https://us-central1-organic-poetry-135723.cloudfunctions.net/endpoint/refresh/";
 export const SPOTIFY_TOKEN_SWAP_URL = "https://us-central1-organic-poetry-135723.cloudfunctions.net/endpoint/swap/";
 

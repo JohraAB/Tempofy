@@ -57,6 +57,7 @@
           "host": "callback"
         }
       ],
+      "./plugins/withSingleSpotifyCallback",
       "@react-native-firebase/app",
       "./plugins/withFirebaseConfigure",
       [
