@@ -62,6 +62,9 @@ export interface PlaybackControls {
     skipToPrevious: () => Promise<unknown>;
     seek: (positionMs: number, isWanted?: () => boolean) => Promise<unknown>;
     getPlayerState: () => Promise<PlayerState | undefined>;
+    // The same, for asking on the side while another command waits for its
+    // answer: it never connects or wakes Spotify. Null when it cannot be asked.
+    peekPlayerState?: () => Promise<PlayerState | null>;
     // Add a track to Spotify's own playback queue. Experiment: seeding the next
     // track gives a hardware/remote skip-next a real target, since bare-URI
     // playback otherwise leaves Spotify with nothing to skip to.

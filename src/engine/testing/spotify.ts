@@ -50,6 +50,8 @@ export class PlayingSpotify {
     readonly failing: Record<string, number> = {};
     /** Calls of a kind do their work as always, but are answered this much later. */
     readonly answersLate: Record<string, number> = {};
+    /** Calls of a kind do their work only after this long. */
+    readonly worksLate: Record<string, number> = {};
     /** That late answer is this error. */
     lateError: unknown = null;
     /** The next so many reports do not arrive. */
@@ -93,6 +95,7 @@ export class PlayingSpotify {
         skipToNext: () => this.call('skip', () => this.skip()),
         skipToPrevious: async () => undefined,
         getPlayerState: () => this.call('state', () => this.state()),
+        peekPlayerState: () => (this.isConnected ? this.call('state', () => this.state() ?? null) : Promise.resolve(null)),
     };
 
     get on(): string {
@@ -295,14 +298,15 @@ export class PlayingSpotify {
         const takes = 100 + this.random() * 200;
         return new Promise((resolve, reject) => {
             let result: T;
-            this.after(takes / 2, () => {
+            const works = this.worksLate[kind] ?? 0;
+            this.after(takes / 2 + works, () => {
                 if (!isFailing) {
                     result = effect();
                 }
             }, false);
             const late = this.answersLate[kind] ?? 0;
             const error = isFailing ? new Error(`No ${kind}`) : late > 0 ? this.lateError : null;
-            this.after(takes + late, () => (error ? reject(error) : resolve(result)), true);
+            this.after(takes + works + late, () => (error ? reject(error) : resolve(result)), true);
         });
     }
 }

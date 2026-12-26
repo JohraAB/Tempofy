@@ -146,6 +146,13 @@ export function createPlayerFacade<Uri>(deps: PlayerFacadeDeps<Uri>): PlaybackCo
                 throw err;
             }
         },
+        peekPlayerState: async () => {
+            try {
+                return remote.isConnected() ? mapSdkPlayerState(await player.getPlayerState()) : null;
+            } catch {
+                return null;
+            }
+        },
         getPlayerState: async () => {
             try {
                 await ensureConnected();
