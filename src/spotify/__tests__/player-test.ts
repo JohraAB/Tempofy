@@ -47,6 +47,14 @@ describe('player facade', () => {
             expect(remote.authorizeAndPlay).not.toHaveBeenCalled();
         });
 
+        it('peekPlayerState tells what Spotify is doing, or null when that fails', async () => {
+            const { facade, player } = setup();
+
+            await expect(facade.peekPlayerState?.()).resolves.toEqual(await facade.getPlayerState());
+            player.getPlayerState.mockRejectedValueOnce(new Error('Timeout'));
+            await expect(facade.peekPlayerState?.()).resolves.toBeNull();
+        });
+
         it('passes every command to the player', async () => {
             const { facade, player } = setup();
 
@@ -252,6 +260,15 @@ describe('player facade', () => {
 
             expect(remote.authorizeAndPlay).not.toHaveBeenCalled();
             expect(player.pause).not.toHaveBeenCalled();
+        });
+
+        it('peekPlayerState gives null, and neither connects nor wakes Spotify', async () => {
+            const { facade, player, remote } = suspended();
+
+            await expect(facade.peekPlayerState?.()).resolves.toBeNull();
+            expect(remote.connect).not.toHaveBeenCalled();
+            expect(remote.authorizeAndPlay).not.toHaveBeenCalled();
+            expect(player.getPlayerState).not.toHaveBeenCalled();
         });
 
         it('getPlayerState gives undefined and does not wake Spotify', async () => {

@@ -44,6 +44,11 @@ import { PlanEntry, PlanPlace, TempoPlan } from './tempoPlan';
 // that comes after that changes nothing. A report is only believed when it
 // cannot be from before the call.
 //
+// The reports may stop as well. So a call that has heard nothing for a while
+// asks Spotify what it is doing, and takes that as a report. When that is not
+// answered either and a rest is about to start, the engine goes on to the pause:
+// music that plays on into a rest is worse than a pause that was not needed.
+//
 // With the timer off
 //
 // Nothing is skipped, so Spotify makes the change itself, without a gap: our
@@ -336,6 +341,8 @@ export const ANSWER_GRACE_MS = 300;
 export const DOUBT_MS = 2000;
 /** While Spotify still owes an answer, a call that is not vital is waited for this long at most: its answer may be stuck behind that one. */
 export const STUCK_ANSWER_MS = 1000;
+/** A call that has heard nothing for this long asks Spotify what it is doing, and again each time this has passed. */
+export const ASK_MS = 1000;
 
 /** How many tracks of ours in Spotify's queue are kept in mind. */
 const MAX_SEEDS = 30;
@@ -395,6 +402,8 @@ interface CallOptions {
     doneByNow?: () => number | null;
     /** The command can go on without it. Fails with NoAnswer when it takes long while another answer is overdue. */
     optional?: boolean;
+    /** What comes next should not wait, also when it is not known whether Spotify has done this. */
+    isUrgent?: boolean;
 }
 
 interface Flow {
@@ -605,6 +614,8 @@ export class PlaybackEngine {
     private resumedAt: number | null = null;
     /** Calls that were done according to a report, and that Spotify has not answered yet. */
     private owed = 0;
+    /** The engine paused the next track for the rest without knowing that it had started: it may do so in the rest. */
+    private mayStartLate = false;
     /** A report came while a command was driving the player, and has not been looked at. */
     private missed = false;
     /**
@@ -1743,7 +1754,10 @@ export class PlaybackEngine {
             return;
         }
         if (this.phase === 'resting') {
-            if (!state.isPaused && (jumpedBack || (sameTrackBefore && before.isPaused))) {
+            if (!state.isPaused && atStart && this.mayStartLate) {
+                this.mayStartLate = false;
+                this.run(flow => this.quietLateStart(flow));
+            } else if (!state.isPaused && (jumpedBack || (sameTrackBefore && before.isPaused))) {
                 this.checkRest(jumpedBack);
             }
             return;
@@ -1918,6 +1932,17 @@ export class PlaybackEngine {
         });
     }
 
+    /** The track that waits for the end of the rest took so long to start that its pause came first. The rest goes on. */
+    private async quietLateStart(flow: Flow): Promise<void> {
+        if (this.phase !== 'resting' || !this.rest) {
+            this.stabilise();
+            return;
+        }
+        await this.silence(flow, 'pause a late start');
+        await this.seekTo(flow, this.intro(), 'seek to the intro');
+        await this.finishRest(flow);
+    }
+
     // ---- The command path ---------------------------------------------------
 
     private run(body: FlowBody): void {
@@ -1977,7 +2002,7 @@ export class PlaybackEngine {
         const alive = () => generation === this.generation;
         let pendingCall: Promise<void> | null = null;
 
-        const call = <T>(fn: (isWanted: () => boolean) => Promise<T>, { doneAt, doneByNow, optional }: CallOptions = {}): Promise<T> => {
+        const call = <T>(fn: (isWanted: () => boolean) => Promise<T>, { doneAt, doneByNow, optional, isUrgent }: CallOptions = {}): Promise<T> => {
             if (!alive()) {
                 return Promise.reject(new Cancelled());
             }
@@ -1986,6 +2011,8 @@ export class PlaybackEngine {
                 let isOver = false;
                 let timer: unknown = null;
                 let doubtTimer: unknown = null;
+                let askTimer: unknown = null;
+                const told = this.clock.now();
                 let setOver = () => {};
                 pendingCall = new Promise<void>((over) => {
                     setOver = over;
@@ -2001,6 +2028,9 @@ export class PlaybackEngine {
                     stopTimer();
                     if (doubtTimer !== null) {
                         this.clock.clearTimeout(doubtTimer);
+                    }
+                    if (askTimer !== null) {
+                        this.clock.clearTimeout(askTimer);
                     }
                     if (this.look === look) {
                         this.look = null;
@@ -2032,8 +2062,42 @@ export class PlaybackEngine {
                     stopTimer();
                     timer = this.clock.setTimeout(() => finishDone(at), ANSWER_GRACE_MS);
                 });
+                /** Whether it still waits for a sign that it is done. */
+                const isWaiting = () => alive() && !isOver && this.look === look;
+                const ask = () => {
+                    let isAnswered = false;
+                    this.player.peekPlayerState?.().then((state) => {
+                        const isInTime = !isAnswered;
+                        isAnswered = true;
+                        // An old answer tells what was.
+                        if (state && isInTime && isWaiting()) {
+                            this.handlePlayerState(state);
+                        }
+                    }, () => {
+                        isAnswered = true;
+                    });
+                    askTimer = this.clock.setTimeout(() => {
+                        if (!isWaiting()) {
+                            return;
+                        }
+                        if (!isAnswered && isUrgent) {
+                            this.mayStartLate = true;
+                            finishDone(told);
+                            return;
+                        }
+                        isAnswered = true;
+                        ask();
+                    }, ASK_MS);
+                };
                 this.look = look ?? null;
                 this.doneAt = null;
+                if (look && this.player.peekPlayerState) {
+                    askTimer = this.clock.setTimeout(() => {
+                        if (isWaiting()) {
+                            ask();
+                        }
+                    }, ASK_MS);
+                }
                 this.abortWait = () => reject(new Cancelled());
                 if (doneByNow) {
                     doubtTimer = this.clock.setTimeout(() => {
@@ -2279,7 +2343,7 @@ export class PlaybackEngine {
         this.expectJumpTo(entry.track.uri, 0);
         this.awaited = { uri: entry.track.uri, arrived: false };
         try {
-            await this.moveTo(flow, entry, direction);
+            await this.moveTo(flow, entry, direction, intoRest);
         } catch (err) {
             this.rethrowCancelled(err);
             this.fail(entry, err, again, direction === 'forward');
@@ -2299,6 +2363,10 @@ export class PlaybackEngine {
         } else {
             // A pause this soon after the play does not always take.
             await this.keepQuiet(flow);
+            if (this.mayStartLate) {
+                // It may have started only after the first one.
+                await this.seekTo(flow, this.intro(), 'seek to the intro again');
+            }
         }
         this.target = undefined;
         if (intoRest) {
@@ -2324,7 +2392,7 @@ export class PlaybackEngine {
      * there is to skip past it. So the track is taken from the queue when it
      * waits there, and tracks that should not follow it any more are skipped.
      */
-    private async moveTo(flow: Flow, entry: PlanEntry, direction: Direction): Promise<void> {
+    private async moveTo(flow: Flow, entry: PlanEntry, direction: Direction, isUrgent = false): Promise<void> {
         if (this.absence?.isBack) {
             // Something was picked before it was known where Spotify is.
             this.forgetAbsence();
@@ -2333,6 +2401,7 @@ export class PlaybackEngine {
             ? this.skipsTo(entry)
             : { count: 0, arrives: false };
         this.pauseWhenStarted = false;
+        this.mayStartLate = false;
         this.passed = { uris: [], until: 0 };
         let failures = 0;
         for (let left = count; left > 0 && this.seeds.length > 0 && failures < MAX_REFUSALS;) {
@@ -2363,6 +2432,7 @@ export class PlaybackEngine {
                 const isOn = observed?.uri === uri && !observed.isPaused && !observed.passed;
                 return isOn && position <= this.clock.now() - now + REMOTE_PREVIOUS_JUMP_MS ? Math.max(now, this.clock.now() - position) : null;
             },
+            isUrgent,
         });
     }
 

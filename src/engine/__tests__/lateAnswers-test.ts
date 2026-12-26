@@ -87,6 +87,60 @@ describe('what is heard when the answers come 20 s late', () => {
         }
     });
 
+    describe('and Spotify stops reporting', () => {
+        /** How long each track was heard from its beginning, before it was moved past its intro. */
+        const beginnings = (spotify: PlayingSpotify) => {
+            spotify.listened();
+            return spotify.heard.filter(({ from }) => from === 0).slice(1).map(({ from, to }) => to - from);
+        };
+
+        // As a tester heard it: the first change was right, and at every one
+        // after that the next track played for 20 s before the rest.
+        it.each(ANSWERS)('the rest starts on time at every change, with %s', async (_name, error) => {
+            const { spotify, engine, phase } = start({}, { play: 20000 }, error());
+            await spotify.run(27000);
+            expect(phase()).toBe('playing');
+            spotify.losing = Infinity;
+
+            await spotify.run(80000);
+
+            expect(stretches(spotify).filter(text => !text.includes('from 0'))).toEqual(['b from 15: 20 s', 'c from 15: 20 s', 'd from 15: 20 s']);
+            expect(Math.max(...beginnings(spotify))).toBeLessThan(2.5);
+            expect(engine.getSnapshot().error).toBeNull();
+        });
+
+        it('also when it does not say what it is doing', async () => {
+            const { spotify, phase } = start({}, {}, null);
+            await spotify.run(27000);
+            spotify.losing = Infinity;
+            Object.assign(spotify.answersLate, { play: 20000, state: 20000 });
+
+            // The part of b is over about 20 s after its start at 25.
+            await spotify.run(24000);
+
+            expect(phase()).toBe('resting');
+            expect(spotify.on).toBe('c');
+            expect(spotify.paused).toBe(true);
+            expect(Math.max(...beginnings(spotify))).toBeLessThan(2.5);
+        });
+    });
+
+    it('a track that takes long to start does not play into the rest', async () => {
+        for (const works of [1500, 3000, 4500]) {
+            for (const state of [0, 20000]) {
+                const { spotify, phase } = start({ restPattern: [15000] }, {}, null);
+                await spotify.run(15000);
+                spotify.worksLate.play = works;
+                Object.assign(spotify.answersLate, { play: 20000, state });
+
+                await spotify.run(5000 + works + 4000);
+
+                expect([works, state, phase(), spotify.on, spotify.paused]).toEqual([works, state, 'resting', 'b', true]);
+                expect(spotify.at()).toBe(15000);
+            }
+        }
+    });
+
     it('with the timer off', async () => {
         const { spotify, engine, phase } = start({ timerMode: 'off' }, { play: 20000 }, timeout());
 
