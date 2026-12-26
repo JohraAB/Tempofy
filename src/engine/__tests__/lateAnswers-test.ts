@@ -105,7 +105,7 @@ describe('what is heard when the answers come 20 s late', () => {
             await spotify.run(80000);
 
             expect(stretches(spotify).filter(text => !text.includes('from 0'))).toEqual(['b from 15: 20 s', 'c from 15: 20 s', 'd from 15: 20 s']);
-            expect(Math.max(...beginnings(spotify))).toBeLessThan(2.5);
+            expect(Math.max(...beginnings(spotify))).toBeLessThan(0.9);
             expect(engine.getSnapshot().error).toBeNull();
         });
 
@@ -121,7 +121,7 @@ describe('what is heard when the answers come 20 s late', () => {
             expect(phase()).toBe('resting');
             expect(spotify.on).toBe('c');
             expect(spotify.paused).toBe(true);
-            expect(Math.max(...beginnings(spotify))).toBeLessThan(2.5);
+            expect(Math.max(...beginnings(spotify))).toBeLessThan(0.9);
         });
     });
 

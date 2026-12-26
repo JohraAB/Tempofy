@@ -341,8 +341,12 @@ export const ANSWER_GRACE_MS = 300;
 export const DOUBT_MS = 2000;
 /** While Spotify still owes an answer, a call that is not vital is waited for this long at most: its answer may be stuck behind that one. */
 export const STUCK_ANSWER_MS = 1000;
-/** A call that has heard nothing for this long asks Spotify what it is doing, and again each time this has passed. */
-export const ASK_MS = 1000;
+/** A call that has heard nothing for this long asks Spotify what it is doing. Until then the next track is heard before a rest. */
+export const ASK_MS = 300;
+/** The same, while Spotify still owes an answer: this one will be late as well. */
+export const ASK_SOON_MS = 100;
+/** How long after that it asks again, or goes on without an answer when what comes next is urgent. */
+export const ASK_NEXT_MS = 400;
 
 /** How many tracks of ours in Spotify's queue are kept in mind. */
 const MAX_SEEDS = 30;
@@ -2012,6 +2016,8 @@ export class PlaybackEngine {
                 let timer: unknown = null;
                 let doubtTimer: unknown = null;
                 let askTimer: unknown = null;
+                /** What is being looked at is an answer to a question, not a report. */
+                let isAsked = false;
                 const told = this.clock.now();
                 let setOver = () => {};
                 pendingCall = new Promise<void>((over) => {
@@ -2060,18 +2066,24 @@ export class PlaybackEngine {
                     }
                     this.look = null;
                     stopTimer();
-                    timer = this.clock.setTimeout(() => finishDone(at), ANSWER_GRACE_MS);
+                    if (isAsked) {
+                        finishDone(at);
+                    } else {
+                        timer = this.clock.setTimeout(() => finishDone(at), ANSWER_GRACE_MS);
+                    }
                 });
                 /** Whether it still waits for a sign that it is done. */
                 const isWaiting = () => alive() && !isOver && this.look === look;
                 const ask = () => {
+                    const askedAt = this.clock.now();
                     let isAnswered = false;
                     this.player.peekPlayerState?.().then((state) => {
-                        const isInTime = !isAnswered;
                         isAnswered = true;
                         // An old answer tells what was.
-                        if (state && isInTime && isWaiting()) {
+                        if (state && isWaiting() && this.clock.now() - askedAt < STUCK_ANSWER_MS) {
+                            isAsked = true;
                             this.handlePlayerState(state);
+                            isAsked = false;
                         }
                     }, () => {
                         isAnswered = true;
@@ -2085,9 +2097,8 @@ export class PlaybackEngine {
                             finishDone(told);
                             return;
                         }
-                        isAnswered = true;
                         ask();
-                    }, ASK_MS);
+                    }, ASK_NEXT_MS);
                 };
                 this.look = look ?? null;
                 this.doneAt = null;
@@ -2096,7 +2107,7 @@ export class PlaybackEngine {
                         if (isWaiting()) {
                             ask();
                         }
-                    }, ASK_MS);
+                    }, this.owed > 0 ? ASK_SOON_MS : ASK_MS);
                 }
                 this.abortWait = () => reject(new Cancelled());
                 if (doneByNow) {
